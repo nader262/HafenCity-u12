@@ -1,0 +1,1188 @@
+var SB='https://opomryumeppnrzeoopfc.supabase.co/rest/v1/';
+var KEY='sb_publishable_asfEUTVcUepJt70kIQUUAQ_qkDpQrI1';
+var DEFAULT_PLAYERS=['Gulien','Navin','Mio','Fritz','Ibrahim','Freddy','Baran','Raysa','Dereck','Charlie'];
+/* pure-roster-start */
+function normalizeRosterNames(value){
+ var out=[],seen={};
+ (Array.isArray(value)?value:[]).forEach(function(item){
+  var name=String(item&&typeof item==='object'?(item.name||''):item||'').trim().replace(/\s+/g,' ');
+  var key=name.toLowerCase();
+  if(!name||name==='Trainer (Test)'||seen[key])return;
+  seen[key]=1;out.push(name);
+ });
+ return out;
+}
+/* pure-roster-end */
+var PLAYERS=normalizeRosterNames(lsGet('u12kids_roster',null));
+if(!PLAYERS.length)PLAYERS=DEFAULT_PLAYERS.slice();
+function fetchRoster(){
+ return api('coach_store?select=value&key=eq.team_roster').then(function(rows){
+  var names=normalizeRosterNames(rows&&rows.length?rows[0].value:null);
+  if(names.length){PLAYERS=names;lsSet('u12kids_roster',names)}
+  return PLAYERS;
+ });
+}
+var TEST_NAME='Trainer (Test)';
+var app=document.getElementById('app');
+var page=document.getElementById('page');
+/* ================= Themes ================= */
+var THEME_KEY='u12kids_theme';
+function curTheme(){return document.documentElement.getAttribute('data-theme')||'dark'}
+function setTheme(t){try{localStorage.setItem(THEME_KEY,t)}catch(e){}document.documentElement.setAttribute('data-theme',t);var opts=document.querySelectorAll('.themeopt');for(var i=0;i<opts.length;i++)opts[i].className='themeopt'+(opts[i].getAttribute('data-theme-opt')===t?' on':'')}
+function themeCardHtml(){var cur=curTheme();var items=[['dark','Samsung Dunkel','One UI Dark · Schwarz &amp; Blau'],['oneui','Samsung','One UI · Grau &amp; Blau'],['elegant','Elegant','Creme &amp; Gold'],['sport','Sport Pro','Dunkel &amp; stark'],['clean','Clean','Hell &amp; ruhig'],['pitch','Fußballplatz','Grün wie der Rasen']];var html='<div class="card themecard"><h3>🎨 Aussehen</h3><div class="themegrid">';items.forEach(function(it){html+='<button class="themeopt'+(cur===it[0]?' on':'')+'" data-theme-opt="'+it[0]+'" onclick="setTheme(\''+it[0]+'\')">'+'<span class="pv pv-'+it[0]+'"><i></i><i></i></span><b>'+it[1]+'</b><small>'+it[2]+'</small></button>'});return html+'</div></div>'}
+
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function api(path,opts){opts=opts||{};opts.headers=Object.assign({'apikey':KEY,'Authorization':'Bearer '+KEY,'Content-Type':'application/json'},opts.headers||{});
+ return fetch(SB+path,opts).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text().then(function(t){return t?JSON.parse(t):null})})}
+function diagram(d){try{var a=JSON.parse(d.image_urls||'[]');if(a&&a[0])return '<img class="diagram" src="'+a[0]+'" alt="Übung">'}catch(e){}return ''}
+function lines(t){return String(t||'').split('\n').filter(function(x){return x.trim()})}
+function stepsHtml(t){var ls=lines(t).map(function(x){return x.replace(/^\s*\d+[.)]\s*/,'')});
+ return '<ol class="steps">'+ls.map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ol>'}
+function bullets(t){return '<ul class="ticks">'+lines(t).map(function(x){return '<li>'+esc(x)+'</li>'}).join('')+'</ul>'}
+
+/* ================= Custom designed drills (shared renderer) ================= */
+/* pure-custom-start */
+function _clampNum(v,min,max,def){var n=Number(v);if(!isFinite(n))n=def;return Math.max(min,Math.min(max,n))}
+function normalizeCustomDrill(d){
+ if(!d||typeof d!=='object')return null;
+ var elTypes={blue:1,red:1,yellow:1,gk:1,referee:1,cone:1,coneYellow:1,coneRed:1,coneBlue:1,discYellow:1,discRed:1,discBlue:1,ball:1,goal:1,goalBig:1,ring:1,hurdle:1,pole:1,ladder:1,mannequin:1,zone:1,text:1,cardRed:1,cardYellow:1,cardBlue:1};
+ var arTypes={pass:1,run:1,dribble:1,shot:1};
+ var elements=(Array.isArray(d.elements)?d.elements:[]).filter(function(e){return e&&elTypes[e.type]}).map(function(e,i){
+  return {id:String(e.id||('el'+i)),type:e.type,x:_clampNum(e.x,2,98,50),y:_clampNum(e.y,2,138,70),w:_clampNum(e.w,8,94,36),h:_clampNum(e.h,6,134,24),text:String(e.text||'').slice(0,24)};
+ });
+ var arrows=(Array.isArray(d.arrows)?d.arrows:[]).filter(function(a){return a&&arTypes[a.type]}).map(function(a,i){
+  return {id:String(a.id||('ar'+i)),type:a.type,x1:_clampNum(a.x1,1,99,20),y1:_clampNum(a.y1,1,139,100),x2:_clampNum(a.x2,1,99,80),y2:_clampNum(a.y2,1,139,40)};
+ });
+ return {id:String(d.id||''),title:String(d.title||'').trim(),description_de:String(d.description_de||''),
+  steps_de:String(d.steps_de||''),attention_de:String(d.attention_de||''),elements:elements,arrows:arrows,
+  created_at:d.created_at||null,updated_at:d.updated_at||null};
+}
+function normalizeCustomDrills(list){
+ var out=[],seen={};
+ (Array.isArray(list)?list:[]).forEach(function(d){var n=normalizeCustomDrill(d);if(n&&n.id&&!seen[n.id]){seen[n.id]=1;out.push(n)}});
+ return out;
+}
+function normalizeCustomNext(v){
+ if(!v||typeof v!=='object'||!v.drill)return null;
+ var d=normalizeCustomDrill(v.drill);
+ if(!d||!d.id)return null;
+ return {drill_id:String(v.drill_id||d.id),session_date:String(v.session_date||''),marked_at:Number(v.marked_at)||0,drill:d};
+}
+function customArrowStyle(type){
+ return {pass:{color:'#ffffff',dash:'',width:1.15,label:'Pass'},run:{color:'#facc15',dash:'3 2',width:1.15,label:'Lauf'},
+  dribble:{color:'#38bdf8',dash:'0.1 2.3',width:1.35,label:'Dribbling'},shot:{color:'#ef4444',dash:'',width:1.55,label:'Schuss'}}[type]||{color:'#fff',dash:'',width:1.15,label:'Pass'};
+}
+/* pure-custom-end */
+function customElementSvg(e,selected,editable){
+ var ring=selected?'<circle class="selring" r="7.2" fill="none" stroke="#fde047" stroke-width="1" stroke-dasharray="2 1.5"/>':'<circle class="selring" r="7.2" fill="none" stroke="#fde047" stroke-width="1" stroke-dasharray="2 1.5" style="display:none"/>';
+ var body='';
+ var shirt=function(fill,stripe){
+  return '<circle cy="-3.4" r="1.85" fill="#f2c49b" stroke="#fff" stroke-width="0.55"/>'+
+  '<path d="M -2.1 -1.7 L -5.2 0.2 L -3.7 2.5 L -2.7 1.7 L -2.7 5.2 L 2.7 5.2 L 2.7 1.7 L 3.7 2.5 L 5.2 0.2 L 2.1 -1.7 Q 0 -0.7 -2.1 -1.7 Z" fill="'+fill+'" stroke="#fff" stroke-width="0.65" stroke-linejoin="round"/>'+
+  (stripe?'<path d="M -1.25 -1.25 L -1.25 5.2 M 0.15 -1.05 L 0.15 5.2 M 1.55 -1.25 L 1.55 5.2" stroke="#111827" stroke-width="0.75"/>':'');
+ };
+ var cone=function(fill){
+  return '<path d="M 0 -4.8 L 3.8 3.9 L -3.8 3.9 Z" fill="'+fill+'" stroke="#fff" stroke-width="0.65" stroke-linejoin="round"/>'+
+  '<path d="M -1.9 0.9 L 1.9 0.9 L 2.6 2.4 L -2.6 2.4 Z" fill="#fff"/><ellipse cy="4.15" rx="4.4" ry="0.95" fill="'+fill+'" stroke="#fff" stroke-width="0.45"/>';
+ };
+ var disc=function(fill){
+  return '<ellipse cy="1.2" rx="4.7" ry="1.75" fill="'+fill+'" stroke="#fff" stroke-width="0.6"/><ellipse cy="0.55" rx="3.1" ry="1.05" fill="rgba(255,255,255,.28)"/>';
+ };
+ var goal=function(w,h){
+  var net='';for(var x=-w/2+3;x<w/2;x+=3)net+='M '+x+' '+(-h/2)+' V '+(h/2)+' ';
+  net+='M '+(-w/2)+' 0 H '+(w/2);
+  return '<rect x="'+(-w/2)+'" y="'+(-h/2)+'" width="'+w+'" height="'+h+'" rx="0.7" fill="rgba(255,255,255,.16)" stroke="#fff" stroke-width="1"/><path d="'+net+'" stroke="rgba(255,255,255,.62)" stroke-width="0.35"/>';
+ };
+ if(e.type==='blue')body=shirt('#2563eb');
+ else if(e.type==='red')body=shirt('#dc2626');
+ else if(e.type==='yellow'||e.type==='gk')body=shirt('#facc15');
+ else if(e.type==='referee')body=shirt('#facc15',true);
+ else if(e.type==='cone')body=cone('#f97316');
+ else if(e.type==='coneYellow')body=cone('#facc15');
+ else if(e.type==='coneRed')body=cone('#dc2626');
+ else if(e.type==='coneBlue')body=cone('#2563eb');
+ else if(e.type==='discYellow')body=disc('#facc15');
+ else if(e.type==='discRed')body=disc('#dc2626');
+ else if(e.type==='discBlue')body=disc('#2563eb');
+ else if(e.type==='ball'){
+  body='<circle r="2.75" fill="#fff" stroke="#111827" stroke-width="0.55"/>'+
+   '<circle r="0.72" fill="#111827"/><circle cx="-1.55" cy="-1.25" r="0.48" fill="#111827"/><circle cx="1.55" cy="-1.2" r="0.48" fill="#111827"/><circle cx="-1.35" cy="1.45" r="0.48" fill="#111827"/><circle cx="1.4" cy="1.4" r="0.48" fill="#111827"/>';
+ }else if(e.type==='goal')body=goal(16,4.6);
+ else if(e.type==='goalBig')body=goal(30,7);
+ else if(e.type==='ring'){
+  body='<ellipse rx="6.2" ry="3.1" fill="none" stroke="#facc15" stroke-width="1.15"/><ellipse rx="6.2" ry="3.1" fill="none" stroke="rgba(255,255,255,.55)" stroke-width="0.35"/>';
+ }else if(e.type==='hurdle'){
+  body='<path d="M -6 4 L -6 -2.5 M 6 4 L 6 -2.5 M -7 -2.5 H 7 M -8 4 H -4 M 4 4 H 8" stroke="#facc15" stroke-width="1.15" stroke-linecap="round" fill="none"/>';
+ }else if(e.type==='pole'){
+  body='<path d="M 0 5 L 0 -6" stroke="#facc15" stroke-width="1.25" stroke-linecap="round"/><ellipse cy="5.2" rx="2.7" ry="0.9" fill="#facc15" stroke="#fff" stroke-width="0.4"/>';
+ }else if(e.type==='ladder'){
+  body='<path d="M -7 -3.4 H 7 M -7 3.4 H 7 M -7 -3.4 V 3.4 M -3.5 -3.4 V 3.4 M 0 -3.4 V 3.4 M 3.5 -3.4 V 3.4 M 7 -3.4 V 3.4" stroke="#facc15" stroke-width="1.05" stroke-linecap="round" fill="none"/>';
+ }else if(e.type==='mannequin'){
+  body='<circle cy="-5" r="1.65" fill="#facc15" stroke="#fff" stroke-width="0.55"/>'+
+  '<path d="M -2.6 -3.2 L 2.6 -3.2 L 3.4 2.8 L 1.2 2.8 L 1.2 5.8 M -1.2 5.8 L -1.2 2.8 L -3.4 2.8 Z" fill="#facc15" stroke="#fff" stroke-width="0.6" stroke-linejoin="round"/>'+
+  '<path d="M -3.6 6.1 H 3.6" stroke="#111827" stroke-width="1"/>';
+ }else if(e.type==='zone'){
+  var zw=e.w||36,zh=e.h||24;
+  body='<rect class="zone-rect" x="'+(-zw/2)+'" y="'+(-zh/2)+'" width="'+zw+'" height="'+zh+'" rx="1.6" fill="rgba(250,204,21,.20)" stroke="#facc15" stroke-width="0.9" stroke-dasharray="2.4 1.6"/>'+
+  (editable&&selected?'<circle class="zone-handle" cx="'+(zw/2)+'" cy="'+(zh/2)+'" r="2.6" fill="#facc15" stroke="#fff" stroke-width="0.8"/>':'');
+  ring='';
+ }else if(e.type==='text'){
+  var label=e.text||'T',tw=Math.max(9,label.length*3.4+4);
+  body='<rect x="'+(-tw/2)+'" y="-4.2" width="'+tw+'" height="8.4" rx="1.4" fill="#facc15" stroke="#fff" stroke-width="0.7"/>'+
+  '<text y="1.9" text-anchor="middle" font-size="5" font-weight="900" fill="#111827">'+esc(label)+'</text>';
+ }else if(e.type==='cardRed'||e.type==='cardYellow'||e.type==='cardBlue'){
+  var cf=e.type==='cardRed'?'#dc2626':(e.type==='cardYellow'?'#facc15':'#2563eb');
+  body='<g transform="rotate(-8)"><rect x="-3" y="-4.6" width="6" height="9.2" rx="0.8" fill="'+cf+'" stroke="#fff" stroke-width="0.65"/></g>';
+ }
+ return '<g class="custom-el" data-element-id="'+esc(e.id)+'" data-element-type="'+esc(e.type)+'" transform="translate('+e.x+' '+e.y+')">'+
+  (editable&&e.type!=='zone'?'<circle r="7.5" fill="transparent"/>':'')+ring+body+'</g>';
+}
+function customPitchSvg(drill,opts){
+ opts=opts||{};var d=normalizeCustomDrill(drill)||{elements:[],arrows:[]};
+ var prefix=String(opts.prefix||'cp').replace(/[^a-zA-Z0-9_-]/g,'');
+ var defs='<defs>'+['pass','run','dribble','shot'].map(function(t){var s=customArrowStyle(t);
+  return '<marker id="'+prefix+'-'+t+'" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="'+s.color+'"/></marker>'}).join('')+'</defs>';
+ var stripes='';for(var y=0;y<140;y+=14)stripes+='<rect x="0" y="'+y+'" width="100" height="14" fill="'+((y/14)%2?'#149447':'#18a34d')+'"/>';
+ var lines='<g fill="none" stroke="rgba(255,255,255,.92)" stroke-width="0.75">'+
+  '<rect x="3" y="3" width="94" height="134" rx="1.5"/><line x1="3" y1="70" x2="97" y2="70"/>'+
+  '<circle cx="50" cy="70" r="11"/><circle cx="50" cy="70" r="0.8" fill="#fff"/>'+
+  '<rect x="24" y="3" width="52" height="18"/><rect x="37" y="3" width="26" height="8"/>'+
+  '<rect x="24" y="119" width="52" height="18"/><rect x="37" y="129" width="26" height="8"/>'+
+  '<circle cx="50" cy="15" r="0.8" fill="#fff"/><circle cx="50" cy="125" r="0.8" fill="#fff"/>'+
+  '<path d="M 3 8 A 5 5 0 0 0 8 3 M 92 3 A 5 5 0 0 0 97 8 M 97 132 A 5 5 0 0 0 92 137 M 8 137 A 5 5 0 0 0 3 132"/></g>';
+ var arrows=d.arrows.map(function(a,i){var s=customArrowStyle(a.type);
+  var mx=(a.x1+a.x2)/2,my=(a.y1+a.y2)/2;
+  return '<g class="custom-arrow" data-arrow-index="'+i+'">'+
+   '<line class="custom-arrow-line" x1="'+a.x1+'" y1="'+a.y1+'" x2="'+a.x2+'" y2="'+a.y2+'" stroke="'+s.color+'" stroke-width="'+s.width+'" stroke-linecap="round" '+(s.dash?'stroke-dasharray="'+s.dash+'" ':'')+'data-dash="'+s.dash+'" marker-end="url(#'+prefix+'-'+a.type+')"/>'+
+   '<g class="custom-arrow-badge" transform="translate('+mx+' '+my+')"><circle r="3.15" fill="#0b2a4a" stroke="#fff" stroke-width="0.65"/><text y="1.25" text-anchor="middle" font-size="3.7" font-weight="800" fill="#fff">'+(i+1)+'</text></g></g>';
+ }).join('');
+ var zones=d.elements.filter(function(e){return e.type==='zone'}).map(function(e){return customElementSvg(e,opts.selectedId===e.id,!!opts.editable)}).join('');
+ var elements=d.elements.filter(function(e){return e.type!=='zone'}).map(function(e){return customElementSvg(e,opts.selectedId===e.id,!!opts.editable)}).join('');
+ var draft=opts.editable?'<line id="designer-draft" x1="0" y1="0" x2="0" y2="0" stroke="#fff" stroke-width="1.2" stroke-linecap="round" style="display:none;pointer-events:none"/>':'';
+ return '<svg class="custom-pitch'+(opts.editable?' designer-pitch':'')+'" viewBox="0 0 100 140" role="img" aria-label="Trainingsübung" xmlns="http://www.w3.org/2000/svg">'+defs+stripes+lines+zones+arrows+elements+draft+'</svg>';
+}
+function customLegendHtml(){
+ return '<div class="designer-legend" dir="ltr"><span style="color:#fff">— Pass</span><span style="color:#facc15">- - Lauf</span><span style="color:#38bdf8">··· Dribbling</span><span style="color:#ef4444">— Schuss</span></div>';
+}
+var _customAnimToken=0,_customAnimRaf=null;
+function stopCustomAnimation(){
+ _customAnimToken++;
+ if(_customAnimRaf){cancelAnimationFrame(_customAnimRaf);_customAnimRaf=null}
+}
+function animateCustomPitch(containerId,drill){
+ stopCustomAnimation();
+ var token=_customAnimToken;
+ var box=document.getElementById(containerId);if(!box)return false;
+ var d=normalizeCustomDrill(drill);if(!d||!d.arrows.length)return false;
+ var svg=box.querySelector('svg.custom-pitch');if(!svg)return false;
+ var arrowGroups=Array.prototype.slice.call(svg.querySelectorAll('.custom-arrow'));
+ var elementGroups={};
+ Array.prototype.forEach.call(svg.querySelectorAll('.custom-el'),function(g){elementGroups[g.getAttribute('data-element-id')]=g});
+ function nearest(types,x,y){
+  var best=null,bd=1e9;
+  d.elements.forEach(function(e){if(types.indexOf(e.type)<0)return;var dist=(e.x-x)*(e.x-x)+(e.y-y)*(e.y-y);if(dist<bd){bd=dist;best=e}});
+  return best;
+ }
+ function actorFor(a){
+  if(a.type==='run')return nearest(['blue','red','yellow','gk','referee'],a.x1,a.y1);
+  return nearest(['ball'],a.x1,a.y1)||nearest(['blue','red','yellow','gk','referee'],a.x1,a.y1);
+ }
+ var positions={};d.elements.forEach(function(e){positions[e.id]={x:e.x,y:e.y}});
+ function reset(){
+  d.elements.forEach(function(e){positions[e.id]={x:e.x,y:e.y};var g=elementGroups[e.id];if(g)g.setAttribute('transform','translate('+e.x+' '+e.y+')')});
+  arrowGroups.forEach(function(g,i){
+   g.style.opacity='0';
+   var line=g.querySelector('.custom-arrow-line'),a=d.arrows[i],len=Math.hypot(a.x2-a.x1,a.y2-a.y1);
+   if(line&&!line.getAttribute('data-dash')){line.style.strokeDasharray=String(len);line.style.strokeDashoffset=String(len)}
+  });
+ }
+ var seg=1150,hold=1700,cycle=d.arrows.length*seg+hold,start=null,lastIndex=-1,segStartPos=null,segActor=null,lastCycle=0;
+ reset();
+ function frame(ts){
+  if(token!==_customAnimToken||!document.body.contains(box))return;
+  if(start===null)start=ts;
+  var cycleNo=Math.floor((ts-start)/cycle);if(cycleNo!==lastCycle){lastCycle=cycleNo;reset();lastIndex=-1}
+  var elapsed=(ts-start)%cycle;
+  if(elapsed<d.arrows.length*seg){
+   var idx=Math.floor(elapsed/seg),p=(elapsed-idx*seg)/seg;
+   if(idx!==lastIndex){
+    lastIndex=idx;segActor=actorFor(d.arrows[idx]);
+    segStartPos=segActor?{x:positions[segActor.id].x,y:positions[segActor.id].y}:null;
+    arrowGroups.forEach(function(g,i){g.style.opacity=i<idx?'1':(i===idx?'1':'0')});
+   }
+   var a=d.arrows[idx],g=arrowGroups[idx],line=g?g.querySelector('.custom-arrow-line'):null;
+   if(g)g.style.opacity='1';
+   if(line&&!line.getAttribute('data-dash')){
+    var len=Math.hypot(a.x2-a.x1,a.y2-a.y1);
+    line.style.strokeDasharray=String(len);line.style.strokeDashoffset=String(len*(1-p));
+   }
+   if(segActor&&segStartPos){
+    var nx=segStartPos.x+(a.x2-a.x1)*p,ny=segStartPos.y+(a.y2-a.y1)*p;
+    positions[segActor.id]={x:nx,y:ny};
+    var eg=elementGroups[segActor.id];if(eg)eg.setAttribute('transform','translate('+nx+' '+ny+')');
+   }
+  }else{
+   if(lastIndex!==999){
+    lastIndex=999;
+    arrowGroups.forEach(function(g,i){g.style.opacity='1';var line=g.querySelector('.custom-arrow-line');
+     if(line&&!line.getAttribute('data-dash'))line.style.strokeDashoffset='0'});
+   }
+  }
+  _customAnimRaf=requestAnimationFrame(frame);
+ }
+ _customAnimRaf=requestAnimationFrame(frame);
+ return true;
+}
+
+function fmtDate(iso){if(!iso)return '';var d=new Date(iso+'T12:00:00');
+ return d.toLocaleDateString('de-DE',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}
+function loading(txt){if(window._sameScreen&&app.innerHTML.trim()&&app.innerHTML.indexOf('loadwrap')<0)return;app.innerHTML='<div class="card loadwrap"><div class="spinner"></div><div>'+esc(txt||'Lädt …')+'</div></div>'}
+function lsGet(k,def){try{var v=localStorage.getItem(k);return v?JSON.parse(v):def}catch(e){return def}}
+function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+function lsDel(k){try{localStorage.removeItem(k)}catch(e){}}
+
+/* ---------- SHA-256 (pure JS, works on file:// too) ---------- */
+function sha256(ascii){
+ function rr(v,a){return (v>>>a)|(v<<(32-a))}
+ var mathPow=Math.pow,maxWord=mathPow(2,32),result='';
+ var words=[],asciiBitLength=ascii.length*8;
+ var hash=sha256.h=sha256.h||[],k=sha256.k=sha256.k||[];
+ var primeCounter=k.length,isComposite={};
+ for(var candidate=2;primeCounter<64;candidate++){
+  if(!isComposite[candidate]){
+   for(var i=0;i<313;i+=candidate){isComposite[i]=candidate}
+   hash[primeCounter]=(mathPow(candidate,.5)*maxWord)|0;
+   k[primeCounter++]=(mathPow(candidate,1/3)*maxWord)|0;
+  }
+ }
+ ascii+='\x80';
+ while(ascii.length%64-56)ascii+='\x00';
+ for(var i=0;i<ascii.length;i++){
+  var j=ascii.charCodeAt(i);if(j>>8)return '';
+  words[i>>2]|=j<<((3-i)%4)*8;
+ }
+ words[words.length]=(asciiBitLength/maxWord)|0;
+ words[words.length]=asciiBitLength;
+ for(var j=0;j<words.length;){
+  var w=words.slice(j,j+=16),oldHash=hash;
+  hash=hash.slice(0,8);
+  for(var i=0;i<64;i++){
+   var w15=w[i-15],w2=w[i-2];
+   var a=hash[0],e=hash[4];
+   var temp1=hash[7]
+    +(rr(e,6)^rr(e,11)^rr(e,25))
+    +((e&hash[5])^((~e)&hash[6]))
+    +k[i]
+    +(w[i]=(i<16)?w[i]:(w[i-16]
+      +(rr(w15,7)^rr(w15,18)^(w15>>>3))
+      +w[i-7]
+      +(rr(w2,17)^rr(w2,19)^(w2>>>10))
+     )|0);
+   var temp2=(rr(a,2)^rr(a,13)^rr(a,22))
+    +((a&hash[1])^(a&hash[2])^(hash[1]&hash[2]));
+   hash=[(temp1+temp2)|0].concat(hash);
+   hash[4]=(hash[4]+temp1)|0;
+  }
+  for(var i=0;i<8;i++){hash[i]=(hash[i]+oldHash[i])|0}
+ }
+ for(var i=0;i<8;i++){
+  for(var j=3;j+1;j--){
+   var b=(hash[i]>>(j*8))&255;
+   result+=((b<16)?'0':'')+b.toString(16);
+  }
+ }
+ return result;
+}
+function pinHash(name,pin){return sha256('u12kids:'+name+':'+pin)}
+
+/* ---------- Training dates (Tue/Thu, 2 months) ---------- */
+function isoLocal(d){var m=d.getMonth()+1,day=d.getDate();
+ return d.getFullYear()+'-'+(m<10?'0':'')+m+'-'+(day<10?'0':'')+day}
+function trainingDates(){
+ var out=[],d=new Date();d.setHours(12,0,0,0);
+ var end=new Date(d);end.setMonth(end.getMonth()+2);
+ var skip={'2026-12-24':1,'2026-12-31':1};
+ var frei={'2026-12-22':1,'2026-12-29':1};
+ var now=new Date();
+ while(d<=end){
+  var day=d.getDay();
+  if(day===2||day===4){
+   var iso=isoLocal(d);
+   var pastToday=(iso===isoLocal(now)&&now.getHours()>=20);
+   if(!skip[iso]&&!pastToday)out.push({iso:iso,frei:!!frei[iso],
+     place:(day===2?'Marckmannstraße 61':'Traglufthalle'),
+     label:(day===2?'Dienstag':'Donnerstag')+', '+d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit',year:'numeric'})+
+     ' · 18:30–20:00 · '+(day===2?'Marckmannstraße 61':'Traglufthalle')});
+  }
+  d.setDate(d.getDate()+1);
+ }
+ return out;
+}
+
+/* ================= Navigation with history stack ================= */
+var me=lsGet('u12kids_session',null);
+if(me&&PLAYERS.indexOf(me)<0&&me!==TEST_NAME){me=null;lsDel('u12kids_session')}
+var stack=[{name:me?'home':'who',param:null,scroll:0}];
+function cur(){return stack[stack.length-1]}
+function go(name,param){if(typeof stopCustomAnimation==='function')stopCustomAnimation();
+ cur().scroll=window.scrollY||0;
+ stack.push({name:name,param:param||null,scroll:0});
+ render('fwd');
+}
+function resetTo(name){
+ stack=[{name:name,param:null,scroll:0}];
+ render('fwd');
+}
+function appBack(){if(typeof stopCustomAnimation==='function')stopCustomAnimation();
+ if(stack.length<=1)return false;
+ stack.pop();
+ render('back');
+ return true;
+}
+window.appBack=appBack;
+window.canAppBack=function(){return stack.length>1};
+/* ================= Simple stable page transition =================
+   No DOM snapshots, no overlay layers, no pager: the new screen
+   itself slides/fades in briefly (~200ms). A single animation and
+   a single timer exist at any time, so rapid navigation cannot
+   accumulate layers, animations or timers. */
+var _transAnim=null,_transTimer=null;
+function _reducedMotion(){try{return window.matchMedia('(prefers-reduced-motion: reduce)').matches}catch(e){return false}}
+function _clearTrans(){
+ if(_transTimer){clearTimeout(_transTimer);_transTimer=null}
+ if(_transAnim){try{_transAnim.cancel()}catch(e){}_transAnim=null}
+ page.style.transform='';page.style.opacity='';page.style.zIndex='';page.style.willChange='';page.style.boxShadow='';
+ page.classList.remove('anim','dragging');
+}
+function beginTransition(dir){_clearTrans();return _reducedMotion()?null:{dir:dir}}
+function startTransition(trans,dir){
+ if(!trans||!page.animate){_clearTrans();return}
+ var from=(dir==='back'?-24:24);
+ try{
+  _transAnim=page.animate(
+   [{transform:'translateX('+from+'px)',opacity:0.35},{transform:'translateX(0)',opacity:1}],
+   {duration:200,easing:'cubic-bezier(.32,.72,0,1)'});
+ }catch(e){_clearTrans();return}
+ var finish=function(){_clearTrans()};
+ _transAnim.onfinish=finish;
+ _transTimer=setTimeout(finish,260);
+}
+function appBackFromSwipe(dx,vel){
+ if(stack.length<=1)return false;
+ _clearTrans();stack.pop();render('back');return true;
+}
+/* One UI collapsing header */
+(function(){
+ var ticking=false;
+ window.addEventListener('scroll',function(){
+  if(ticking)return;ticking=true;
+  requestAnimationFrame(function(){ticking=false;
+   document.body.classList.toggle('scrolled',(window.scrollY||0)>44)});
+ },{passive:true});
+})();
+
+/* Main tabs (bottom navigation only; no swipe pager). */
+var TABS=['home','training','anmeldung','plan','messages'];
+function _tabIndex(name){return TABS.indexOf(name)}
+function _isTabRoot(){return _tabIndex(cur().name)>=0&&stack.length<=2&&!!me}
+function scrollToInstant(y){var de=document.documentElement,prev=de.style.scrollBehavior;de.style.scrollBehavior='auto';window.scrollTo(0,y);de.style.scrollBehavior=prev}
+function withScroll(fn){var y=window.scrollY||0;var r=fn();scrollToInstant(y);requestAnimationFrame(function(){scrollToInstant(y)});return r}
+function _typing(){var a=document.activeElement;if(!a)return false;var t=(a.tagName||'').toLowerCase();return t==='input'||t==='textarea'||t==='select'}
+function _sameData(a,b){try{return JSON.stringify(a)===JSON.stringify(b)}catch(e){return false}}
+var _noTrans=false,_lastRenderKey='';
+
+function render(dir){
+ var e=cur();
+ if(window.updateNav)updateNav();
+ var _key=e.name+'|'+JSON.stringify(e.param||null);
+ window._sameScreen=(_key===_lastRenderKey);
+ var _trans=(_noTrans||window._sameScreen)?null:beginTransition(dir);
+ _lastRenderKey=_key;
+ var done=function(){};
+ var restoreScroll=function(){window.scrollTo(0,e.scroll||0)};
+ if(e.name==='who'){who(done)}
+ else if(e.name==='pin'){pinScreen(e.param);restoreScroll();done()}
+ else if(e.name==='home'){home();restoreScroll();done()}
+ else if(e.name==='training'){training(done,restoreScroll)}
+ else if(e.name==='anmeldung'){anmeldung(done,restoreScroll)}
+ else if(e.name==='plan'){plan(done,restoreScroll)}
+ else if(e.name==='feedback'){feedbackScreen();restoreScroll();done()}
+ else if(e.name==='messages'){messagesScreen(done,restoreScroll)}
+ else if(e.name==='message'){messageDetail(e.param,done,restoreScroll)}
+ else{home();restoreScroll();done()}
+ startTransition(_trans,dir);
+}
+
+/* ================= Gesture: simple swipe-back only =================
+   No tab pager. On sub-screens a rightward swipe follows the finger;
+   releasing past the threshold goes back, otherwise the page springs
+   back with one short animation. Main tabs do not react to swipes. */
+(function(){
+ var sx=0,sy=0,dx=0,dy=0,tracking=false,mode='',lastX=0,lastT=0,vel=0;
+ function excluded(t){
+   while(t&&t!==document.body){
+     var tag=(t.tagName||'').toLowerCase();
+     if(tag==='input'||tag==='select'||tag==='textarea'||tag==='video')return true;
+     if(t.id==='bottomnav')return true;
+     if(t.classList&&(t.classList.contains('chips')||t.classList.contains('msgtemplates')||t.classList.contains('bigchips')))return true;
+     t=t.parentNode;
+   }
+   return false;
+ }
+ document.addEventListener('touchstart',function(ev){
+   if(ev.touches.length!==1||excluded(ev.target)){tracking=false;return}
+   var t=ev.touches[0];
+   sx=lastX=t.clientX;sy=t.clientY;dx=0;dy=0;vel=0;lastT=Date.now();
+   tracking=true;mode='';
+ },{passive:true});
+ document.addEventListener('touchmove',function(ev){
+   if(!tracking||ev.touches.length!==1)return;
+   var t=ev.touches[0],now=Date.now();
+   dx=t.clientX-sx;dy=t.clientY-sy;
+   if(!mode){
+     if(Math.abs(dx)>14&&Math.abs(dx)>Math.abs(dy)*1.4){
+       if(stack.length>1&&dx>0&&!_isTabRoot()){mode='back';_clearTrans();page.classList.add('dragging')}
+       else{tracking=false;return}
+     }else if(Math.abs(dy)>12&&Math.abs(dy)>Math.abs(dx)){tracking=false;return}
+     else return;
+   }
+   if(now>lastT)vel=(t.clientX-lastX)/(now-lastT);
+   lastX=t.clientX;lastT=now;
+   if(mode==='back'){
+     var m=Math.max(0,dx);
+     page.style.transform='translateX('+m+'px)';
+     page.style.opacity=String(1-Math.min(m/window.innerWidth,1)*0.25);
+     ev.preventDefault();
+   }
+ },{passive:false});
+ function end(){
+   if(!tracking)return;tracking=false;
+   if(mode!=='back'){mode='';return}
+   mode='';page.classList.remove('dragging');
+   var w=window.innerWidth;
+   if(dx>w*0.35||(dx>56&&vel>0.45)){appBackFromSwipe(dx,vel);return}
+   var fx=Math.max(0,dx);
+   page.style.transform='';page.style.opacity='';
+   if(page.animate&&fx>2&&!_reducedMotion()){
+     try{page.animate([{transform:'translateX('+fx+'px)'},{transform:'translateX(0)'}],{duration:180,easing:'cubic-bezier(.32,.72,0,1)'})}catch(e){}
+   }
+ }
+ document.addEventListener('touchend',end,{passive:true});
+ document.addEventListener('touchcancel',end,{passive:true});
+})();
+
+/* ================= Accounts (coach_store: kid_accounts) ================= */
+var accountsCache=null;
+function fetchAccounts(){
+ return api('coach_store?select=value&key=eq.kid_accounts').then(function(rows){
+  var map=(rows&&rows.length&&rows[0].value&&typeof rows[0].value==='object')?rows[0].value:{};
+  accountsCache=map;return map;
+ });
+}
+function saveAccounts(map){
+ return api('coach_store?on_conflict=key',{method:'POST',
+  headers:{'Prefer':'resolution=merge-duplicates,return=minimal'},
+  body:JSON.stringify([{key:'kid_accounts',value:map,updated_at:new Date().toISOString()}])});
+}
+
+/* ================= Who are you? ================= */
+function who(done){
+ var show=function(map){
+  app.innerHTML='<img class="coachwho" src="coach.jpg" alt="Trainer Nader"><h2 style="text-align:center">Wer bist du? 👋</h2>'+
+  '<p class="muted" style="text-align:center">Tippe auf deinen Namen!</p>'+
+  '<div class="names">'+PLAYERS.map(function(n,i){
+   var reg=!!(map&&map[n]);
+   var cols=['linear-gradient(145deg,#4fd2ff,#1288C7)','linear-gradient(145deg,#2ee6a8,#0da678)',
+    'linear-gradient(145deg,#ffb35c,#f07300)','linear-gradient(145deg,#c39bff,#7c4dff)',
+    'linear-gradient(145deg,#ff8fb2,#e84393)','linear-gradient(145deg,#ffd166,#f5a301)',
+    'linear-gradient(145deg,#6ee7e0,#0ea5a4)','linear-gradient(145deg,#8fd14f,#4c9a2a)',
+    'linear-gradient(145deg,#7aa8ff,#3b5bdb)','linear-gradient(145deg,#ff9a7a,#e4572e)'];
+   return '<button class="namebtn" onclick="pickName(decodeURIComponent(\''+encodeURIComponent(n)+'\'))">'+
+    '<span class="avatar" style="background:'+cols[i%cols.length]+'">'+esc(n.charAt(0))+'</span>'+esc(n)+
+    '<small>'+(reg?'🔑 PIN eingeben':'✨ Neu anmelden')+'</small></button>';
+  }).join('')+'</div>'+
+  '<button class="testbtn" onclick="pickName(\''+TEST_NAME+'\')">👨‍🏫 Trainer-Test'+
+  '<small>Nur für den Trainer zum Testen</small></button>';
+  if(done)done();
+ };
+ var shown=false;
+ if(accountsCache){show(accountsCache);shown=true}
+ else{loading('Einen Moment …');if(done)done()}
+ var rosterP=fetchRoster().catch(function(){return PLAYERS});
+ var accountsP=fetchAccounts();
+ Promise.all([rosterP,accountsP]).then(function(result){
+  if(cur().name==='who')show(result[1]);
+ }).catch(function(){
+  if(cur().name!=='who'||shown)return;
+  app.innerHTML='<div class="err">😕 Keine Verbindung.<br>Bitte Internet prüfen.</div>'+
+  '<button class="bigbtn" onclick="accountsCache=null;render(\'fwd\')">↻ Nochmal versuchen</button>';
+ });
+}
+function pickName(name){
+ var map=accountsCache||{};
+ if(map[name])go('pin',{name:name,mode:'login'});
+ else go('pin',{name:name,mode:'setup'});
+}
+
+/* ================= PIN pad ================= */
+var pinEntry='';
+function pinScreen(p){
+ pinEntry='';
+ var title,sub;
+ if(p.mode==='login'){title='Hallo, '+p.name+'! 👋';sub='Gib deine PIN ein 🔑'}
+ else if(p.mode==='setup'){title='Hallo, '+p.name+'! 🎉';sub='Wähle deine geheime PIN (4 Zahlen)'}
+ else{title='Nochmal, '+p.name+'!';sub='Gib deine PIN nochmal ein'}
+ app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+ '<div id="pinbox" style="text-align:center"><h2>'+esc(title)+'</h2>'+
+ '<p class="muted">'+esc(sub)+'</p>'+
+ '<div class="pindots" id="pindots"><span></span><span></span><span></span><span></span></div>'+
+ '<div id="pinmsg"></div>'+
+ '<div class="pad">'+
+ [1,2,3,4,5,6,7,8,9].map(function(n){return '<button onclick="pinKey(\''+n+'\')">'+n+'</button>'}).join('')+
+ '<button class="fn" onclick="pinKey(\'del\')">⌫</button>'+
+ '<button onclick="pinKey(\'0\')">0</button>'+
+ '<button class="fn" onclick="pinKey(\'clear\')">✕</button>'+
+ '</div></div>';
+}
+function pinDots(){
+ var dots=document.querySelectorAll('#pindots span');
+ for(var i=0;i<dots.length;i++)dots[i].className=i<pinEntry.length?'on':'';
+}
+function pinKey(k){
+ var p=cur().param;
+ if(k==='del')pinEntry=pinEntry.slice(0,-1);
+ else if(k==='clear')pinEntry='';
+ else if(pinEntry.length<4)pinEntry+=k;
+ pinDots();
+ if(pinEntry.length===4){
+  var pin=pinEntry;
+  setTimeout(function(){pinSubmit(p,pin)},160);
+ }
+}
+function pinError(text){
+ var box=document.getElementById('pinbox');
+ var msg=document.getElementById('pinmsg');
+ if(msg)msg.innerHTML='<div class="err">'+esc(text)+'</div>';
+ if(box){box.classList.remove('shake');void box.offsetWidth;box.classList.add('shake')}
+ pinEntry='';pinDots();
+}
+function pinSubmit(p,pin){
+ if(p.mode==='setup'){
+  go('pin',{name:p.name,mode:'confirm',first:pin});
+  return;
+ }
+ if(p.mode==='confirm'){
+  if(pin!==p.first){
+   pinError('Die PINs sind nicht gleich. Versuch es nochmal!');
+   setTimeout(function(){if(cur().name==='pin')resetPinToSetup(p.name)},900);
+   return;
+  }
+  register(p.name,pin);
+  return;
+ }
+ /* login */
+ var map=accountsCache||{};
+ var acc=map[p.name];
+ if(acc&&acc.pin_hash===pinHash(p.name,pin)){
+  loginOk(p.name);
+ }else{
+  pinError('Falsche PIN. Frag deinen Trainer!');
+ }
+}
+function resetPinToSetup(name){
+ stack.pop();
+ stack.push({name:'pin',param:{name:name,mode:'setup'},scroll:0});
+ render('back');
+}
+function register(name,pin){
+ var msg=document.getElementById('pinmsg');
+ if(msg)msg.innerHTML='<div class="card loadwrap"><div class="spinner"></div><div>Anmelden …</div></div>';
+ fetchAccounts().then(function(map){
+  if(map[name]){
+   /* someone registered this name meanwhile -> login instead */
+   if(msg)msg.innerHTML='<div class="err">Dieser Name ist schon angemeldet. Gib deine PIN ein!</div>';
+   setTimeout(function(){
+    stack.pop();stack.pop();
+    stack.push({name:'pin',param:{name:name,mode:'login'},scroll:0});
+    render('back');
+   },1100);
+   return null;
+  }
+  map[name]={pin_hash:pinHash(name,pin),created_at:new Date().toISOString()};
+  return saveAccounts(map).then(function(){accountsCache=map;loginOk(name)});
+ }).catch(function(){
+  pinError('Keine Verbindung. Bitte Internet prüfen und nochmal versuchen.');
+ });
+}
+function loginOk(name){
+ me=name;lsSet('u12kids_session',name);
+ trainingCache=null;planCache=null;myRsvps=null;messagesCache=null;
+ resetTo('home');
+}
+function logout(){
+ me=null;lsDel('u12kids_session');
+ trainingCache=null;planCache=null;myRsvps=null;messagesCache=null;
+ resetTo('who');
+}
+
+
+/* ================= Home ================= */
+function home(){
+ var dates=trainingDates();
+ var next=dates.length?dates[0]:null;
+ var todayIso=isoLocal(new Date());
+ var when='';
+ if(next){
+  var dlabel=next.iso===todayIso?'Heute! 🎉':fmtDate(next.iso);
+  when='<div class="nextcard"><p>📅 Unser nächstes Training:</p>'+
+   '<p class="when">'+esc(dlabel)+'</p>'+
+   '<p>🕡 18:30–20:00 Uhr · 📍 '+esc(next.place)+'</p>'+
+   (next.frei?'<p><span class="badge">freiwilliges Ferientraining</span></p>':'')+'</div>';
+ }
+ app.innerHTML='<div class="coachcard"><img src="coach.jpg" alt="Trainer Nader"><div><h2>Hallo, '+esc(me)+'! ⚽</h2><p>Dein Trainer Nader ist da! Bereit fürs Training? 💪</p></div></div>'+
+ (me===TEST_NAME?'<div class="testmode">🧪 Test-Modus</div>':'')+'<div id="msg-home"></div><div id="fb-home"></div>'+when+
+ '<button class="bigbtn pulse" onclick="go(\'training\')">🏃 Unser Training<small>Die Übung von deinem Trainer</small></button>'+
+ '<button class="bigbtn sky" onclick="go(\'anmeldung\')">✅ Anmeldung<small>Bist du beim Training dabei?</small></button>'+
+ '<button class="bigbtn navy" onclick="go(\'plan\')">🗓️ Mein Plan<small>Was machen wir beim Training?</small></button>'+
+ '<button class="bigbtn sky" onclick="go(\'messages\')">✉️ Nachrichten<small>Nachrichten von deinem Trainer</small></button>'+
+  themeCardHtml()+'<button class="logout" onclick="logout()">Abmelden</button>';
+ loadFeedbackHome();
+ loadMessagesHome();
+}
+
+/* ================= Unser Training (coach's marked drill) ================= */
+var trainingCache=null,episodeVisible=true;
+function training(done,restoreScroll){
+ var show=function(data){
+  var rows=data&&data.rows?data.rows:[];
+  var custom=data?data.custom:null;
+  if(custom&&custom.drill){
+   var cd=custom.drill,cplace='';
+   if(custom.session_date){
+    var cwd=new Date(custom.session_date+'T12:00:00').getDay();
+    cplace=' · 📍 '+(cwd===2?'Marckmannstraße 61':(cwd===4?'Traglufthalle':''));
+   }
+   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+    '<div class="hero fadein"><p class="hero-date">📅 '+esc(fmtDate(custom.session_date))+' · 🕡 18:30–20:00 Uhr'+esc(cplace)+'</p>'+
+    '<h2>'+esc(cd.title)+'</h2></div><div class="card fadein">'+
+    '<div class="custom-pitch-wrap" id="kids-custom-pitch">'+customPitchSvg(cd,{prefix:'kids-custom'})+'</div>'+customLegendHtml()+
+    '<p>'+esc(cd.description_de)+'</p><h3>So geht es:</h3>'+stepsHtml(cd.steps_de)+
+    (cd.attention_de&&cd.attention_de.trim()?'<h3>Darauf achten wir:</h3>'+bullets(cd.attention_de):'')+
+    '</div>';
+   setTimeout(function(){animateCustomPitch('kids-custom-pitch',cd)},60);
+  }else if(!rows.length){
+   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+   '<div class="card"><h2>Unser nächstes Training</h2><p>Das nächste Training kommt bald! ⚽</p></div>';
+  }else{
+   var d=rows[0];
+   var place='';
+   if(d.next_session_date){
+    var wd=new Date(d.next_session_date+'T12:00:00').getDay();
+    place=' · 📍 '+(wd===2?'Marckmannstraße 61':(wd===4?'Traglufthalle':''));
+   }
+   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+    '<div class="hero fadein"><p class="hero-date">📅 '+esc(fmtDate(d.next_session_date))+' · 🕡 18:30–20:00 Uhr'+esc(place)+'</p>'+
+    '<h2>'+esc(d.title)+'</h2></div><div class="card fadein">'+
+    (!episodeVisible?'':(d.episode_video_url
+      ?'<video class="episode" controls playsinline preload="none" src="'+esc(d.episode_video_url)+'"></video><p class="muted">🎬 Unsere Cartoon-Folge zu dieser Übung</p>'
+      :(d.title.indexOf('Pass-Fünfeck')>=0
+        ?'<video class="episode" controls playsinline preload="none" src=""></video><p class="muted">🎬 Folge 1: Wie Barcelona – Pass-Fünfeck!</p>':'')))+
+    diagram(d)+
+    '<p>'+esc(d.description_de)+'</p><h3>So geht es:</h3>'+stepsHtml(d.steps_de)+
+    '<h3>Darauf achten wir:</h3>'+bullets(d.attention_de)+
+    '</div>';
+  }
+  if(restoreScroll)restoreScroll();if(done)done();
+ };
+ var fetchNext=function(){
+  var flagP=api('coach_store?select=value&key=eq.episode_visible').then(function(rows){
+   return !(rows&&rows.length&&rows[0].value===false);
+  }).catch(function(){return true});
+  var customP=api('coach_store?select=value&key=eq.custom_next').then(function(rows){
+   return normalizeCustomNext(rows&&rows.length?rows[0].value:null);
+  }).catch(function(){return null});
+  return Promise.all([api('video_drills?select=title,description_de,steps_de,attention_de,image_urls,next_session_date,episode_video_url&is_next=eq.true&limit=1'),flagP,customP])
+  .then(function(res){episodeVisible=false;return {rows:res[0],_ep:res[1],custom:res[2]}});
+ };
+ if(trainingCache){show(trainingCache);
+  fetchNext().then(function(data){if(!_sameData(data,trainingCache)){trainingCache=data;
+   if(cur().name==='training'&&!_typing())withScroll(function(){show(data)})}}).catch(function(){});
+  return}
+ loading('Einen Moment …');if(done)done();
+ fetchNext().then(function(data){
+  trainingCache=data;if(cur().name==='training')show(data);
+ }).catch(function(){
+  if(cur().name!=='training')return;
+  app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+  '<div class="err">😕 Keine Verbindung.<br>Bitte Internet prüfen.</div>'+
+  '<button class="bigbtn" onclick="trainingCache=null;render(\'fwd\')">↻ Nochmal versuchen</button>';
+ });
+}
+
+/* ================= Anmeldung (own RSVPs only) ================= */
+var myRsvps=null; /* {iso: 'zusage'|'absage'} latest per date */
+function anmeldung(done,restoreScroll){
+ var show=function(){
+  var dates=trainingDates();
+  var html='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+  '<h2>Anmeldung ✅</h2><p class="muted">Hallo '+esc(me)+'! Bist du dabei? Tippe auf ✅ Ja oder ❌ Nein.</p>';
+  dates.forEach(function(t){
+   var st=myRsvps[t.iso]||'';
+   html+='<div class="datecard"><b>'+esc(fmtDate(t.iso))+'</b>'+
+    (t.frei?' <span class="badge">freiwilliges Ferientraining</span>':'')+
+    '<div class="muted">🕡 18:30–20:00 · 📍 '+esc(t.place)+'</div>'+
+    '<div class="rsvpbtns">'+
+    '<button class="yes'+(st==='zusage'?' on':'')+'" onclick="sendMyRsvp(\''+t.iso+'\',\''+esc(t.label)+'\',\'zusage\',this)">✅ Ja, ich komme!</button>'+
+    '<button class="no'+(st==='absage'?' on':'')+'" onclick="sendMyRsvp(\''+t.iso+'\',\''+esc(t.label)+'\',\'absage\',this)">❌ Nein</button>'+
+    '</div><div class="saved" id="saved-'+t.iso+'">'+
+    (st==='zusage'?'✅ Du bist dabei!':(st==='absage'?'❌ Du bist nicht dabei.':''))+
+    '</div></div>';
+  });
+  app.innerHTML=html;
+  if(restoreScroll)restoreScroll();if(done)done();
+ };
+ var fetchMine=function(){return api('rsvps?select=session_date,status,created_at&player_name=eq.'+encodeURIComponent(me)+'&order=created_at.asc&limit=1000')
+  .then(function(rows){var m={};(rows||[]).forEach(function(r){m[r.session_date]=r.status});return m})};
+ if(myRsvps){show();
+  fetchMine().then(function(m){if(!_sameData(m,myRsvps)){myRsvps=m;
+   if(cur().name==='anmeldung')withScroll(show)}}).catch(function(){});
+  return}
+ loading('Einen Moment …');if(done)done();
+ fetchMine()
+ .then(function(m){
+  myRsvps=m;
+  if(cur().name==='anmeldung')show();
+ }).catch(function(){
+  if(cur().name!=='anmeldung')return;
+  app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+  '<div class="err">😕 Keine Verbindung.<br>Bitte Internet prüfen.</div>'+
+  '<button class="bigbtn" onclick="myRsvps=null;render(\'fwd\')">↻ Nochmal versuchen</button>';
+ });
+}
+function sendMyRsvp(iso,label,status,btn){
+ var box=document.getElementById('saved-'+iso);
+ if(box)box.textContent='⏳ Wird gespeichert …';
+ api('rsvps',{method:'POST',headers:{'Prefer':'return=minimal'},
+  body:JSON.stringify([{player_name:me,session_date:iso,session_label:label,status:status,note:null}])})
+ .then(function(){
+  myRsvps[iso]=status;
+  var card=btn.parentNode;
+  var btns=card.querySelectorAll('button');
+  btns[0].className='yes'+(status==='zusage'?' on':'');
+  btns[1].className='no'+(status==='absage'?' on':'');
+  if(box)box.textContent=status==='zusage'?'🎉 Super! Du bist dabei! ✅':'Alles klar, danke fürs Bescheid sagen! ❌';
+  if(status==='zusage')confetti();
+ }).catch(function(){
+  if(box)box.textContent='😕 Das hat nicht geklappt. Bitte Internet prüfen und nochmal tippen.';
+ });
+}
+
+/* ================= Mein Plan ================= */
+var planCache=null;
+function plan(done,restoreScroll){
+ var show=function(rows){
+  if(!rows.length){
+   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+   '<div class="card"><h2>Mein Plan 🗓️</h2><p>Dein Trainer macht den Plan noch. Schau bald wieder rein! ⚽</p></div>';
+  }else{
+   var s=rows[0],p=s.plan||{};
+   var blocks=(p.blocks||[]).map(function(b){
+    if(typeof b==='string')return '<li>'+esc(b)+'</li>';
+    return '<li><b>'+esc(b.title||b.name||'')+'</b>'+(b.minutes?' ('+esc(b.minutes)+' Min.)':'')+
+     (b.description||b.text?' – '+esc(b.description||b.text):'')+'</li>'}).join('');
+   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+   '<div class="card fadein"><h2>Mein Plan 🗓️</h2>'+
+   '<p class="muted">📅 '+esc(fmtDate(s.session_date))+' · 🕡 18:30–20:00 Uhr</p>'+
+   '<p><b>'+esc(s.title||'')+'</b></p>'+
+   (p.intro?'<p>'+esc(p.intro)+'</p>':'')+
+   (blocks?'<h3>Das machen wir:</h3><ul>'+blocks+'</ul>':'')+
+   (p.mitbringen?'<p>🎒 Bitte mitbringen: <b>'+esc(Array.isArray(p.mitbringen)?p.mitbringen.join(', '):p.mitbringen)+'</b></p>':'')+
+   '</div>';
+  }
+  if(restoreScroll)restoreScroll();if(done)done();
+ };
+ var fetchPlan=function(){var today=isoLocal(new Date());
+  return api('training_sessions?select=*&session_date=gte.'+today+'&order=session_date.asc&limit=1')};
+ if(planCache){show(planCache);
+  fetchPlan().then(function(rows){if(!_sameData(rows,planCache)){planCache=rows;
+   if(cur().name==='plan'&&!_typing())withScroll(function(){show(rows)})}}).catch(function(){});
+  return}
+ loading('Einen Moment …');if(done)done();
+ fetchPlan()
+ .then(function(rows){
+  planCache=rows;if(cur().name==='plan')show(rows);
+ }).catch(function(){
+  if(cur().name!=='plan')return;
+  app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+  '<div class="err">😕 Keine Verbindung.<br>Bitte Internet prüfen.</div>'+
+  '<button class="bigbtn" onclick="planCache=null;render(\'fwd\')">↻ Nochmal versuchen</button>';
+ });
+}
+
+
+
+/* ================= Post-training questions (kid_feedback) ================= */
+var feedbackCache=null,feedbackLoading=false,fbState=null;
+function lastTrainingSession(){
+ var skip={'2026-12-24':1,'2026-12-31':1};
+ var now=new Date(),d=new Date();d.setHours(12,0,0,0);
+ for(var i=0;i<21;i++){
+  var day=d.getDay(),iso=isoLocal(d);
+  if((day===2||day===4)&&!skip[iso]){
+   var end=new Date(d);end.setHours(20,0,0,0);
+   if(now>=end)return {iso:iso,place:(day===2?'Marckmannstraße 61':'Traglufthalle')};
+  }
+  d.setDate(d.getDate()-1);
+ }
+ return null;
+}
+function fetchFeedback(force){
+ if(feedbackCache&&!force)return Promise.resolve(feedbackCache);
+ if(feedbackLoading&&!force)return feedbackLoading;
+ feedbackLoading=api('coach_store?select=value&key=eq.kid_feedback').then(function(rows){
+  var v=(rows&&rows.length&&rows[0].value&&typeof rows[0].value==='object')?rows[0].value:{};
+  feedbackCache=v;feedbackLoading=false;return v;
+ }).catch(function(e){feedbackLoading=false;throw e});
+ return feedbackLoading;
+}
+function myFeedback(map,iso){return map&&map[iso]&&map[iso][me]?map[iso][me]:null}
+function loadFeedbackHome(){
+ var sess=lastTrainingSession(),box=document.getElementById('fb-home');
+ if(!sess||!box)return;
+ var paint=function(map){
+  var b=document.getElementById('fb-home');if(!b||cur().name!=='home')return;
+  var h=myFeedback(map,sess.iso)
+   ?'<div class="fbcard done"><h3>✅ Danke! Bis zum nächsten Training!</h3><p>Deine Antworten sind beim Trainer.</p><button class="btn" onclick="startFeedback()">✏️ Antworten ändern</button></div>'
+   :'<div class="fbcard"><h3>📋 Wie war dein Training?</h3><p>'+esc(fmtDate(sess.iso))+' · Erzähl es deinem Trainer!</p><button class="bigbtn" onclick="startFeedback()">▶ Fragen beantworten</button></div>';
+  if(b.innerHTML!==h)b.innerHTML=h;
+ };
+ if(feedbackCache)paint(feedbackCache);
+ else box.innerHTML='<div class="fbcard"><h3>📋 Wie war dein Training?</h3><p>'+esc(fmtDate(sess.iso))+'</p></div>';
+ fetchFeedback(true).then(paint).catch(function(){
+  if(feedbackCache)return;
+  var b=document.getElementById('fb-home');if(!b||cur().name!=='home')return;
+  b.innerHTML='<div class="fbcard"><h3>📋 Wie war dein Training?</h3><p>Bitte Internet prüfen und nochmal öffnen.</p><button class="btn" onclick="feedbackCache=null;loadFeedbackHome()">↻ Nochmal</button></div>';
+ });
+}
+function blankFeedback(){return {feeling:'',fun:0,tired:'',learned:[],learned_text:'',best:'',wish:[],wish_text:'',message:''}}
+function startFeedback(){
+ var sess=lastTrainingSession();if(!sess)return;
+ fetchFeedback(true).then(function(map){
+  var old=myFeedback(map,sess.iso),a=blankFeedback();
+  if(old){Object.keys(a).forEach(function(k){if(old[k]!=null)a[k]=Array.isArray(old[k])?old[k].slice():old[k]})}
+  fbState={iso:sess.iso,step:0,answers:a,saving:false,error:''};
+  go('feedback');
+ }).catch(function(){alert('Keine Verbindung. Bitte Internet prüfen.')});
+}
+var FB_STEPS=[
+ {key:'feeling',q:'Wie war das Training?',type:'one',opts:[['super','😍 Super!'],['gut','🙂 Gut'],['geht_so','😐 Geht so'],['schwer','😟 Schwer']]},
+ {key:'fun',q:'Wie viel Spaß hattest du?',type:'stars'},
+ {key:'tired',q:'Wie müde bist du?',type:'one',opts:[['fit','😀 Fit!'],['ein_bisschen','🙂 Ein bisschen'],['sehr_muede','😴 Sehr müde']]},
+ {key:'learned',q:'Was hast du heute gelernt?',type:'multi',opts:[['Passen','🎯 Passen'],['Schießen','🥅 Schießen'],['Dribbeln','🌀 Dribbeln'],['Verteidigen','🛡️ Verteidigen'],['Teamspiel','🤝 Teamspiel']],text:'learned_text',ph:'Noch etwas? Schreib es hier … (freiwillig)'},
+ {key:'best',q:'Was war am besten?',type:'text',ph:'Das Beste war … (freiwillig)'},
+ {key:'wish',q:'Was wünschst du dir für das nächste Training?',type:'multi',opts:[['Mehr Tore schießen','🥅 Mehr Tore schießen'],['Spiele','🎮 Spiele'],['Dribbling','🌀 Dribbling'],['Passen','🎯 Passen'],['Torwarttraining','🧤 Torwarttraining']],text:'wish_text',ph:'Noch ein Wunsch? (freiwillig)'},
+ {key:'message',q:'Nachricht an deinen Trainer 💌',type:'text',ph:'Hallo Trainer, … (freiwillig)'}
+];
+function fbCaptureText(){
+ var st=FB_STEPS[fbState.step],el=document.getElementById('fb-text');
+ if(!el)return;
+ if(st.type==='text')fbState.answers[st.key]=el.value.trim();
+ else if(st.text)fbState.answers[st.text]=el.value.trim();
+}
+function fbPick(v){fbState.answers[FB_STEPS[fbState.step].key]=v;feedbackScreen()}
+function fbStar(n){fbState.answers.fun=n;feedbackScreen()}
+function fbToggle(v){
+ fbCaptureText();
+ var arr=fbState.answers[FB_STEPS[fbState.step].key],i=arr.indexOf(v);
+ if(i>=0)arr.splice(i,1);else arr.push(v);
+ feedbackScreen();
+}
+function fbValid(){
+ var st=FB_STEPS[fbState.step],v=fbState.answers[st.key];
+ if(st.type==='stars')return v>=1;
+ if(st.type==='one')return !!v;
+ return true;
+}
+function fbNext(){
+ fbCaptureText();
+ if(!fbValid()){fbState.error='Bitte tippe zuerst auf eine Antwort! 🙂';feedbackScreen();return}
+ fbState.error='';
+ if(fbState.step<FB_STEPS.length-1){fbState.step++;feedbackScreen();window.scrollTo(0,0)}
+ else submitFeedback();
+}
+function fbPrev(){
+ fbCaptureText();fbState.error='';
+ if(fbState.step>0){fbState.step--;feedbackScreen();window.scrollTo(0,0)}else appBack();
+}
+function feedbackScreen(){
+ if(!fbState){app.innerHTML='<div class="card">Kein Training gefunden.</div>';return}
+ var st=FB_STEPS[fbState.step],a=fbState.answers,body='';
+ if(st.type==='one'){
+  body='<div class="choices'+(st.opts.length>3?' two':'')+'">'+st.opts.map(function(o){
+   return '<button class="choice'+(a[st.key]===o[0]?' on':'')+'" onclick="fbPick(\''+o[0]+'\')">'+o[1]+'</button>'}).join('')+'</div>';
+ }else if(st.type==='stars'){
+  body='<div class="stars">'+[1,2,3,4,5].map(function(n){
+   return '<button class="'+(a.fun>=n?'on':'')+'" onclick="fbStar('+n+')" aria-label="'+n+' Sterne">⭐</button>'}).join('')+'</div><p style="text-align:center" class="muted">Tippe auf die Sterne!</p>';
+ }else if(st.type==='multi'){
+  body='<div class="choices two">'+st.opts.map(function(o){
+   return '<button class="choice'+(a[st.key].indexOf(o[0])>=0?' on':'')+'" onclick="fbToggle(\''+esc(o[0])+'\')">'+o[1]+'</button>'}).join('')+'</div>'+
+   '<textarea class="fbtext" id="fb-text" rows="2" maxlength="180" placeholder="'+esc(st.ph)+'">'+esc(a[st.text]||'')+'</textarea>';
+ }else{
+  body='<textarea class="fbtext" id="fb-text" rows="4" maxlength="300" placeholder="'+esc(st.ph)+'">'+esc(a[st.key]||'')+'</textarea>';
+ }
+ app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+ '<div class="card fadein"><p class="muted" style="text-align:center;margin:0">📋 '+esc(fmtDate(fbState.iso))+' · Frage '+(fbState.step+1)+' von '+FB_STEPS.length+'</p>'+
+ '<div class="progress"><div style="width:'+Math.round((fbState.step+1)/FB_STEPS.length*100)+'%"></div></div>'+
+ '<h2 class="fbq">'+esc(st.q)+'</h2>'+body+
+ (fbState.error?'<div class="err">'+esc(fbState.error)+'</div>':'')+
+ '<div class="fbnav"><button class="btn grey" onclick="fbPrev()">‹ Zurück</button>'+
+ '<button class="btn" '+(fbState.saving?'disabled':'')+' onclick="fbNext()">'+(fbState.saving?'⏳ Wird gesendet …':(fbState.step===FB_STEPS.length-1?'🚀 An Trainer senden':'Weiter ›'))+'</button></div></div>';
+}
+function mergeFeedback(map,iso,name,answers){
+ var out=JSON.parse(JSON.stringify(map||{}));
+ if(!out[iso]||typeof out[iso]!=='object')out[iso]={};
+ out[iso][name]=answers;
+ return out;
+}
+function submitFeedback(){
+ if(fbState.saving)return;
+ fbState.saving=true;fbState.error='';feedbackScreen();
+ var answers=JSON.parse(JSON.stringify(fbState.answers));
+ answers.updated_at=new Date().toISOString();
+ fetchFeedback(true).then(function(map){
+  var merged=mergeFeedback(map,fbState.iso,me,answers);
+  return api('coach_store?on_conflict=key',{method:'POST',
+   headers:{'Prefer':'resolution=merge-duplicates,return=minimal'},
+   body:JSON.stringify([{key:'kid_feedback',value:merged,updated_at:new Date().toISOString()}])})
+  .then(function(){feedbackCache=merged});
+ }).then(function(){
+  confetti();
+  app.innerHTML='<div class="card fadein" style="text-align:center"><div style="font-size:70px">🎉</div><h2>Danke, '+esc(me)+'!</h2><p>Dein Trainer freut sich über deine Antworten.</p><button class="bigbtn" onclick="resetTo(\'home\')">🏠 Zur Startseite</button></div>';
+ }).catch(function(){
+  fbState.saving=false;
+  fbState.error='😕 Das hat nicht geklappt. Bitte Internet prüfen und nochmal senden.';
+  feedbackScreen();
+ });
+}
+
+
+/* ================= Trainer messages (coach_store: kid_messages) ================= */
+var messagesCache=null,messagesLoading=false;
+/* pure-messages-start */
+function sortKidMessages(list){
+ return (Array.isArray(list)?list.slice():[]).sort(function(a,b){
+  return String(b.created_at||'').localeCompare(String(a.created_at||''));
+ });
+}
+function visibleKidMessages(list,name){
+ return sortKidMessages(list).filter(function(m){
+  return m&&(m.target==='all'||m.target===name);
+ });
+}
+function unreadKidMessages(list,name,readIds){
+ var read={};(readIds||[]).forEach(function(id){read[id]=1});
+ return visibleKidMessages(list,name).filter(function(m){return !read[m.id]});
+}
+/* pure-messages-end */
+function fetchMessages(force){
+ if(messagesCache&&!force)return Promise.resolve(messagesCache);
+ if(messagesLoading)return messagesLoading;
+ messagesLoading=api('coach_store?select=value&key=eq.kid_messages').then(function(rows){
+  var v=(rows&&rows.length&&Array.isArray(rows[0].value))?rows[0].value:[];
+  messagesCache=sortKidMessages(v);messagesLoading=false;updateMsgDot();return messagesCache;
+ }).catch(function(e){messagesLoading=false;throw e});
+ return messagesLoading;
+}
+function readMessageIds(){
+ var all=lsGet('u12kids_read_messages',{});
+ return (all&&Array.isArray(all[me]))?all[me]:[];
+}
+function isMessageRead(id){return readMessageIds().indexOf(id)>=0}
+function markMessageRead(id){
+ var all=lsGet('u12kids_read_messages',{});
+ if(!all||typeof all!=='object')all={};
+ if(!Array.isArray(all[me]))all[me]=[];
+ if(all[me].indexOf(id)<0)all[me].push(id);
+ lsSet('u12kids_read_messages',all);
+ updateMsgDot();
+}
+function updateMsgDot(){
+ var dot=document.getElementById('msg-dot');if(!dot)return;
+ var n=(me&&messagesCache)?unreadKidMessages(messagesCache,me,readMessageIds()).length:0;
+ dot.style.display=n?'block':'none';
+}
+function msgDateTime(iso){
+ var d=new Date(iso);if(isNaN(d))return '';
+ return d.toLocaleDateString('de-DE',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})+' · '+
+  d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+' Uhr';
+}
+function loadMessagesHome(){
+ var box=document.getElementById('msg-home');if(!box||!me)return;
+ var paint=function(list){
+  updateMsgDot();
+  var b=document.getElementById('msg-home');if(!b||cur().name!=='home')return;
+  var unread=unreadKidMessages(list,me,readMessageIds());
+  var h='';
+  if(unread.length){
+   var m=unread[0];
+   h='<button class="msgbanner" onclick="openMessage(\''+esc(m.id)+'\')">'+
+    '<b>✉️ Neue Nachricht von deinem Trainer!</b><span>'+esc(m.title)+
+    (unread.length>1?' · +'+(unread.length-1)+' mehr':'')+' ›</span></button>';
+  }
+  if(b.innerHTML!==h)b.innerHTML=h;
+ };
+ if(messagesCache)paint(messagesCache);
+ fetchMessages(true).then(paint).catch(function(){updateMsgDot()});
+}
+function openMessage(id){go('message',id)}
+function refreshMessages(){
+ fetchMessages(true).then(function(list){
+  if(cur().name==='messages')renderMessages(list,'');
+ }).catch(function(){
+  if(cur().name==='messages')renderMessages(messagesCache||[],'😕 Keine Verbindung. Das sind deine letzten Nachrichten.');
+ });
+}
+
+/* Direct kid -> coach messages (coach_store: kid_direct_messages).
+   Every logged-in boy can write anytime, not only in post-training feedback. */
+var directDraft='',directBusy=false,directStatus='',directCache=null;
+function fetchDirectMessages(){
+ return api('coach_store?select=value&key=eq.kid_direct_messages').then(function(rows){
+  var v=(rows&&rows.length&&Array.isArray(rows[0].value))?rows[0].value:[];
+  directCache=v;return v;
+ });
+}
+function sendDirectMessage(){
+ if(directBusy)return;
+ var el=document.getElementById('direct-text');
+ var body=(el?el.value:directDraft).trim();
+ if(!body){directStatus='<div class="err">✏️ Schreib zuerst eine Nachricht!</div>';renderMessages(messagesCache||[],'');return}
+ if(!me){directStatus='<div class="err">😕 Bitte melde dich zuerst mit deinem Namen und deiner PIN an.</div>';renderMessages(messagesCache||[],'');return}
+ directBusy=true;directDraft=body;directStatus='';renderMessages(messagesCache||[],'');
+ var msg={id:'dm-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),
+  from:me,body:body.slice(0,500),created_at:new Date().toISOString()};
+ fetchDirectMessages().then(function(list){
+  var merged=list.filter(function(m){return m&&m.id!==msg.id});merged.push(msg);
+  return api('coach_store?on_conflict=key',{method:'POST',
+   headers:{'Prefer':'resolution=merge-duplicates,return=minimal'},
+   body:JSON.stringify([{key:'kid_direct_messages',value:merged,updated_at:new Date().toISOString()}])})
+  .then(function(){directCache=merged});
+ }).then(function(){
+  directBusy=false;directDraft='';
+  directStatus='<div class="card" style="text-align:center"><b>✅ Nachricht gesendet!</b><p>Dein Trainer liest sie in seiner App. ⚽</p></div>';
+  if(cur().name==='messages')renderMessages(messagesCache||[],'');
+ }).catch(function(){
+  directBusy=false;
+  directStatus='<div class="err">😕 Das hat nicht geklappt. Bitte Internet prüfen und nochmal auf Senden tippen. Deine Nachricht ist noch da.</div>';
+  if(cur().name==='messages')renderMessages(messagesCache||[],'');
+ });
+}
+function directComposeHtml(){
+ return '<div class="card fadein"><h3 style="margin-top:0">💌 Nachricht an Trainer Nader</h3>'+
+ '<p class="muted">Du kannst deinem Trainer jederzeit schreiben.</p>'+
+ '<textarea class="fbtext" id="direct-text" rows="3" maxlength="500" placeholder="Hallo Trainer, …" oninput="directDraft=this.value">'+esc(directDraft)+'</textarea>'+
+ (directStatus||'')+
+ '<button class="bigbtn sky" '+(directBusy?'disabled':'')+' onclick="sendDirectMessage()">'+(directBusy?'⏳ Wird gesendet …':'🚀 An Trainer senden')+'</button></div>';
+}
+function renderMessages(list,notice){
+ var mine=visibleKidMessages(list,me),read=readMessageIds();
+ var html='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+ '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">'+
+ '<h2 style="margin:0">✉️ Nachrichten</h2>'+
+ '<button class="back" style="margin:0" onclick="refreshMessages()">↻ Aktualisieren</button></div>'+
+ '<div class="msgcoach"><img src="coach.jpg" alt="Trainer Nader"><div><b>Trainer Nader</b><small>Nachrichten von deinem Trainer ⚽</small></div></div>';
+ html+=directComposeHtml();
+ if(notice)html+='<div class="err">'+esc(notice)+'</div>';
+ if(!mine.length){
+  html+='<div class="card fadein" style="text-align:center"><div style="font-size:56px">📭</div><p>Noch keine Nachrichten. ⚽</p></div>';
+ }else{
+  html+=mine.map(function(m){
+   var unread=read.indexOf(m.id)<0;
+   return '<button class="msgitem'+(unread?' unread':'')+'" onclick="openMessage(\''+esc(m.id)+'\')">'+
+    '<b>'+(unread?'✉️ ':'📩 ')+esc(m.title)+'</b>'+(unread?'<span class="newbadge">NEU</span>':'')+
+    '<small>'+esc(msgDateTime(m.created_at))+'</small></button>';
+  }).join('');
+ }
+ app.innerHTML=html;
+ updateMsgDot();
+}
+function messagesScreen(done,restoreScroll){
+ if(messagesCache){renderMessages(messagesCache,'');if(restoreScroll)restoreScroll();if(done)done();}
+ else{loading('Einen Moment …');if(done)done();}
+ var before=messagesCache?JSON.stringify(messagesCache):null;
+ fetchMessages(true).then(function(list){
+  if(cur().name!=='messages')return;
+  if(before!==null&&JSON.stringify(list)===before)return;
+  if(_typing()||directBusy)return;
+  withScroll(function(){renderMessages(list,'')});
+ }).catch(function(){
+  if(cur().name!=='messages')return;
+  if(messagesCache)return;
+  app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+  '<div class="err">😕 Keine Verbindung.<br>Bitte Internet prüfen.</div>'+
+  '<button class="bigbtn" onclick="refreshMessages()">↻ Nochmal versuchen</button>';
+ });
+}
+function messageDetail(id,done,restoreScroll){
+ var show=function(list){
+  var mine=visibleKidMessages(list,me),m=null;
+  mine.forEach(function(x){if(x.id===id)m=x});
+  if(!m){
+   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+   '<div class="card">Diese Nachricht gibt es nicht mehr. ⚽</div>';
+  }else{
+   var wasUnread=!isMessageRead(m.id);
+   markMessageRead(m.id);
+   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+   '<div class="hero fadein"><p class="hero-date"><img class="coachmini" src="coach.jpg" alt="Trainer Nader">✉️ Von deinem Trainer Nader · '+esc(msgDateTime(m.created_at))+'</p>'+
+   '<h2>'+esc(m.title)+'</h2></div>'+
+   '<div class="card fadein"><p class="msgbody">'+esc(m.body)+'</p></div>'+
+   '<button class="bigbtn" onclick="appBack()">✉️ Alle Nachrichten</button>';
+   if(wasUnread)setTimeout(confetti,250);
+  }
+  if(restoreScroll)restoreScroll();if(done)done();
+ };
+ if(messagesCache){show(messagesCache);return}
+ loading('Einen Moment …');if(done)done();
+ fetchMessages(false).then(function(list){if(cur().name==='message')show(list)})
+ .catch(function(){
+  if(cur().name!=='message')return;
+  app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+  '<div class="err">😕 Keine Verbindung.<br>Bitte Internet prüfen.</div>'+
+  '<button class="bigbtn" onclick="messagesCache=null;render(\'fwd\')">↻ Nochmal versuchen</button>';
+ });
+}
+
+/* ================= Bottom navigation + confetti (presentation) ================= */
+function tabGo(name){
+ if(!me||cur().name===name)return;
+ stack=[{name:'home',param:null,scroll:0}];
+ if(name==='home')render('back');else go(name);
+}
+function updateNav(){
+ var nav=document.getElementById('bottomnav');if(!nav)return;
+ nav.style.display=me?'flex':'none';
+ var tab=cur().name==='message'?'messages':cur().name;
+ var btns=nav.querySelectorAll('button');
+ for(var i=0;i<btns.length;i++)
+  btns[i].className=(btns[i].getAttribute('data-tab')===tab)?'on':'';
+ if(typeof updateMsgDot==='function')updateMsgDot();
+}
+function confetti(){
+ var cols=['#29ABE2','#1288C7','#ffd166','#2ee6a8','#ff8fb2','#c39bff','#ffffff'];
+ for(var i=0;i<42;i++){
+  var s=document.createElement('span');
+  s.className='confetti';
+  s.style.left=(Math.random()*100)+'vw';
+  s.style.background=cols[i%cols.length];
+  s.style.setProperty('--sway',((Math.random()*160)-80)+'px');
+  s.style.animationDuration=(1.15+Math.random()*0.9)+'s';
+  s.style.animationDelay=(Math.random()*0.18)+'s';
+  if(i%3===0){s.style.width='9px';s.style.height='9px';s.style.borderRadius='50%'}
+  document.body.appendChild(s);
+  (function(el){setTimeout(function(){if(el.parentNode)el.parentNode.removeChild(el)},2400)})(s);
+ }
+}
+
+/* ================= Start ================= */
+render('fwd');
