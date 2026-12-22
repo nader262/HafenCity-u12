@@ -791,3 +791,23 @@ html[data-theme=elegant] .toolbtn{background:#fffdf7;color:#0e2a47;border:1px so
 .msgcoach{display:flex;align-items:center;gap:10px;margin:2px 0 12px}
 .msgcoach img{width:52px;height:52px;border-radius:50%;object-fit:cover;border:2px solid rgba(41,171,226,.6)}
 .msgcoach b{font-size:16px}.msgcoach small{display:block;opacity:.75}
+
+/* Drill explanation card deck (kids) */
+.carddeck{background:linear-gradient(160deg,rgba(56,189,248,.16),rgba(11,42,74,.55));border:1px solid rgba(125,211,252,.35);border-radius:20px;padding:14px;margin:12px 0}
+.deckhead{display:flex;justify-content:space-between;align-items:center;font-weight:800;font-size:14px;opacity:.92;margin-bottom:10px}
+.deckcount{background:rgba(56,189,248,.22);border-radius:999px;padding:2px 10px;font-size:13px}
+.deckcard{background:rgba(8,25,47,.72);border:1px solid rgba(125,211,252,.28);border-radius:18px;padding:22px 18px;text-align:center;min-height:230px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px}
+.deckcard.final{background:linear-gradient(160deg,rgba(250,204,21,.22),rgba(8,25,47,.75));border-color:rgba(250,204,21,.5)}
+.deckstep{font-size:13px;font-weight:800;letter-spacing:.06em;text-transform:uppercase;color:#7dd3fc}
+.deckcard .cardicon{width:76px;height:76px}
+.deckcard h3{font-size:27px;line-height:1.15;margin:2px 0}
+.deckcard p{font-size:19px;line-height:1.45;margin:0;max-width:32ch}
+.deckpitch{width:100%;max-width:320px;margin-top:8px}
+.deckpitch img,.deckpitch svg{width:100%;height:auto;border-radius:14px}
+.deckdots{display:flex;justify-content:center;gap:7px;margin:13px 0 4px}
+.deckdot{width:11px;height:11px;border-radius:50%;border:none;padding:0;background:rgba(224,242,254,.3);cursor:pointer}
+.deckdot.on{background:#38bdf8;transform:scale(1.3)}
+.decknav{display:flex;gap:10px;margin-top:10px}
+.deckbtn{flex:1;border:none;border-radius:14px;padding:15px 10px;font-size:17px;font-weight:800;background:#0284c7;color:#fff;cursor:pointer}
+.deckbtn.grey{background:rgba(224,242,254,.16);color:inherit}
+.deckbtn:disabled{opacity:.35}
