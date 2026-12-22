@@ -811,3 +811,5 @@ html[data-theme=elegant] .toolbtn{background:#fffdf7;color:#0e2a47;border:1px so
 .deckbtn{flex:1;border:none;border-radius:14px;padding:15px 10px;font-size:17px;font-weight:800;background:#0284c7;color:#fff;cursor:pointer}
 .deckbtn.grey{background:rgba(224,242,254,.16);color:inherit}
 .deckbtn:disabled{opacity:.35}
+.cancelbanner{background:linear-gradient(135deg,#7f1d1d,#b91c1c);color:#fff;border-radius:20px;padding:16px 18px;margin:10px 0 14px;box-shadow:0 10px 26px rgba(185,28,28,.35)}
+.cancelbanner h3{color:#fff;margin:0 0 6px;font-size:19px}.cancelbanner p{margin:4px 0;color:#fee2e2;font-size:15px;line-height:1.45}

@@ -391,8 +391,8 @@ function isoLocal(d){var m=d.getMonth()+1,day=d.getDate();
 function trainingDates(){
  var out=[],d=new Date();d.setHours(12,0,0,0);
  var end=new Date(d);end.setMonth(end.getMonth()+2);
- var skip={'2026-12-24':1,'2026-12-31':1};
- var frei={'2026-12-22':1,'2026-12-29':1};
+ var skip={'2026-12-22':1,'2026-12-24':1,'2026-12-29':1,'2026-12-31':1}; /* Halle Winterferien gesperrt */
+ var frei={};
  var now=new Date();
  while(d<=end){
   var day=d.getDay();
@@ -717,6 +717,7 @@ function logout(){
 
 
 /* ================= Home ================= */
+function cancelBannerHtml(){return '<div class="cancelbanner"><h3>⚠️ Kein Training heute und am 29.12.!</h3><p>Liebe Kinder und Eltern, die Sporthalle ist in den Winterferien vom 21.12. bis 31.12.2026 für Vereine gesperrt.</p><p>Leider haben wir dazu keine Information bekommen und waren heute an der Halle selbst überrascht.</p><p><b>Unser nächstes Training: Dienstag, 05.01.2027, 18:30–20:00 Uhr, Marckmannstraße 61.</b></p></div>'}
 function home(){
  var dates=trainingDates();
  var next=dates.length?dates[0]:null;
@@ -730,7 +731,7 @@ function home(){
    (next.frei?'<p><span class="badge">freiwilliges Ferientraining</span></p>':'')+'</div>';
  }
  app.innerHTML='<div class="coachcard"><img src="coach.jpg" alt="Trainer Nader"><div><h2>Hallo, '+esc(me)+'! ⚽</h2><p>Dein Trainer Nader ist da! Bereit fürs Training? 💪</p></div></div>'+
- (me===TEST_NAME?'<div class="testmode">🧪 Test-Modus</div>':'')+'<div id="msg-home"></div><div id="fb-home"></div>'+when+
+ (me===TEST_NAME?'<div class="testmode">🧪 Test-Modus</div>':'')+cancelBannerHtml()+'<div id="msg-home"></div><div id="fb-home"></div>'+when+
  '<button class="bigbtn pulse" onclick="go(\'training\')">🏃 Unser Training<small>Die Übung von deinem Trainer</small></button>'+
  '<button class="bigbtn sky" onclick="go(\'anmeldung\')">✅ Anmeldung<small>Bist du beim Training dabei?</small></button>'+
  '<button class="bigbtn navy" onclick="go(\'plan\')">🗓️ Mein Plan<small>Was machen wir beim Training?</small></button>'+
@@ -754,8 +755,8 @@ function training(done,restoreScroll){
    }
    var cdiagram=(cd.elements&&cd.elements.length)?customPitchSvg(cd,{prefix:'kids-custom'})+customLegendHtml():'';
    var cdeck=cardDeckHtml('kids',cd,{diagramHtml:cdiagram});
-   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
-    '<div class="hero fadein"><p class="hero-date">📅 '+esc(fmtDate(custom.session_date))+' · 🕡 18:30–20:00 Uhr'+esc(cplace)+'</p>'+
+   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+cancelBannerHtml()+
+    '<div class="hero fadein"><p class="hero-date">📅 Unser nächstes Training: '+esc(fmtDate((custom.session_date==='2026-12-22'||custom.session_date==='2026-12-29')?'2027-01-05':custom.session_date))+' · 🕡 18:30–20:00 Uhr'+esc(cplace)+'</p>'+
     '<h2>'+esc(cd.title)+'</h2></div>'+
     (cdeck||('<div class="card fadein">'+
     '<div class="custom-pitch-wrap" id="kids-custom-pitch">'+customPitchSvg(cd,{prefix:'kids-custom'})+'</div>'+customLegendHtml()+
@@ -765,7 +766,7 @@ function training(done,restoreScroll){
    if(cdeck){cardDeckShow('kids');if(cdiagram)setTimeout(function(){animateCustomPitch('deckbody-kids',cd)},80)}
    else setTimeout(function(){animateCustomPitch('kids-custom-pitch',cd)},60);
   }else if(!rows.length){
-   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+cancelBannerHtml()+
    '<div class="card"><h2>Unser nächstes Training</h2><p>Das nächste Training kommt bald! ⚽</p></div>';
   }else{
    var d=rows[0];
@@ -778,9 +779,9 @@ function training(done,restoreScroll){
    var episodeHtml=(!episodeVisible?'':(d.episode_video_url
       ?'<video class="episode" controls playsinline preload="none" src="'+esc(d.episode_video_url)+'"></video><p class="muted">🎬 Unsere Cartoon-Folge zu dieser Übung</p>'
       :(d.title.indexOf('Pass-Fünfeck')>=0
-        ?'<video class="episode" controls playsinline preload="none" src=""></video><p class="muted">🎬 Folge 1: Wie Barcelona – Pass-Fünfeck!</p>':'')));
-   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
-    '<div class="hero fadein"><p class="hero-date">📅 '+esc(fmtDate(d.next_session_date))+' · 🕡 18:30–20:00 Uhr'+esc(place)+'</p>'+
+        ?'<video class="episode" controls playsinline preload="none" src="folge1.mp4"></video><p class="muted">🎬 Folge 1: Wie Barcelona – Pass-Fünfeck!</p>':'')));
+   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+cancelBannerHtml()+
+    '<div class="hero fadein"><p class="hero-date">📅 Unser nächstes Training: '+esc(fmtDate((d.next_session_date==='2026-12-22'||d.next_session_date==='2026-12-29')?'2027-01-05':d.next_session_date))+' · 🕡 18:30–20:00 Uhr'+esc(place)+'</p>'+
     '<h2>'+esc(d.title)+'</h2></div>'+
     (episodeHtml?'<div class="card fadein">'+episodeHtml+'</div>':'')+
     (libDeck||('<div class="card fadein">'+diagram(d)+
@@ -798,7 +799,7 @@ function training(done,restoreScroll){
    return normalizeCustomNext(rows&&rows.length?rows[0].value:null);
   }).catch(function(){return null});
   return Promise.all([api('video_drills?select=title,description_de,steps_de,attention_de,image_urls,next_session_date,episode_video_url&is_next=eq.true&limit=1'),flagP,customP])
-  .then(function(res){episodeVisible=false;return {rows:res[0],_ep:res[1],custom:res[2]}});
+  .then(function(res){episodeVisible=res[1];return {rows:res[0],_ep:res[1],custom:res[2]}});
  };
  if(trainingCache){show(trainingCache);
   fetchNext().then(function(data){if(!_sameData(data,trainingCache)){trainingCache=data;
@@ -821,7 +822,7 @@ function anmeldung(done,restoreScroll){
  var show=function(){
   var dates=trainingDates();
   var html='<button class="back" onclick="appBack()">‹ Zurück</button>'+
-  '<h2>Anmeldung ✅</h2><p class="muted">Hallo '+esc(me)+'! Bist du dabei? Tippe auf ✅ Ja oder ❌ Nein.</p>';
+  '<h2>Anmeldung ✅</h2>'+cancelBannerHtml()+'<p class="muted">Hallo '+esc(me)+'! Bist du dabei? Tippe auf ✅ Ja oder ❌ Nein.</p>';
   dates.forEach(function(t){
    var st=myRsvps[t.iso]||'';
    html+='<div class="datecard"><b>'+esc(fmtDate(t.iso))+'</b>'+
@@ -1282,3 +1283,4 @@ function confetti(){
 
 /* ================= Start ================= */
 render('fwd');
+
