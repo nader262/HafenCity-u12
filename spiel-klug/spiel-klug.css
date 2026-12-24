@@ -234,3 +234,37 @@ body>p a{display:inline-block;background:#1c1c22;color:#0381fe;font-weight:700;t
 .tk-neupitch{width:100%;height:auto;display:block;border-radius:22px;margin:10px 0}
 .tk-modebtn-on{outline:2px solid #0381fe;background:#123a5c}
 .tk-next:disabled{opacity:.45}
+
+/* Candy-Karte: Stadien-Weg (2026-12-24) */
+.tk-candy{padding:14px 10px}
+.tk-candyhead{display:flex;justify-content:space-between;gap:10px;align-items:flex-start;padding:0 6px 10px}
+.tk-candyhead h2{margin:2px 0}
+.tk-stad{border-radius:18px;padding:10px 6px 14px;margin:0 0 14px;border:1px solid #2a2a33}
+.tk-stadhead{display:flex;align-items:center;gap:10px;border-bottom:2px solid;padding:2px 8px 9px}
+.tk-stadhead h3{margin:0;font-size:19px}
+.tk-stadhead small{opacity:.75}
+.tk-stadicon{font-size:26px}
+.tk-staddeco{margin-left:auto;letter-spacing:2px;opacity:.9}
+.tk-track{position:relative;margin-top:6px}
+.tk-trackline{position:absolute;inset:0;width:100%;height:100%}
+.tk-stationwrap{position:absolute;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;width:96px}
+.tk-station{width:58px;height:58px;border-radius:50%;border:3px solid rgba(255,255,255,.85);font:inherit;font-size:20px;font-weight:800;color:#fff;cursor:pointer;box-shadow:0 4px 0 rgba(0,0,0,.45),inset 0 -6px 10px rgba(0,0,0,.25)}
+.tk-station:active{transform:translateY(2px)}
+.tk-st-done{background:radial-gradient(circle at 35% 30%,#57d977,#1e7a38)}
+.tk-st-current{background:radial-gradient(circle at 35% 30%,#ffe393,#d99400);color:#4a3200;animation:tkpulse 1.4s ease-in-out infinite}
+.tk-st-locked{background:#3a3a42;color:#9a9aa5;border-color:#55555f;cursor:default;box-shadow:none;font-size:17px}
+@keyframes tkpulse{0%,100%{box-shadow:0 4px 0 rgba(0,0,0,.45),0 0 0 0 rgba(255,209,102,.55)}50%{box-shadow:0 4px 0 rgba(0,0,0,.45),0 0 0 12px rgba(255,209,102,0)}}
+.tk-ststars{font-size:12px;min-height:15px;margin-top:2px;color:#ffd166;font-weight:700}
+.tk-stlabel{background:#ffd166;color:#4a3200;font-size:12px;font-weight:800;border-radius:999px;padding:2px 9px;margin-top:1px;white-space:nowrap}
+.tk-herofig{position:absolute;top:-24px;right:2px;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#10240f;border:2px solid #fff;animation:tkbob 1.4s ease-in-out infinite;z-index:2}
+@keyframes tkbob{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+.tk-snow{display:block;width:calc(100% - 16px);margin:4px 8px 2px;font:inherit;text-align:center;cursor:pointer;border-radius:14px;padding:11px;border:2px solid #9fd8ff;background:linear-gradient(180deg,#1d3d57,#122636);color:#eaf6ff;font-size:16px}
+.tk-snow small{display:block;opacity:.8;margin-top:2px}
+.tk-stadbanner{display:flex;align-items:center;gap:8px;border:1.5px solid;border-radius:12px;padding:8px 12px;margin-bottom:9px;font-size:16px}
+.tk-win{text-align:center;padding:6px 0 2px}
+.tk-winbig{font-size:22px;font-weight:800;margin:2px 0}
+.tk-winstars{font-size:34px;letter-spacing:6px;margin:2px 0}
+.tk-confetti{font-size:22px}
+.tk-confetti span{display:inline-block;animation:tkfall 1.6s ease-in-out infinite alternate;margin:0 3px}
+@keyframes tkfall{from{transform:translateY(-4px) rotate(-8deg)}to{transform:translateY(5px) rotate(8deg)}}
+@media (prefers-reduced-motion:reduce){.tk-st-current,.tk-herofig,.tk-confetti span{animation:none}}
