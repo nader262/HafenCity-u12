@@ -8,14 +8,14 @@
 <link rel="apple-touch-icon" sizes="180x180" href="../icon-192.png">
 <link rel="manifest" href="../manifest.webmanifest">
 <meta name="theme-color" content="#101014">
-<link rel="stylesheet" href="spiel-klug.css?v=20261224-candy2">
+<link rel="stylesheet" href="spiel-klug.css?v=20261224-sport1">
 </head>
 <body>
 <p style="font-family:sans-serif;margin:10px"><a href="../">← Zurück zu HafenCity U12</a></p>
 <div id="root"><p style="font-family:sans-serif">Einen Moment …</p></div>
 <script>
 (async()=>{try{
- const parts=4; let b64=''; for(let i=1;i<=parts;i++){b64+=await (await fetch('part-'+i+'.txt?v=20261224-candy2')).text();}
+ const parts=4; let b64=''; for(let i=1;i<=parts;i++){b64+=await (await fetch('part-'+i+'.txt?v=20261224-sport1')).text();}
  const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
  const stream=new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
  const code=await new Response(stream).text();

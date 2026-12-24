@@ -293,3 +293,57 @@ body>p a{display:inline-block;background:#1c1c22;color:#0381fe;font-weight:700;t
 .tk-confetti span{display:inline-block;animation:tkfall 1.2s ease-in-out infinite alternate;margin:0 3px}
 @keyframes tkfall{from{transform:translateY(-5px) rotate(-10deg) scale(1)}to{transform:translateY(6px) rotate(10deg) scale(1.15)}}
 @media (prefers-reduced-motion:reduce){.tk-st-current,.tk-herokid,.tk-stlabel,.tk-confetti span{animation:none}}
+
+/* ---- Sport-Stil (2026-12-24): Anzeigetafel, Rasen, Fußbälle ---- */
+.tk-candy{background:#0a2a5e;border-radius:28px}
+.tk-candyhead{background:radial-gradient(rgba(255,255,255,.16) 1.6px,transparent 1.7px) 0 0/14px 14px,linear-gradient(180deg,#123a7d,#0a2a5e);border-bottom:4px solid #ffb703;padding:18px 16px 14px}
+.tk-candykicker{display:flex;align-items:center;gap:8px;color:#cfe4ff}
+.tk-live{background:#e03131;color:#fff;border-radius:6px;padding:2px 8px;font-size:12px;font-weight:900;letter-spacing:.06em;box-shadow:0 2px 0 rgba(0,0,0,.35)}
+.tk-candyhead h2{font-style:italic;letter-spacing:.01em;text-shadow:0 3px 0 rgba(0,0,0,.35)}
+.tk-candypills span{background:rgba(255,255,255,.14);color:#fff;border:2px solid rgba(255,255,255,.45);box-shadow:none}
+.tk-candypills span:first-child{background:#ffb703;color:#4a3200;border-color:#ffe08a}
+.tk-candyjump{background:linear-gradient(180deg,#40c057,#1e9e4a);box-shadow:0 5px 0 #0f6b31,0 8px 16px rgba(0,0,0,.35)}
+.tk-stad{border:0;border-radius:0;margin:0;padding:0 4px 18px;box-shadow:none}
+.tk-stad::before{content:'';position:absolute;inset:0;background:
+  radial-gradient(circle at 50% 46%,transparent 0 88px,rgba(255,255,255,.55) 89px 92px,transparent 93px),
+  linear-gradient(rgba(255,255,255,.55),rgba(255,255,255,.55)) center 46%/100% 3px no-repeat;pointer-events:none}
+.tk-stadhead{justify-content:center;padding:16px 10px 8px}
+.tk-stadhead>div{background:#0a2a5e;border:3px solid #ffb703;border-radius:16px;padding:7px 20px 9px;text-align:center;box-shadow:0 5px 0 rgba(0,0,0,.35)}
+.tk-stadhead h3{background:none;color:#fff;box-shadow:none;padding:0;font-size:22px;font-style:italic}
+.tk-stad-3 .tk-stadhead h3,.tk-stad-4 .tk-stadhead h3{background:none}
+.tk-stadhead small{background:none;color:#ffd166;margin:2px auto 0;padding:0;text-transform:uppercase;letter-spacing:.05em;font-size:11.5px}
+.tk-stadicon{background:#0a2a5e;border:3px solid #ffb703;width:46px;height:46px;flex-basis:46px;font-size:24px;box-shadow:0 4px 0 rgba(0,0,0,.35)}
+.tk-staddeco{font-size:19px}
+.tk-hills{opacity:.35}
+.tk-deco{font-size:27px;opacity:.95}
+.tk-station{border:4px solid #26324d;background:radial-gradient(circle at 50% 42%,#26324d 0 26%,transparent 27%),radial-gradient(circle at 18% 22%,#26324d 0 12%,transparent 13%),radial-gradient(circle at 82% 22%,#26324d 0 12%,transparent 13%),radial-gradient(circle at 24% 82%,#26324d 0 12%,transparent 13%),radial-gradient(circle at 78% 82%,#26324d 0 12%,transparent 13%),radial-gradient(circle at 34% 28%,#fff,#dbe4ee 75%)}
+.tk-station::after{display:none}
+.tk-stnum{color:#fff;font-size:24px;text-shadow:0 1px 2px rgba(0,0,0,.6)}
+.tk-st-done{background:radial-gradient(circle at 50% 42%,#8a5a00 0 26%,transparent 27%),radial-gradient(circle at 18% 22%,#8a5a00 0 12%,transparent 13%),radial-gradient(circle at 82% 22%,#8a5a00 0 12%,transparent 13%),radial-gradient(circle at 24% 82%,#8a5a00 0 12%,transparent 13%),radial-gradient(circle at 78% 82%,#8a5a00 0 12%,transparent 13%),radial-gradient(circle at 34% 28%,#ffe08a,#ffb703 72%)!important;border-color:#8a5a00}
+.tk-st-current{background:radial-gradient(circle at 50% 42%,#26324d 0 26%,transparent 27%),radial-gradient(circle at 18% 22%,#26324d 0 12%,transparent 13%),radial-gradient(circle at 82% 22%,#26324d 0 12%,transparent 13%),radial-gradient(circle at 24% 82%,#26324d 0 12%,transparent 13%),radial-gradient(circle at 78% 82%,#26324d 0 12%,transparent 13%),radial-gradient(circle at 34% 28%,#fff,#eef3f9 75%);border-color:#ffb703;box-shadow:0 0 0 5px rgba(255,183,3,.85),0 8px 18px rgba(0,0,0,.4)}
+.tk-st-current .tk-stnum{color:#fff;font-size:29px}
+.tk-st-locked{background:radial-gradient(circle at 50% 42%,#495057 0 26%,transparent 27%),radial-gradient(circle at 34% 28%,#c3cad4,#868e96 75%);border-color:#495057}
+.tk-stlock{font-size:21px}
+.tk-ststars{color:#ffd43b;font-size:17px;text-shadow:0 1px 2px rgba(0,0,0,.7)}
+.tk-stlabel{background:linear-gradient(180deg,#40c057,#1e9e4a);box-shadow:0 5px 0 #0f6b31,0 8px 14px rgba(0,0,0,.35)}
+.tk-herotag{background:#e03131;color:#fff}
+.tk-snow{background:linear-gradient(180deg,#123a7d,#0a2a5e);color:#fff;border-color:#ffb703;box-shadow:0 6px 0 rgba(0,0,0,.4)}
+.tk-stadbanner{flex-wrap:wrap;background:#0a2a5e!important;color:#fff!important;border:3px solid #ffb703;border-radius:16px;justify-content:center;text-align:center;font-style:italic}
+.tk-adboard{flex-basis:calc(100% + 28px);margin:8px -14px -11px;background:#ffb703;color:#0a2a5e;font-style:normal;font-weight:900;letter-spacing:.08em;padding:7px 6px;border-radius:0 0 12px 12px;font-size:14px}
+.tk-option{background:#fff;color:#0a2a5e;border:2px solid #dbe4ee;border-radius:16px;box-shadow:0 4px 0 #b9c6d8;font-weight:800}
+.tk-option:not([aria-disabled=true]):hover{background:#eef5ff;border-color:#1e9bf0}
+.tk-letter{background:#1e9bf0;color:#fff;border-radius:50%;flex-basis:32px;height:32px}
+.tk-win{background:linear-gradient(180deg,#0a2a5e 0 58%,#279845 58% 100%)!important;color:#fff!important;border-color:#ffb703}
+.tk-wintrophy{font-size:64px;line-height:1.1;margin:2px 0}
+.tk-winbig{font-size:32px;font-style:italic;letter-spacing:.02em;text-shadow:0 3px 0 rgba(0,0,0,.35)}
+.tk-winstad{color:#ffd166;font-weight:900;margin:2px 0}
+.tk-winstars{color:#ffd43b}
+.tk-win .tk-muted{color:#fff}
+.tk-navbtn.primary{background:linear-gradient(180deg,#40c057,#1e9e4a);box-shadow:0 5px 0 #0f6b31;font-weight:900}
+.tk-stadhead{gap:6px;padding-left:6px;padding-right:6px}
+.tk-stadicon{width:40px;height:40px;flex-basis:40px;font-size:21px}
+.tk-staddeco{font-size:15px;letter-spacing:1px}
+.tk-stadhead>div{padding:6px 14px 8px}
+.tk-win .tk-wintrophy{font-size:62px;line-height:1.15;margin:2px 0}
+.tk-win .tk-winbig{font-size:32px}
+.tk-win .tk-winstars{font-size:40px}
