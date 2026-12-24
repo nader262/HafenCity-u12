@@ -230,6 +230,93 @@ async function handleSet(rowsIn, auth, parentId) {
   }
 }
 
+/* ---- Tables (rsvps / video_drills / training_sessions) via proxy ----
+   Web kids + coach no longer touch these tables directly with the
+   publishable key. Public reads stay narrow (next drill / next plan),
+   a kid reads/writes only own RSVPs, coach-only reads/writes need the
+   signed coach session. Direct anon access is then tightened by RLS
+   (parents page + old APKs keep: constrained RSVP insert, next-drill
+   safe columns, upcoming plan). */
+async function sbTable(path, opts) {
+  opts = opts || {};
+  const r = await fetch(SB + path, {
+    method: opts.method || 'GET',
+    headers: sbHeaders(opts.body ? { 'Content-Type': 'application/json',
+      Prefer: opts.prefer || 'return=minimal' } : {}),
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  });
+  if (!r.ok) throw new Error('db table ' + r.status);
+  const t = await r.text();
+  return t ? JSON.parse(t) : null;
+}
+function isIsoDate(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.parse(s)); }
+function forbid(msg) { const e = new Error(msg || 'forbidden'); e.code = 403; return e; }
+async function handleTable(data, auth, ip) {
+  const action = data.action;
+  if (action === 'next-drill') {
+    return sbTable('video_drills?select=title,description_de,steps_de,attention_de,image_urls,next_session_date,episode_video_url&is_next=eq.true&limit=1');
+  }
+  if (action === 'next-plan') {
+    const date = isIsoDate(data.date) ? data.date : new Date().toISOString().slice(0, 10);
+    const limit = Math.max(1, Math.min(3, Number(data.limit) || 1));
+    return sbTable('training_sessions?select=session_date,title,plan,updated_at&session_date=gte.' +
+      date + '&order=session_date.asc&limit=' + limit);
+  }
+  if (action === 'my-rsvps') {
+    if (!auth || auth.role !== 'kid') throw forbid('kid only');
+    return sbTable('rsvps?select=session_date,status,created_at&player_name=eq.' +
+      encodeURIComponent(auth.name) + '&order=created_at.asc&limit=1000');
+  }
+  if (action === 'rsvp-insert') {
+    if (!auth || auth.role !== 'kid') throw forbid('kid only');
+    if (rateLimited(ip, 'rsvp', 30)) { const e = new Error('rate'); e.code = 429; throw e; }
+    const row = data.row || {};
+    if (!isIsoDate(row.session_date) || !['zusage', 'absage'].includes(row.status)) throw forbid('bad rsvp');
+    const days = (Date.parse(row.session_date) - Date.now()) / 86400000;
+    if (days < -7 || days > 180) throw forbid('rsvp date range');
+    await sbTable('rsvps', { method: 'POST', body: [{
+      player_name: auth.name, session_date: row.session_date,
+      session_label: String(row.session_label || '').slice(0, 200),
+      status: row.status, note: row.note ? String(row.note).slice(0, 500) : null }] });
+    return null;
+  }
+  if (!auth || auth.role !== 'coach') throw forbid('coach only');
+  if (action === 'coach-rsvps') {
+    const date = isIsoDate(data.date) ? '&session_date=eq.' + data.date : '';
+    return sbTable('rsvps?select=player_name,session_date,status,note,created_at' + date +
+      '&order=created_at.asc&limit=1000');
+  }
+  if (action === 'coach-drills') {
+    if (data.id != null) {
+      if (!/^\d+$/.test(String(data.id))) throw forbid('bad id');
+      return sbTable('video_drills?select=image_urls&id=eq.' + data.id);
+    }
+    if (data.idsOnly) return sbTable('video_drills?select=id&limit=1000');
+    if (data.nextOnly) return sbTable('video_drills?select=id,title,next_session_date&is_next=eq.true&limit=1');
+    return sbTable('video_drills?select=id,title,category,players,duration_min,description_de,steps_de,attention_de,description_ar,steps_ar,attention_ar,errors_ar,video_url,is_next,next_session_date,episode_video_url,created_at&order=created_at.asc&limit=300');
+  }
+  if (action === 'coach-drill-next') {
+    await sbTable('video_drills?is_next=eq.true', { method: 'PATCH',
+      body: { is_next: false, next_session_date: null } });
+    if (data.id != null) {
+      if (!/^\d+$/.test(String(data.id))) throw forbid('bad id');
+      await sbTable('video_drills?id=eq.' + data.id, { method: 'PATCH',
+        body: { is_next: true, next_session_date: isIsoDate(data.date) ? data.date : null } });
+    }
+    return null;
+  }
+  if (action === 'coach-plan-publish') {
+    const row = data.row || {};
+    if (!isIsoDate(row.session_date) || JSON.stringify(row.plan || {}).length > 200000) throw forbid('bad plan');
+    await sbTable('training_sessions?on_conflict=session_date', { method: 'POST',
+      prefer: 'resolution=merge-duplicates,return=minimal', body: [{
+      session_date: row.session_date, title: String(row.title || '').slice(0, 200),
+      plan: row.plan || {}, updated_at: new Date().toISOString() }] });
+    return null;
+  }
+  throw forbid('unknown table action');
+}
+
 async function migrateEncrypted() {
   const done = [];
   for (const key of ENCRYPTED_KEYS) {
@@ -301,6 +388,11 @@ module.exports = async (req, res) => {
       const rows = Array.isArray(data.rows) ? data.rows.slice(0, 20) : [];
       await handleSet(rows, auth, data.parentId ? String(data.parentId) : null);
       return json(res, 200, { ok: true });
+    }
+    if (['next-drill','next-plan','my-rsvps','rsvp-insert','coach-rsvps','coach-drills',
+         'coach-drill-next','coach-plan-publish'].includes(data.action)) {
+      const rows = await handleTable(data, auth, ip);
+      return json(res, 200, { ok: true, rows: rows });
     }
     if (data.action === 'migrate') {
       if (!auth || auth.role !== 'coach') return json(res, 401, { error: 'coach only' });

@@ -52,7 +52,41 @@ function storeRoute(path,opts){
  var keys=inn?inn[1].split(','):(m?[decodeURIComponent(m[1])]:[]);
  return storeCall({action:'get',keys:keys}).then(function(j){return j.rows});
 }
+function tableRoute(path,opts){
+ opts=opts||{};var method=opts.method||'GET';
+ var q=path.split('?')[1]||'';var params={};
+ q.split('&').forEach(function(kv){var i=kv.indexOf('=');if(i>0)params[kv.slice(0,i)]=decodeURIComponent(kv.slice(i+1))});
+ var body=null;try{body=opts.body?JSON.parse(opts.body):null}catch(e){}
+ var done=function(p){return p.then(function(j){return j.rows})};
+ if(path.indexOf('video_drills')===0){
+  if(method==='PATCH'){
+   if(params.is_next)return storeCall({action:'coach-drill-next',id:null}).then(function(){return null});
+   var idm=(params.id||'').match(/eq\.(\d+)/);
+   return storeCall({action:'coach-drill-next',id:idm?idm[1]:null,date:body?body.next_session_date:null}).then(function(){return null});
+  }
+  var sel=params.select||'';
+  if(sel==='id')return done(storeCall({action:'coach-drills',idsOnly:true}));
+  if(sel.indexOf('image_urls')===0){var im=(params.id||'').match(/eq\.(\d+)/);
+   return done(storeCall({action:'coach-drills',id:im?im[1]:null}))}
+  if(sel.indexOf('description_ar')>=0)return done(storeCall({action:'coach-drills'}));
+  if(sel.indexOf('description_de')>=0)return done(storeCall({action:'next-drill'}));
+  return done(storeCall({action:'coach-drills',nextOnly:true}));
+ }
+ if(path.indexOf('rsvps')===0){
+  if(method==='POST')return storeCall({action:'rsvp-insert',row:(body&&body[0])||{}}).then(function(){return null});
+  if(params.player_name)return done(storeCall({action:'my-rsvps'}));
+  var dm=(params.session_date||'').match(/eq\.([\d-]+)/);
+  return done(storeCall({action:'coach-rsvps',date:dm?dm[1]:null}));
+ }
+ if(path.indexOf('training_sessions')===0){
+  if(method==='POST')return storeCall({action:'coach-plan-publish',row:(body&&body[0])||{}}).then(function(){return null});
+  var gm=(params.session_date||'').match(/gte\.([\d-]+)/);
+  return done(storeCall({action:'next-plan',date:gm?gm[1]:null,limit:Number(params.limit)||1}));
+ }
+ return Promise.reject(new Error('unknown table route'));
+}
 function api(path,opts){if(path.indexOf('coach_store')===0)return storeRoute(path,opts);
+ if(/^(rsvps|video_drills|training_sessions)(\?|$)/.test(path))return tableRoute(path,opts);
  opts=opts||{};opts.headers=Object.assign({'apikey':KEY,'Authorization':'Bearer '+KEY,'Content-Type':'application/json'},opts.headers||{});
  return fetch(SB+path,opts).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text().then(function(t){return t?JSON.parse(t):null})})}
 function diagram(d){try{var a=JSON.parse(d.image_urls||'[]');if(a&&a[0])return '<img class="diagram" src="'+a[0]+'" alt="Übung">'}catch(e){}return ''}
