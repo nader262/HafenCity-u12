@@ -228,3 +228,9 @@ body>p a{display:inline-block;background:#1c1c22;color:#0381fe;font-weight:700;t
 .tk-teamcmp{margin:14px 0;background:#26262f;border-radius:20px;padding:14px 16px}
 .tk-teamcmp h3{margin:0 0 6px;font-size:16px}
 @media(prefers-reduced-motion:reduce){.tk-blitzbar i{transition:none}}
+
+/* ---- Neue Modi (2026-12-24): Mission, Team der Woche, Spielplan,
+   Standards, Gedächtnis, 60-Sekunden, Co-Trainer. Dunkel, leicht. ---- */
+.tk-neupitch{width:100%;height:auto;display:block;border-radius:22px;margin:10px 0}
+.tk-modebtn-on{outline:2px solid #0381fe;background:#123a5c}
+.tk-next:disabled{opacity:.45}

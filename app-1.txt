@@ -1,6 +1,6 @@
 var SB='https://opomryumeppnrzeoopfc.supabase.co/rest/v1/';
 var KEY='sb_publishable_asfEUTVcUepJt70kIQUUAQ_qkDpQrI1';
-var DEFAULT_PLAYERS=['Gulien','Navin','Mio','Fritz','Ibrahim','Freddy','Baran','Raysa','Dereck','Charlie'];
+var DEFAULT_PLAYERS=['Gulien','Navin','Mio','Fritz','Ibrahim','Freddy','Baran','Raysa','Dereck','Charlie','Tim','Luan','Vincent'];
 /* pure-roster-start */
 function normalizeRosterNames(value){
  var out=[],seen={};
@@ -895,10 +895,50 @@ function loadGamePointsHome(){
   var wk=wrows&&wrows.length?wrows[0].value:null;
   var txt='⭐ Deine Punkte: '+total+' · '+answered+'/1.113 Aufgaben';
   if(streak>0)txt+=' · 🔥 '+streak+(streak===1?' Tag':' Tage')+' Serie';
-  if(wk&&typeof wk.round==='number')txt+=' · 🏆 Wochen-Challenge: Runde '+(wk.round+1);
+  if(wk&&typeof wk.round==='number')txt+=' · 🏆 Wochen-Challenge: Runde '+wk.round;
   txt+=' · Weiter spielen!';
   el.textContent=txt;
  }).catch(function(){el.textContent='1.113 Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.'});
+}
+
+/* Team der Woche: groesster Fortschritt der letzten 7 Tage
+   (neue Punkte + neue richtige Antworten + aktive Tage),
+   nicht die meisten Punkte insgesamt. Nur Namen + Fortschritt. */
+function loadTeamWeekHome(){
+ var el=document.getElementById('team-week-home');if(!el)return;
+ api('coach_store?select=value&key=like.spiel_klug_score_*').then(function(rows){
+  var cutoff=Date.now()-7*86400000, out=[];
+  (rows||[]).forEach(function(r){
+   var v=r&&r.value;if(!v||!v.name||v.name===TEST_NAME)return;
+   var pts=0,corr=0,days={};
+   Object.keys(v.answers||{}).forEach(function(k){
+    var a=v.answers[k];if(!a||!a.at)return;
+    var t=new Date(a.at).getTime();
+    if(!isNaN(t)&&t>=cutoff){pts+=Number(a.pts)||0;if((Number(a.pts)||0)>0)corr++;days[String(a.at).slice(0,10)]=1}
+   });
+   (Array.isArray(v.bonusEvents)?v.bonusEvents:[]).forEach(function(b){
+    if(!b||!b.at)return;var t=new Date(b.at).getTime();
+    if(!isNaN(t)&&t>=cutoff){pts+=Number(b.pts)||0;days[String(b.at).slice(0,10)]=1}
+   });
+   (Array.isArray(v.days)?v.days:[]).forEach(function(d){
+    var t=new Date(d+'T12:00:00').getTime();
+    if(!isNaN(t)&&t>=cutoff)days[d]=1;
+   });
+   if(pts>0||corr>0)out.push({name:v.name,pts:pts,corr:corr,days:Object.keys(days).length});
+  });
+  out.sort(function(a,b){return b.pts-a.pts||b.corr-a.corr||b.days-a.days||a.name.localeCompare(b.name)});
+  out=out.slice(0,5);
+  var medals=['🥇','🥈','🥉','4.','5.'];
+  var html='<div class="card"><h3>🌟 Team der Woche</h3>'+
+   '<p class="muted">Größter Fortschritt in den letzten 7 Tagen – nicht die meisten Punkte insgesamt.</p>';
+  if(!out.length)html+='<p>Noch keine Daten aus den letzten 7 Tagen. Spiel „Spiel klug!“ und sei der Erste!</p>';
+  else html+=out.map(function(r,i){
+   return '<p'+(r.name===me?' style="font-weight:800"':'')+'>'+medals[i]+' '+esc(r.name)+
+    ' — +'+r.pts+' Punkte · '+r.corr+' neu richtig · '+r.days+(r.days===1?' Tag':' Tage')+' aktiv'+
+    (r.name===me?' · du':'')+'</p>';
+  }).join('')+(out.length<5?'<p class="muted">Erst '+out.length+' von 5 Plätzen besetzt.</p>':'');
+  el.innerHTML=html+'</div>';
+ }).catch(function(){el.innerHTML=''});
 }
 function home(){
  var dates=trainingDates();
@@ -913,7 +953,7 @@ function home(){
    (next.frei?'<p><span class="badge">freiwilliges Ferientraining</span></p>':'')+'</div>';
  }
  app.innerHTML='<div class="coachcard"><img src="coach.jpg" alt="Trainer Nader"><div><h2>Hallo, '+esc(me)+'! ⚽</h2><p>Dein Trainer Nader ist da! Bereit fürs Training? 💪</p></div></div>'+
- (me===TEST_NAME?'<div class="testmode">🧪 Test-Modus</div>':'')+gameCardHtml('<span id="game-points">1.113 Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.</span>')+'<div id="msg-home"></div>'+pushCardHtml()+'<div id="fb-home"></div>'+when+
+ (me===TEST_NAME?'<div class="testmode">🧪 Test-Modus</div>':'')+gameCardHtml('<span id="game-points">1.113 Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.</span>')+'<div id="team-week-home"></div><div id="msg-home"></div>'+pushCardHtml()+'<div id="fb-home"></div>'+when+
  '<button class="bigbtn pulse" onclick="go(\'training\')">🏃 Unser Training<small>Die Übung von deinem Trainer</small></button>'+
  '<button class="bigbtn sky" onclick="go(\'anmeldung\')">✅ Anmeldung<small>Bist du beim Training dabei?</small></button>'+
  '<button class="bigbtn navy" onclick="go(\'plan\')">🗓️ Mein Plan<small>Was machen wir beim Training?</small></button>'+
@@ -921,6 +961,7 @@ function home(){
 
   '<button class="logout" onclick="logout()">Abmelden</button>';
  loadGamePointsHome();
+ loadTeamWeekHome();
  loadFeedbackHome();
  loadMessagesHome();
  loadPushCard();
