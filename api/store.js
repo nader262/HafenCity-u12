@@ -221,6 +221,14 @@ async function handleSet(rowsIn, auth, parentId) {
   }
 }
 
+async function migrateEncrypted() {
+  const done = [];
+  for (const key of ENCRYPTED_KEYS) {
+    const row = await sbGetRaw(key);
+    if (row && !(row.value && row.value.__enc === 1)) { await sbSet(key, row.value); done.push(key); }
+  }
+  return done;
+}
 module.exports = async (req, res) => {
   try {
     if (!secret()) return json(res, 503, { error: 'store not configured' });
@@ -244,6 +252,8 @@ module.exports = async (req, res) => {
         accounts[name] = { pin_hash: pinHash(name, pin), created_at: new Date().toISOString() };
         await sbSet('kid_accounts', accounts);
       }
+      const accRow = await sbGetRaw('kid_accounts');
+      if (accRow && !(accRow.value && accRow.value.__enc === 1)) await sbSet('kid_accounts', accounts);
       return json(res, 200, { ok: true, name,
         token: sign({ role: 'kid', name, exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
     }
@@ -256,6 +266,7 @@ module.exports = async (req, res) => {
         /* trust-on-first-use: coach link is unlisted; first coach device claims */
         await sbSet('trainer_server_pin_v1', { hash, claimed_at: new Date().toISOString() });
       } else if (stored.hash !== hash) return json(res, 401, { error: 'wrong coach pin' });
+      await migrateEncrypted();
       return json(res, 200, { ok: true,
         token: sign({ role: 'coach', name: 'Trainer', exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
     }
@@ -284,11 +295,7 @@ module.exports = async (req, res) => {
     }
     if (data.action === 'migrate') {
       if (!auth || auth.role !== 'coach') return json(res, 401, { error: 'coach only' });
-      const done = [];
-      for (const key of ENCRYPTED_KEYS) {
-        const row = await sbGetRaw(key);
-        if (row && !(row.value && row.value.__enc === 1)) { await sbSet(key, row.value); done.push(key); }
-      }
+      const done = await migrateEncrypted();
       return json(res, 200, { ok: true, encrypted: done });
     }
     return json(res, 400, { error: 'unknown action' });
