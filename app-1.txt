@@ -32,7 +32,28 @@ function setTheme(t){try{localStorage.setItem(THEME_KEY,t)}catch(e){}document.do
 function themeCardHtml(){var cur=curTheme();var items=[['dark','Samsung Dunkel','One UI Dark · Schwarz &amp; Blau'],['oneui','Samsung','One UI · Grau &amp; Blau'],['elegant','Elegant','Creme &amp; Gold'],['sport','Sport Pro','Dunkel &amp; stark'],['clean','Clean','Hell &amp; ruhig'],['pitch','Fußballplatz','Grün wie der Rasen']];var html='<div class="card themecard"><h3>🎨 Aussehen</h3><div class="themegrid">';items.forEach(function(it){html+='<button class="themeopt'+(cur===it[0]?' on':'')+'" data-theme-opt="'+it[0]+'" onclick="setTheme(\''+it[0]+'\')">'+'<span class="pv pv-'+it[0]+'"><i></i><i></i></span><b>'+it[1]+'</b><small>'+it[2]+'</small></button>'});return html+'</div></div>'}
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
-function api(path,opts){opts=opts||{};opts.headers=Object.assign({'apikey':KEY,'Authorization':'Bearer '+KEY,'Content-Type':'application/json'},opts.headers||{});
+
+/* ===== Privacy proxy client (api/store) ===== */
+function storeToken(){try{return localStorage.getItem('u12_store_token')}catch(e){return null}}
+function storeCall(data){
+ var headers={'Content-Type':'application/json'};var t=storeToken();
+ if(t)headers['Authorization']='Bearer '+t;
+ return fetch('/api/store',{method:'POST',headers:headers,body:JSON.stringify(data)}).then(function(r){
+  return r.text().then(function(x){var j=x?JSON.parse(x):null;if(!r.ok)throw new Error('HTTP '+r.status);return j})});
+}
+function storeRoute(path,opts){
+ opts=opts||{};
+ if((opts.method||'GET')==='POST'){
+  var rows=[];try{rows=JSON.parse(opts.body||'[]')}catch(e){}
+  return storeCall({action:'set',rows:rows}).then(function(){return null});
+ }
+ var m=path.match(/key=eq\.([^&]+)/),like=path.match(/key=like\.([^&*]+)/),inn=path.match(/key=in\.\(([^)]+)\)/);
+ if(like)return storeCall({action:'like',prefix:decodeURIComponent(like[1])}).then(function(j){return j.rows});
+ var keys=inn?inn[1].split(','):(m?[decodeURIComponent(m[1])]:[]);
+ return storeCall({action:'get',keys:keys}).then(function(j){return j.rows});
+}
+function api(path,opts){if(path.indexOf('coach_store')===0)return storeRoute(path,opts);
+ opts=opts||{};opts.headers=Object.assign({'apikey':KEY,'Authorization':'Bearer '+KEY,'Content-Type':'application/json'},opts.headers||{});
  return fetch(SB+path,opts).then(function(r){if(!r.ok)throw new Error('HTTP '+r.status);return r.text().then(function(t){return t?JSON.parse(t):null})})}
 function diagram(d){try{var a=JSON.parse(d.image_urls||'[]');if(a&&a[0])return '<img class="diagram" src="'+a[0]+'" alt="Übung">'}catch(e){}return ''}
 function lines(t){return String(t||'').split('\n').filter(function(x){return x.trim()})}
@@ -412,6 +433,7 @@ function trainingDates(){
 /* ================= Navigation with history stack ================= */
 var me=lsGet('u12kids_session',null);
 if(me&&PLAYERS.indexOf(me)<0&&me!==TEST_NAME){me=null;lsDel('u12kids_session')}
+if(me&&!storeToken()){me=null;lsDel('u12kids_session')}
 var _wantMessages=/[?&]nachrichten=1/.test(location.search);
 var stack=(function(){
  var rootName=me?(_wantMessages?'messages':'home'):'who';
@@ -723,13 +745,10 @@ function pinSubmit(p,pin){
   return;
  }
  /* login */
- var map=accountsCache||{};
- var acc=map[p.name];
- if(acc&&acc.pin_hash===pinHash(p.name,pin)){
+ storeCall({action:'login',name:p.name,pin:pin}).then(function(j){
+  try{localStorage.setItem('u12_store_token',j.token)}catch(e){}
   loginOk(p.name);
- }else{
-  pinError('Falsche PIN. Frag deinen Trainer!');
- }
+ }).catch(function(){pinError('Falsche PIN. Frag deinen Trainer!')});
 }
 function resetPinToSetup(name){
  stack.pop();
@@ -739,21 +758,15 @@ function resetPinToSetup(name){
 function register(name,pin){
  var msg=document.getElementById('pinmsg');
  if(msg)msg.innerHTML='<div class="card loadwrap"><div class="spinner"></div><div>Anmelden …</div></div>';
- fetchAccounts().then(function(map){
-  if(map[name]){
-   /* someone registered this name meanwhile -> login instead */
+ storeCall({action:'register',name:name,pin:pin}).then(function(j){
+  try{localStorage.setItem('u12_store_token',j.token)}catch(e){}
+  if(accountsCache)accountsCache[name]={registered:true};
+  loginOk(name);
+ }).catch(function(e){
+  if(String(e&&e.message).indexOf('409')>=0){
    if(msg)msg.innerHTML='<div class="err">Dieser Name ist schon angemeldet. Gib deine PIN ein!</div>';
-   setTimeout(function(){
-    stack.pop();stack.pop();
-    stack.push({name:'pin',param:{name:name,mode:'login'},scroll:0});
-    render('back');
-   },1100);
-   return null;
-  }
-  map[name]={pin_hash:pinHash(name,pin),created_at:new Date().toISOString()};
-  return saveAccounts(map).then(function(){accountsCache=map;loginOk(name)});
- }).catch(function(){
-  pinError('Keine Verbindung. Bitte Internet prüfen und nochmal versuchen.');
+   setTimeout(function(){stack.pop();stack.pop();stack.push({name:'pin',param:{name:name,mode:'login'},scroll:0});render('back')},1100);
+  }else pinError('Keine Verbindung. Bitte Internet prüfen und nochmal versuchen.');
  });
 }
 function loginOk(name){
@@ -762,7 +775,7 @@ function loginOk(name){
  resetTo('home');
 }
 function logout(){
- me=null;lsDel('u12kids_session');
+ me=null;lsDel('u12kids_session');try{localStorage.removeItem('u12_store_token')}catch(e){}
  trainingCache=null;planCache=null;myRsvps=null;messagesCache=null;
  resetTo('who');
 }

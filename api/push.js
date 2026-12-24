@@ -35,7 +35,18 @@ async function sbGet(key) {
   });
   if (!r.ok) throw new Error('db ' + r.status);
   const rows = await r.json();
-  return rows && rows.length ? rows[0].value : null;
+  const value = rows && rows.length ? rows[0].value : null;
+  /* kid_messages may be AES-GCM encrypted at rest by api/store.js */
+  if (value && typeof value === 'object' && value.__enc === 1) {
+    const secret = crypto.createHash('sha256')
+      .update('u12-store-v1:' + (process.env.STORE_SECRET || process.env.VAPID_PRIVATE_KEY || '') +
+        ':' + (process.env.PUSH_DECRYPT_PRIVATE_JWK || '')).digest();
+    const ct = Buffer.from(value.ct, 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', secret, Buffer.from(value.iv, 'base64url'));
+    decipher.setAuthTag(ct.subarray(ct.length - 16));
+    return JSON.parse(Buffer.concat([decipher.update(ct.subarray(0, ct.length - 16)), decipher.final()]).toString('utf8'));
+  }
+  return value;
 }
 async function sbSet(key, value) {
   const r = await fetch(SB + 'coach_store?on_conflict=key', {
