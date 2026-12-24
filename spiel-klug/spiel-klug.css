@@ -427,3 +427,8 @@ body>p a{display:inline-block;background:#1c1c22;color:#0381fe;font-weight:700;t
 .tk-packrow .tk-pcicon{font-size:22px;line-height:1.3}
 .tk-packrow .tk-pcname{font-size:9px;line-height:1.2}
 .tk-packrow .tk-pcrar{font-size:8px;letter-spacing:.02em}
+/* Ideen 2026-12-24: Tausch, Traumelf, Elfmeter, Trainer-Tag, Eltern */
+.tk-label{display:block;font-weight:800;margin:14px 0 6px}
+.tk-select{width:100%;padding:12px;border-radius:14px;border:2px solid rgba(255,255,255,.25);background:#1c1c22;color:#fff;font-size:16px}
+.tk-dreampick{background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
+.tk-modebtn-on{outline:3px solid #ffb703;outline-offset:1px}
