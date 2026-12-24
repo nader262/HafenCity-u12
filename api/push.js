@@ -1,0 +1,237 @@
+'use strict';
+/* Web Push for HafenCity U12 coach messages.
+   - Subscriptions are stored encrypted in Supabase coach_store
+     (key push_subscriptions_v1); only this function can decrypt them.
+   - VAPID + decryption private keys live only in Vercel env vars.
+   - A push is sent only for a message that already exists in
+     kid_messages, once per message id, with a generic payload
+     (no message title/body leaves the app). */
+const crypto = require('crypto');
+
+const SB = 'https://opomryumeppnrzeoopfc.supabase.co/rest/v1/';
+const SB_KEY = 'sb_publishable_asfEUTVcUepJt70kIQUUAQ_qkDpQrI1';
+const SUBS_KEY = 'push_subscriptions_v1';
+const SENT_KEY = 'push_sent_v1';
+const PLAYERS = ['Gulien','Navin','Mio','Fritz','Ibrahim','Freddy','Baran','Raysa','Dereck','Charlie','Tim','Luan','Vincent','Trainer (Test)'];
+const PUSH_HOSTS = [
+  /(^|\.)fcm\.googleapis\.com$/,
+  /(^|\.)push\.apple\.com$/,
+  /(^|\.)push\.services\.mozilla\.com$/,
+  /(^|\.)notify\.windows\.com$/,
+  /(^|\.)push\.microsoft\.com$/
+];
+
+function b64u(buf) { return Buffer.from(buf).toString('base64url'); }
+function unb64u(s) { return Buffer.from(String(s || ''), 'base64url'); }
+function json(res, code, obj) {
+  res.statusCode = code;
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.end(JSON.stringify(obj));
+}
+async function sbGet(key) {
+  const r = await fetch(SB + 'coach_store?select=value&key=eq.' + encodeURIComponent(key), {
+    headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }
+  });
+  if (!r.ok) throw new Error('db ' + r.status);
+  const rows = await r.json();
+  return rows && rows.length ? rows[0].value : null;
+}
+async function sbSet(key, value) {
+  const r = await fetch(SB + 'coach_store?on_conflict=key', {
+    method: 'POST',
+    headers: {
+      apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY,
+      'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=minimal'
+    },
+    body: JSON.stringify([{ key, value, updated_at: new Date().toISOString() }])
+  });
+  if (!r.ok) throw new Error('db write ' + r.status);
+}
+
+/* ---- subscription decryption (ECDH P-256 + HKDF + AES-256-GCM) ---- */
+function decryptRecord(rec) {
+  const privJwk = JSON.parse(process.env.PUSH_DECRYPT_PRIVATE_JWK || '{}');
+  const ecdh = crypto.createECDH('prime256v1');
+  ecdh.setPrivateKey(unb64u(privJwk.d));
+  const shared = ecdh.computeSecret(unb64u(rec.epk));
+  const key = Buffer.from(crypto.hkdfSync('sha256', shared, Buffer.from('u12-push-sub-v1'), Buffer.from('subscription'), 32));
+  const decipher = crypto.createDecipheriv('aes-256-gcm', key, unb64u(rec.iv));
+  const ct = unb64u(rec.ct);
+  decipher.setAuthTag(ct.subarray(ct.length - 16));
+  const plain = Buffer.concat([decipher.update(ct.subarray(0, ct.length - 16)), decipher.final()]);
+  return JSON.parse(plain.toString('utf8'));
+}
+function validSubscription(sub, player) {
+  if (!sub || sub.player !== player || PLAYERS.indexOf(player) < 0) return false;
+  let u;
+  try { u = new URL(sub.endpoint); } catch (e) { return false; }
+  if (u.protocol !== 'https:' || !PUSH_HOSTS.some((re) => re.test(u.hostname))) return false;
+  const p256 = unb64u(sub.keys && sub.keys.p256dh);
+  const auth = unb64u(sub.keys && sub.keys.auth);
+  return p256.length === 65 && p256[0] === 4 && auth.length >= 16 && auth.length <= 64;
+}
+
+/* ---- Web Push payload encryption (RFC 8291, aes128gcm) ---- */
+function encryptPayload(sub, payload) {
+  const uaPublic = unb64u(sub.keys.p256dh);
+  const authSecret = unb64u(sub.keys.auth);
+  const ecdh = crypto.createECDH('prime256v1');
+  ecdh.generateKeys();
+  const asPublic = ecdh.getPublicKey();
+  const shared = ecdh.computeSecret(uaPublic);
+  const info = Buffer.concat([Buffer.from('WebPush: info\0'), uaPublic, asPublic]);
+  const ikm = Buffer.from(crypto.hkdfSync('sha256', shared, authSecret, info, 32));
+  const salt = crypto.randomBytes(16);
+  const cek = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: aes128gcm\0'), 16));
+  const nonce = Buffer.from(crypto.hkdfSync('sha256', ikm, salt, Buffer.from('Content-Encoding: nonce\0'), 12));
+  const cipher = crypto.createCipheriv('aes-128-gcm', cek, nonce);
+  const plain = Buffer.concat([Buffer.from(payload, 'utf8'), Buffer.from([2])]);
+  const ct = Buffer.concat([cipher.update(plain), cipher.final(), cipher.getAuthTag()]);
+  const header = Buffer.alloc(21);
+  salt.copy(header, 0);
+  header.writeUInt32BE(4096, 16);
+  header[20] = asPublic.length;
+  return Buffer.concat([header, asPublic, ct]);
+}
+function vapidHeader(endpoint) {
+  const aud = new URL(endpoint).origin;
+  const head = b64u(JSON.stringify({ typ: 'JWT', alg: 'ES256' }));
+  const body = b64u(JSON.stringify({
+    aud, exp: Math.floor(Date.now() / 1000) + 12 * 3600,
+    sub: 'https://hafencity-u12-vercel1.vercel.app/'
+  }));
+  const pub = unb64u(process.env.VAPID_PUBLIC_KEY);
+  const jwk = {
+    kty: 'EC', crv: 'P-256',
+    x: b64u(pub.subarray(1, 33)), y: b64u(pub.subarray(33, 65)),
+    d: process.env.VAPID_PRIVATE_KEY
+  };
+  const key = crypto.createPrivateKey({ key: jwk, format: 'jwk' });
+  const sig = crypto.sign('sha256', Buffer.from(head + '.' + body), { key, dsaEncoding: 'ieee-p1363' });
+  return 'vapid t=' + head + '.' + body + '.' + b64u(sig) + ', k=' + process.env.VAPID_PUBLIC_KEY;
+}
+async function sendOne(sub, payload, topic) {
+  const r = await fetch(sub.endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: vapidHeader(sub.endpoint),
+      'Content-Encoding': 'aes128gcm',
+      'Content-Type': 'application/octet-stream',
+      TTL: '86400', Urgency: 'high', Topic: topic
+    },
+    body: encryptPayload(sub, payload)
+  });
+  return r.status;
+}
+
+/* tiny in-memory rate limit (per warm instance) */
+const hits = new Map();
+function rateLimited(ip, action, max) {
+  const k = ip + ':' + action, now = Date.now();
+  const arr = (hits.get(k) || []).filter((t) => now - t < 60000);
+  arr.push(now); hits.set(k, arr);
+  return arr.length > max;
+}
+const sendingNow = new Set();
+
+module.exports = async (req, res) => {
+  try {
+    if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY ||
+        !process.env.PUSH_ENCRYPT_PUBLIC_JWK || !process.env.PUSH_DECRYPT_PRIVATE_JWK) {
+      return json(res, 503, { error: 'push not configured' });
+    }
+    const url = new URL(req.url, 'https://x');
+    if (req.method === 'GET' && url.searchParams.get('action') === 'config') {
+      return json(res, 200, {
+        vapidPublicKey: process.env.VAPID_PUBLIC_KEY,
+        encryptPublicJwk: JSON.parse(process.env.PUSH_ENCRYPT_PUBLIC_JWK)
+      });
+    }
+    if (req.method !== 'POST') return json(res, 405, { error: 'method' });
+    let body = '';
+    for await (const chunk of req) { body += chunk; if (body.length > 20000) return json(res, 413, { error: 'too big' }); }
+    const data = JSON.parse(body || '{}');
+    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0] || 'unknown';
+
+    if (data.action === 'subscribe') {
+      if (rateLimited(ip, 'subscribe', 20)) return json(res, 429, { error: 'rate' });
+      const rec = data.record || {};
+      if (!/^[A-Za-z0-9_-]{16,80}$/.test(rec.id || '') || PLAYERS.indexOf(rec.player) < 0 ||
+          unb64u(rec.epk).length !== 65 || unb64u(rec.iv).length !== 12 ||
+          unb64u(rec.ct).length < 80 || unb64u(rec.ct).length > 4000) {
+        return json(res, 400, { error: 'bad record' });
+      }
+      let sub;
+      try { sub = decryptRecord(rec); } catch (e) { return json(res, 400, { error: 'bad encryption' }); }
+      if (!validSubscription(sub, rec.player)) return json(res, 400, { error: 'bad subscription' });
+      const list = (await sbGet(SUBS_KEY)) || [];
+      const clean = (Array.isArray(list) ? list : []).filter((r) => r && r.id !== rec.id);
+      clean.push({
+        id: rec.id, player: rec.player, epk: rec.epk, iv: rec.iv, ct: rec.ct,
+        platform: ['ios', 'android', 'other'].indexOf(rec.platform) >= 0 ? rec.platform : 'other',
+        created_at: new Date().toISOString()
+      });
+      await sbSet(SUBS_KEY, clean.slice(-200));
+      return json(res, 200, { ok: true, devices: clean.filter((r) => r.player === rec.player).length });
+    }
+
+    if (data.action === 'unsubscribe') {
+      if (rateLimited(ip, 'unsubscribe', 20)) return json(res, 429, { error: 'rate' });
+      const list = (await sbGet(SUBS_KEY)) || [];
+      const rec = (Array.isArray(list) ? list : []).find((r) => r && r.id === data.id);
+      if (!rec) return json(res, 200, { ok: true, removed: 0 });
+      let sub;
+      try { sub = decryptRecord(rec); } catch (e) { return json(res, 400, { error: 'bad record' }); }
+      const given = crypto.createHash('sha256').update(String(data.secret || '')).digest('hex');
+      if (!sub.secretHash || given !== sub.secretHash) return json(res, 403, { error: 'proof' });
+      await sbSet(SUBS_KEY, list.filter((r) => r.id !== data.id));
+      return json(res, 200, { ok: true, removed: 1 });
+    }
+
+    if (data.action === 'send') {
+      if (rateLimited(ip, 'send', 10)) return json(res, 429, { error: 'rate' });
+      const messageId = String(data.messageId || '');
+      if (!/^msg-[A-Za-z0-9-]{6,60}$/.test(messageId)) return json(res, 400, { error: 'bad id' });
+      if (sendingNow.has(messageId)) return json(res, 200, { ok: true, duplicate: true });
+      const messages = (await sbGet('kid_messages')) || [];
+      const msg = (Array.isArray(messages) ? messages : []).find((m) => m && m.id === messageId);
+      if (!msg) return json(res, 404, { error: 'message not found' });
+      const sent = (await sbGet(SENT_KEY)) || {};
+      if (sent[messageId]) return json(res, 200, { ok: true, duplicate: true, sent: sent[messageId].sent || 0 });
+      sendingNow.add(messageId);
+      try {
+        const list = (await sbGet(SUBS_KEY)) || [];
+        const targets = (Array.isArray(list) ? list : []).filter((r) =>
+          r && (msg.target === 'all' || r.player === msg.target));
+        const payload = JSON.stringify({
+          title: 'Neue Nachricht von Trainer Nader ⚽',
+          body: 'Öffne die App und tippe auf Nachrichten.',
+          url: '/?nachrichten=1', tag: messageId
+        });
+        const topic = b64u(crypto.createHash('sha256').update(messageId).digest().subarray(0, 16));
+        let ok = 0, failed = 0; const dead = new Set();
+        for (const rec of targets) {
+          try {
+            const sub = decryptRecord(rec);
+            if (!validSubscription(sub, rec.player)) { dead.add(rec.id); failed++; continue; }
+            const status = await sendOne(sub, payload, topic);
+            if (status >= 200 && status < 300) ok++;
+            else if (status === 404 || status === 410) { dead.add(rec.id); failed++; }
+            else failed++;
+          } catch (e) { failed++; }
+        }
+        if (dead.size) await sbSet(SUBS_KEY, list.filter((r) => !dead.has(r.id)));
+        sent[messageId] = { at: new Date().toISOString(), sent: ok, failed, devices: targets.length };
+        const keys = Object.keys(sent).sort();
+        while (keys.length > 100) delete sent[keys.shift()];
+        await sbSet(SENT_KEY, sent);
+        return json(res, 200, { ok: true, sent: ok, failed, devices: targets.length, removed: dead.size });
+      } finally { sendingNow.delete(messageId); }
+    }
+    return json(res, 400, { error: 'unknown action' });
+  } catch (e) {
+    return json(res, 500, { error: 'server' });
+  }
+};
