@@ -10,7 +10,16 @@
 const crypto = require('crypto');
 
 const SB = process.env.STORE_SB_BASE || 'https://opomryumeppnrzeoopfc.supabase.co/rest/v1/';
-const SB_KEY = 'sb_publishable_asfEUTVcUepJt70kIQUUAQ_qkDpQrI1';
+/* Server key only from Vercel env (Production). Never embed or fall back
+   to the publishable key: missing env fails closed below. New sb_secret_
+   keys are opaque and belong in the apikey header alone; a legacy
+   service_role JWT also needs Authorization: Bearer. */
+const SB_KEY = process.env.SUPABASE_SECRET_KEY || '';
+function sbHeaders(extra) {
+  const h = Object.assign({ apikey: SB_KEY }, extra || {});
+  if (SB_KEY && !SB_KEY.startsWith('sb_')) h.Authorization = 'Bearer ' + SB_KEY;
+  return h;
+}
 const PLAYERS = ['Gulien','Navin','Mio','Fritz','Ibrahim','Freddy','Baran','Raysa','Dereck','Charlie','Tim','Luan','Vincent','Trainer (Test)'];
 const PUBLIC_KEYS = new Set(['team_roster','episode_visible','custom_next','custom_drills',
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_tournament','spiel_klug_coach']);
@@ -68,7 +77,7 @@ function decryptValue(value) {
 }
 async function sbGetRaw(key) {
   const r = await fetch(SB + 'coach_store?select=key,value,updated_at&key=eq.' + encodeURIComponent(key),
-    { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } });
+    { headers: sbHeaders() });
   if (!r.ok) throw new Error('db ' + r.status);
   const rows = await r.json();
   return rows && rows.length ? rows[0] : null;
@@ -81,15 +90,15 @@ async function sbSet(key, value) {
   const stored = ENCRYPTED_KEYS.has(key) ? encryptValue(value) : value;
   const r = await fetch(SB + 'coach_store?on_conflict=key', {
     method: 'POST',
-    headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY, 'Content-Type': 'application/json',
-      Prefer: 'resolution=merge-duplicates,return=minimal' },
+    headers: sbHeaders({ 'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=minimal' }),
     body: JSON.stringify([{ key, value: stored, updated_at: new Date().toISOString() }])
   });
   if (!r.ok) throw new Error('db write ' + r.status);
 }
 async function sbLike(prefix) {
   const r = await fetch(SB + 'coach_store?select=key,value,updated_at&key=like.' + encodeURIComponent(prefix + '*'),
-    { headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY } });
+    { headers: sbHeaders() });
   if (!r.ok) throw new Error('db ' + r.status);
   return (await r.json()).map((row) => ({ key: row.key, value: decryptValue(row.value), updated_at: row.updated_at }));
 }
@@ -231,7 +240,7 @@ async function migrateEncrypted() {
 }
 module.exports = async (req, res) => {
   try {
-    if (!secret()) return json(res, 503, { error: 'store not configured' });
+    if (!SB_KEY || !secret()) return json(res, 503, { error: 'store not configured' });
     if (req.method !== 'POST') return json(res, 405, { error: 'method' });
     let body = '';
     for await (const chunk of req) { body += chunk; if (body.length > 1200000) return json(res, 413, { error: 'too big' }); }

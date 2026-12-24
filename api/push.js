@@ -9,7 +9,16 @@
 const crypto = require('crypto');
 
 const SB = 'https://opomryumeppnrzeoopfc.supabase.co/rest/v1/';
-const SB_KEY = 'sb_publishable_asfEUTVcUepJt70kIQUUAQ_qkDpQrI1';
+/* Server key only from Vercel env (Production). Never embed or fall back
+   to the publishable key: missing env fails closed below. New sb_secret_
+   keys are opaque and belong in the apikey header alone; a legacy
+   service_role JWT also needs Authorization: Bearer. */
+const SB_KEY = process.env.SUPABASE_SECRET_KEY || '';
+function sbHeaders(extra) {
+  const h = Object.assign({ apikey: SB_KEY }, extra || {});
+  if (SB_KEY && !SB_KEY.startsWith('sb_')) h.Authorization = 'Bearer ' + SB_KEY;
+  return h;
+}
 const SUBS_KEY = 'push_subscriptions_v1';
 const SENT_KEY = 'push_sent_v1';
 const PLAYERS = ['Gulien','Navin','Mio','Fritz','Ibrahim','Freddy','Baran','Raysa','Dereck','Charlie','Tim','Luan','Vincent','Trainer (Test)'];
@@ -31,7 +40,7 @@ function json(res, code, obj) {
 }
 async function sbGet(key) {
   const r = await fetch(SB + 'coach_store?select=value&key=eq.' + encodeURIComponent(key), {
-    headers: { apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }
+    headers: sbHeaders()
   });
   if (!r.ok) throw new Error('db ' + r.status);
   const rows = await r.json();
@@ -51,11 +60,10 @@ async function sbGet(key) {
 async function sbSet(key, value) {
   const r = await fetch(SB + 'coach_store?on_conflict=key', {
     method: 'POST',
-    headers: {
-      apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY,
+    headers: sbHeaders({
       'Content-Type': 'application/json',
       Prefer: 'resolution=merge-duplicates,return=minimal'
-    },
+    }),
     body: JSON.stringify([{ key, value, updated_at: new Date().toISOString() }])
   });
   if (!r.ok) throw new Error('db write ' + r.status);
@@ -149,7 +157,7 @@ const sendingNow = new Set();
 
 module.exports = async (req, res) => {
   try {
-    if (!process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY ||
+    if (!SB_KEY || !process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY ||
         !process.env.PUSH_ENCRYPT_PUBLIC_JWK || !process.env.PUSH_DECRYPT_PRIVATE_JWK) {
       return json(res, 503, { error: 'push not configured' });
     }
