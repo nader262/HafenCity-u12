@@ -350,3 +350,80 @@ body>p a{display:inline-block;background:#1c1c22;color:#0381fe;font-weight:700;t
 
 .tk-backlink{display:none!important}
 .tk-brand .tk-ball{display:none!important}
+
+/* ---- Sammel-Packs (2026-12-24): wie FIFA, nur erspielen ---- */
+.tk-packcard{margin-top:14px;background:radial-gradient(rgba(255,255,255,.14) 1.6px,transparent 1.7px) 0 0/14px 14px,linear-gradient(180deg,#123a7d,#0a2a5e);border:3px solid #ffb703;border-radius:26px;color:#fff;padding:18px 20px;box-shadow:0 8px 20px rgba(0,0,0,.35)}
+.tk-packcard h3{margin:4px 0 6px;font-size:21px;color:#fff}
+.tk-packcard .tk-kicker{color:#ffd166}
+.tk-packcard .tk-muted{color:#dbe9ff;line-height:1.45}
+.tk-packcard .tk-small{color:#b9d2f5}
+.tk-packend{margin:14px 0}
+.tk-packbtn{display:block;width:100%;margin-top:12px;background:linear-gradient(180deg,#40c057,#1e9e4a);color:#fff;border:3px solid #fff;border-radius:999px;font:inherit;font-size:19px;font-weight:900;padding:14px 18px;cursor:pointer;box-shadow:0 5px 0 #0f6b31,0 8px 16px rgba(0,0,0,.35)}
+.tk-packbtn:active{transform:translateY(3px);box-shadow:0 2px 0 #0f6b31}
+.tk-packscreen{background:linear-gradient(180deg,#0a2a5e 0 210px,#279845 210px 100%)!important;border:3px solid #ffb703}
+.tk-packscreen h2{color:#fff;font-style:italic;text-shadow:0 2px 0 rgba(0,0,0,.3)}
+.tk-packscreen .tk-muted{color:#eaf3ff;line-height:1.45}
+.tk-packscreen .tk-small{color:#d7e9ff}
+.tk-packscreen .tk-kicker{color:#ffd166}
+.tk-packready{background:rgba(10,42,94,.55);border-radius:22px;padding:16px;margin-top:12px;text-align:center}
+.tk-packready .tk-muted{margin-top:10px}
+.tk-packart{display:flex;flex-direction:column;align-items:center;gap:2px;max-width:230px;margin:0 auto;background:linear-gradient(160deg,#ffe08a,#ffb703 45%,#ff8a00);border:5px solid #fff;border-radius:24px;color:#4a3200;font-size:64px;padding:22px 14px 18px;transform:rotate(-2deg);box-shadow:0 12px 24px rgba(0,0,0,.4)}
+.tk-packart b{font-size:27px;font-style:italic;letter-spacing:.01em;line-height:1.1}
+.tk-packart small{font-size:14px;font-weight:800}
+.tk-packrow{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin:16px 0 6px;align-items:start}
+.tk-cardback{aspect-ratio:5/7;border:3px solid #ffd166;border-radius:14px;background:radial-gradient(rgba(255,255,255,.18) 1.6px,transparent 1.7px) 0 0/12px 12px,linear-gradient(160deg,#123a7d,#0a2a5e);color:#fff;font:inherit;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;font-size:30px;box-shadow:0 6px 14px rgba(0,0,0,.4);animation:tk-packglow 1.8s ease-in-out infinite}
+.tk-cardback small{font-size:13px;font-weight:900;color:#ffd166}
+.tk-cardback-last{border-color:#fff;box-shadow:0 0 0 3px #ffb703,0 0 22px rgba(255,183,3,.8)}
+@keyframes tk-packglow{0%,100%{box-shadow:0 6px 14px rgba(0,0,0,.4)}50%{box-shadow:0 6px 20px rgba(255,183,3,.75)}}
+.tk-flipwrap{position:relative;animation:tk-cardflip .55s ease both}
+.tk-flip-last{animation:tk-cardflip .7s ease both,tk-bestglow 1.6s ease-in-out .7s infinite}
+@keyframes tk-cardflip{from{transform:rotateY(90deg) scale(.85);opacity:.3}to{transform:rotateY(0) scale(1);opacity:1}}
+@keyframes tk-bestglow{0%,100%{filter:drop-shadow(0 0 4px rgba(255,183,3,.7))}50%{filter:drop-shadow(0 0 16px rgba(255,183,3,1))}}
+.tk-playercard{position:relative;aspect-ratio:5/7;border-radius:14px;border:3px solid #fff;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;padding:8px 4px;text-align:center;box-shadow:0 8px 18px rgba(0,0,0,.4);overflow:hidden}
+.tk-playercard::after{content:'';position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.45) 48%,transparent 62%);pointer-events:none}
+.tk-rar-bronze{background:linear-gradient(160deg,#d98a4b,#a85a24 60%,#7c3f14);border-color:#f0c297}
+.tk-rar-silber{background:linear-gradient(160deg,#e8eef5,#9fb2c8 60%,#6d8299);border-color:#fff;color:#12314f}
+.tk-rar-gold{background:linear-gradient(160deg,#ffe08a,#ffb703 55%,#e08a00);border-color:#fff3c4;color:#4a3200}
+.tk-rar-legendaer{background:linear-gradient(160deg,#7b2ff7,#3b0a6d 65%,#1d0538);border-color:#ffd166}
+.tk-pcpower{font-size:clamp(19px,5.4vw,30px);font-weight:900;line-height:1}
+.tk-pcpos{font-size:11px;font-weight:900;letter-spacing:.08em;opacity:.9}
+.tk-pcicon{font-size:clamp(26px,7vw,42px);line-height:1.15}
+.tk-pcname{font-size:clamp(10.5px,2.9vw,15px);line-height:1.15;text-transform:uppercase}
+.tk-pcrar{font-size:10px;font-weight:900;letter-spacing:.07em;text-transform:uppercase;opacity:.95}
+.tk-duptag,.tk-besttag{display:block;margin-top:6px;text-align:center;font-size:11.5px;font-weight:900;border-radius:999px;padding:3px 7px}
+.tk-duptag{background:#0a2a5e;color:#ffd166;border:2px solid #ffd166}
+.tk-besttag{background:#ffb703;color:#4a3200}
+.tk-packconfetti{text-align:center;font-size:26px;margin:6px 0}
+.tk-albumbar{height:18px;border-radius:999px;background:rgba(255,255,255,.9);overflow:hidden;margin:10px 0 12px}
+.tk-albumbar i{display:block;height:100%;background:linear-gradient(90deg,#40c057,#ffd43b);border-radius:999px;transition:width .4s ease}
+.tk-albumtabs{display:flex;gap:8px;margin-bottom:12px}
+.tk-albumtab{flex:1;background:#fff;color:#0a2a5e;border:0;border-radius:999px;font:inherit;font-size:15.5px;font-weight:900;padding:11px 6px;cursor:pointer}
+.tk-albumtab-on{background:#ffb703;color:#4a3200;box-shadow:0 4px 0 rgba(0,0,0,.35)}
+.tk-albumgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:9px}
+.tk-albumslot{position:relative}
+.tk-albummissing{aspect-ratio:5/7;border:3px dashed rgba(255,255,255,.75);border-radius:14px;background:rgba(10,42,94,.65);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;text-align:center;padding:6px 2px}
+.tk-albummissing .tk-missq{font-size:26px;font-weight:900;color:#ffd166;line-height:1}
+.tk-albummissing b{font-size:11px;color:#ff6b6b;letter-spacing:.05em}
+.tk-albummissing small{font-size:10px;font-weight:800;opacity:.85}
+@media(max-width:480px){.tk-packrow{gap:6px}.tk-albumgrid{gap:7px}.tk-cardback{font-size:23px}}
+@media(prefers-reduced-motion:reduce){.tk-cardback,.tk-flipwrap,.tk-flip-last{animation:none}}
+.tk-packscreen{overflow:hidden;max-width:100%;box-sizing:border-box}
+.tk-packrow{grid-template-columns:repeat(5,minmax(0,1fr))}
+.tk-albumgrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.tk-packrow>*,.tk-albumgrid>*{min-width:0}
+.tk-albummissing b{white-space:normal;overflow-wrap:anywhere}
+.tk-packscreen .tk-navrow{flex-wrap:wrap}
+.tk-packscreen .tk-navbtn{flex:1 1 140px;min-width:0;white-space:normal}
+.tk-pcname{overflow-wrap:anywhere}
+.tk-packrow .tk-playercard{aspect-ratio:5/7.8;padding:6px 2px;gap:0}
+.tk-packrow .tk-pcpower{font-size:19px}
+.tk-packrow .tk-pcpos{font-size:9.5px}
+.tk-packrow .tk-pcicon{font-size:27px;line-height:1.25}
+.tk-packrow .tk-pcname{font-size:9.5px}
+.tk-packrow .tk-pcrar{font-size:8.5px}
+.tk-packrow .tk-playercard{aspect-ratio:5/8.6;justify-content:center}
+.tk-packrow .tk-pcpower{font-size:16px}
+.tk-packrow .tk-pcpos{font-size:8.5px;letter-spacing:.02em}
+.tk-packrow .tk-pcicon{font-size:22px;line-height:1.3}
+.tk-packrow .tk-pcname{font-size:9px;line-height:1.2}
+.tk-packrow .tk-pcrar{font-size:8px;letter-spacing:.02em}
