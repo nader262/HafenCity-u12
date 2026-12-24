@@ -1,0 +1,1 @@
+{"name":"hafencity-u12","private":true,"scripts":{"build":"node scripts/build.mjs"},"version":"1.0.0"}

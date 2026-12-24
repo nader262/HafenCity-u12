@@ -1,0 +1,230 @@
+html, body, #root { margin: 0; min-height: 100%; }
+body { background: var(--ds-page); }
+.tk-shell { container-type:inline-size; color:var(--ds-ink); }
+.tk-shell p { margin:0; }
+.tk-game { margin: 20px 0; }
+.tk-progress { display:grid; grid-auto-columns:minmax(0,1fr); grid-auto-flow:column; gap:3px; margin:0 0 20px; }
+.tk-progress span { height:5px; border-radius:10px; background:#e6eeea; }
+.tk-progress .tk-done { background:var(--ds-teal); }
+.tk-progress .tk-current { background:#145745; }
+.tk-intro { margin-bottom:13px; }
+.tk-shell .tk-kicker { font-size:12px; line-height:1.35; font-weight:700; letter-spacing:.055em; text-transform:uppercase; color:#286450; }
+.tk-shell h2 { font-size:clamp(23px,5cqw,34px); line-height:1.12; margin:5px 0 7px; text-wrap:balance; }
+.tk-intro p:not(.tk-kicker) { font-size:16px; line-height:1.4; color:var(--ds-ink-2); }
+.tk-layout { display:grid; gap:15px; }
+.tk-field { margin:0; border-radius:14px; overflow:hidden; background:#0c4536; color:#ebfff1; align-self:start; }
+.tk-field svg { display:block; width:100%; height:auto; }
+.tk-legend { padding:8px 8px 10px; display:flex; gap:3px 9px; align-items:center; justify-content:center; flex-wrap:wrap; font-size:12px; line-height:1.3; font-weight:600; border-top:1px solid #24694f; }
+.tk-legend span { display:inline-flex; gap:4px; align-items:center; }
+.tk-dot { width:9px; height:9px; display:inline-block; border-radius:50%; }
+.tk-own { background:#daff99; }
+.tk-opp { background:#ffab9d; border-radius:2px; }
+.tk-ball { background:#fff; }
+.tk-decide h3 { font-size:18px; line-height:1.2; margin:0 0 9px; font-weight:750; }
+.tk-options { display:grid; gap:7px; }
+.tk-option, .tk-next { font:inherit; font-size:16px; line-height:1.25; min-height:48px; cursor:pointer; border-radius:9px; font-weight:650; text-align:left; }
+.tk-option { width:100%; display:flex; align-items:center; gap:9px; padding:7px 10px; border:1px solid #d8e4df; background:#f4f8f6; color:#18362d; }
+.tk-option:not([aria-disabled=true]):hover { border-color:#397e67; background:#e9f4ef; }
+.tk-option[aria-disabled=true] { cursor:default; }
+.tk-letter { display:grid; place-items:center; flex:0 0 27px; height:27px; border-radius:7px; background:#dfece6; color:#275043; font-size:13px; font-weight:800; }
+.tk-option.tk-hit { background:#e5f6e9; border-color:#2f755c; }
+.tk-option.tk-hit .tk-letter { background:#1f694f; color:white; }
+.tk-option.tk-miss { border-color:#e6d7ac; background:#fffaec; }
+.tk-option.tk-miss .tk-letter { background:#f0e4bd; color:#654d1f; }
+.tk-feedback { border-radius:9px; margin-top:10px; padding:9px 11px; font-size:15px; line-height:1.36; }
+.tk-feedback p { margin-top:3px; }
+.tk-right { background:#e5f6e9; color:#174b37; }
+.tk-try { background:#fffaec; color:#58491f; }
+.tk-next { width:100%; margin-top:9px; border:0; display:flex; gap:10px; justify-content:space-between; align-items:center; padding:9px 12px; background:#145745; color:#fff; }
+.tk-next:hover { background:#103e33; }
+.tk-shell button:focus-visible { outline:3px solid #1d614e; outline-offset:3px; }
+.tk-summary { color:#174b37; background:#eaf5ed; padding:20px; border-radius:14px; }
+.tk-summary p { font-size:16px; line-height:1.4; }
+.tk-summary .tk-score { font-weight:750; margin:0 0 10px; }
+.tk-summary .tk-next { margin-top:17px; }
+.tk-sr { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; clip-path:inset(50%); }
+@container (min-width:620px) {
+    .tk-layout { grid-template-columns:minmax(0,1.16fr) minmax(0,1fr); gap:21px; }
+    .tk-intro { margin-bottom:16px; }
+}
+.tk-shell .file-header { gap:7px; }
+.tk-pitchwrap { align-self:start; }
+.tk-field canvas { display:block; width:100%; height:auto; aspect-ratio:9/7; }
+.tk-startbox { border:1px solid #dbe9e1; border-radius:14px; padding:16px; background:#f5faf7; }
+.tk-startbox p:not(.tk-kicker) { line-height:1.4; }
+.tk-label { display:block; font-size:15px; font-weight:700; margin:13px 0 4px; }
+.tk-label span { font-weight:400; color:var(--ds-ink-2); }
+.tk-startbox input { display:block; width:100%; box-sizing:border-box; border:1px solid #7b9d8d; border-radius:8px; padding:10px 11px; min-height:46px; color:#18362d; font:inherit; font-size:16px; background:white; }
+.tk-shell .tk-small { font-size:13px; margin:7px 0 0; color:var(--ds-ink-2); }
+.tk-tools { display:flex; gap:8px; flex-wrap:wrap; margin-top:5px; }
+.tk-tool { cursor:pointer; background:#f5f8f6; border:1px solid #d8e4df; color:#174b37; font:inherit; font-size:13px; font-weight:700; min-height:44px; padding:5px 8px; border-radius:8px; }
+.tk-tool:hover,.tk-tool[aria-pressed=true] { background:#e5f6e9; border-color:#2f755c; }
+.tk-picked { background:#e6f5ee; border-color:#56907a; }
+.tk-shell .tk-running { font-size:14px; color:#285245; font-weight:650; padding:8px 0; }
+.tk-summary .tk-score { font-weight:550; margin-top:10px; }
+.tk-score strong { font-size:30px; line-height:1; font-weight:800; margin-right:5px; }
+.tk-summary h2 { overflow-wrap:anywhere; }
+.tk-results { list-style:none; margin:12px 0; padding:0; }
+.tk-results li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px; align-items:center; border-bottom:1px solid #c8ddce; padding:7px 0; line-height:1.25; font-size:14px; }
+.tk-results li:first-child { border-top:1px solid #c8ddce; }
+.tk-results b { font-size:11px; line-height:1.2; padding:4px 6px; border-radius:6px; }
+.tk-first { background:#d3edda; color:#155338; }
+.tk-after { background:#fff0c8; color:#60461e; }
+.tk-endchoices { display:grid; gap:7px; }
+.tk-start .tk-field { box-shadow:0 8px 22px #15322b26; }
+@container (min-width:500px) { .tk-endchoices { grid-template-columns:1fr 1fr; align-items:end; } }
+
+@container (min-width:620px) { .tk-results { columns:2; column-gap:20px; } .tk-results li { break-inside:avoid; } }
+.tk-menu p:not(.tk-kicker) { line-height:1.45; }
+.tk-summary .tk-next { margin:13px 0 2px; }
+.tk-secondary { margin-top:8px; }
+.tk-tier { background:#f5faf7; border:1px solid #dbe9e1; border-radius:10px; margin-top:8px; padding:0 8px; }
+.tk-tier:first-of-type { margin-top:14px; }
+.tk-tier summary { cursor:pointer; line-height:1.35; padding:12px 6px; color:#174b37; font-weight:700; }
+.tk-menuitems { display:grid; gap:5px; padding-bottom:8px; }
+.tk-menuitems small { display:block; color:#355f4f; font-size:12px; font-weight:500; }
+.tk-roundbest { margin-left:auto; font-size:12px; white-space:nowrap; color:#155338; }
+@container (min-width:620px) { .tk-menuitems { grid-template-columns:repeat(2,minmax(0,1fr)); } .tk-results li:nth-child(6) { border-top:1px solid #c8ddce; } }
+
+.tk-cover { display:block; width:100%; max-width:100%; aspect-ratio:1.5; object-fit:cover; border-radius:14px; }
+@container (max-width:619px) { .tk-cover { grid-row:2; aspect-ratio:1.75; } }
+
+/* ---- Neue Funktionen 2026-12-24: Woche, Serie, Abzeichen, Weg,
+   Spieler, Geheimrunde, Für dich, Zu zweit, Challenges ----
+   Dunkle Karten wie auf der HafenCity-U12-Seite, damit sie auch
+   ohne die Seiten-CSS lesbar bleiben. */
+.tk-extra{margin-top:14px;background:#1c1c22;color:#f5f5f7;border-radius:26px;padding:18px 20px}
+.tk-extra h3{margin:4px 0 6px;font-size:20px}
+.tk-extra .tk-kicker{color:#29abe2}
+.tk-extra .tk-muted{color:#9a9aa5}
+.tk-modegrid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.tk-modebtn{background:#26262f;color:#f5f5f7;border:0;border-radius:18px;font:inherit;font-size:15.5px;font-weight:700;padding:13px 8px;cursor:pointer;line-height:1.25}
+.tk-modebtn small{display:block;color:#9a9aa5;font-size:11.5px;font-weight:600;margin-top:3px}
+.tk-modebtn:active{transform:scale(.98)}
+.tk-modebtn:disabled{opacity:.45;cursor:default}
+.tk-challenge{display:flex;gap:10px;align-items:center;justify-content:space-between;background:#26262f;border-radius:18px;padding:12px 14px;margin-top:8px;line-height:1.4;font-size:15px}
+.tk-challenge .tk-tool{flex:0 0 auto;background:#0381fe;color:#fff;border:0;border-radius:999px;font:inherit;font-weight:700;min-height:44px;padding:5px 16px;cursor:pointer}
+.tk-path{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:14px 0 4px;position:relative}
+.tk-path::before{content:'';position:absolute;left:10%;right:10%;top:17px;height:4px;border-radius:4px;background:#2a2a33}
+.tk-stage{position:relative;text-align:center;display:flex;flex-direction:column;align-items:center;gap:3px;padding:0 2px}
+.tk-stagenode{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:800;background:#2a2a33;color:#9a9aa5;border:3px solid #1c1c22;z-index:1}
+.tk-stage b{font-size:12.5px;line-height:1.2}
+.tk-stage small{font-size:11px;color:#9a9aa5;line-height:1.25}
+.tk-stage-done .tk-stagenode{background:#0da678;color:#fff}
+.tk-stage-done b{color:#2ee6a8}
+.tk-stage-current .tk-stagenode{background:#0381fe;color:#fff;animation:tk-pulse 1.6s ease-in-out infinite}
+.tk-stage-todo{opacity:.55}
+@keyframes tk-pulse{0%,100%{transform:scale(1);box-shadow:0 0 0 0 rgba(3,129,254,.55)}50%{transform:scale(1.14);box-shadow:0 0 0 8px rgba(3,129,254,0)}}
+.tk-fold summary{cursor:pointer;font-weight:800;font-size:17px;padding:2px 0}
+.tk-badges{display:grid;grid-template-columns:repeat(auto-fill,minmax(128px,1fr));gap:8px;margin-top:12px}
+.tk-badge{background:#26262f;border-radius:18px;padding:12px;text-align:center;display:flex;flex-direction:column;gap:3px;opacity:.65}
+.tk-badge-got{opacity:1;outline:2px solid #ffd166}
+.tk-badgeicon{font-size:28px;line-height:1.1}
+.tk-badge b{font-size:13.5px;line-height:1.25}
+.tk-badge small{color:#9a9aa5;font-size:11.5px;line-height:1.3}
+.tk-avatarbox{display:flex;gap:16px;align-items:flex-start;margin-top:12px;flex-wrap:wrap}
+.tk-player{position:relative;width:104px;flex:0 0 104px;text-align:center;padding-top:4px}
+.tk-playerhead{display:block;width:44px;height:44px;border-radius:50%;margin:0 auto;background:radial-gradient(circle at 35% 30%,#ffdfba,#a06a52)}
+.tk-playerbody{display:grid;place-items:center;width:76px;height:72px;margin:4px auto 0;border-radius:22px 22px 14px 14px;color:#10231a;font-size:30px;font-weight:900;text-shadow:0 1px 0 rgba(255,255,255,.45)}
+.tk-playerball{display:block;width:38px;height:38px;border-radius:50%;margin:6px auto 0;box-shadow:0 3px 8px rgba(0,0,0,.45)}
+.tk-wardrobe{flex:1;min-width:220px}
+.tk-swatches{display:flex;flex-wrap:wrap;gap:7px;margin:7px 0 12px}
+.tk-swatch{background:#26262f;color:#f5f5f7;border:0;border-radius:14px;font:inherit;font-size:13.5px;font-weight:700;padding:8px 10px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;min-width:64px}
+.tk-swatch small{color:#9a9aa5;font-size:11px;font-weight:600}
+.tk-swatch:disabled{opacity:.45;cursor:default}
+.tk-swatch-on{outline:2px solid #ffd166}
+.tk-swatchcolor{width:26px;height:26px;border-radius:8px;display:block}
+.tk-swatchball{border-radius:50%}
+.tk-select{display:block;width:100%;box-sizing:border-box;background:#26262f;color:#f5f5f7;border:0;border-radius:14px;font:inherit;font-size:16px;font-weight:600;padding:13px;margin:4px 0 6px}
+.tk-sessionnote{margin:12px 0 0}
+.tk-duobar{display:flex;gap:8px;align-items:center;justify-content:space-between;background:#1c1c22;color:#f5f5f7;border-radius:999px;padding:10px 16px;margin-top:12px;font-weight:700;font-size:14.5px;flex-wrap:wrap}
+.tk-duobar b{color:#ffd166}
+.tk-duoturn{color:#2ee6a8}
+@media(max-width:480px){.tk-modegrid{grid-template-columns:1fr}.tk-stage b{font-size:11px}.tk-stage small{font-size:10px}}
+@media(prefers-reduced-motion:reduce){.tk-stage-current .tk-stagenode{animation:none}.tk-modebtn:active{transform:none}}
+.tk-rule{background:#14202e;border:1px solid rgba(41,171,226,.35);color:#e8f4ff;border-radius:18px;padding:14px 16px;line-height:1.5;margin:14px 0}
+.tk-err{background:#3a1518;color:#ffb4b8;border-radius:16px;padding:12px 14px;margin:12px 0;font-weight:600}
+
+/* ---- Dunkles HafenCity-U12-Design (2026-12-24) ----
+   Die Spielseite ist eigenständig und lädt die Seiten-CSS nicht,
+   deshalb stehen Theme-Variablen und Kartenstil hier selbst. */
+:root{--ds-page:#101014;--ds-ink:#f5f5f7;--ds-ink-2:#9a9aa5;--ds-teal:#0381fe}
+html{background:#101014}
+body{background:#101014;color:#f5f5f7;font-family:system-ui,-apple-system,Roboto,"Segoe UI",Arial,sans-serif;margin:0;padding:14px 16px 40px;box-sizing:border-box}
+body>p{margin:0 0 14px!important}
+body>p a{display:inline-block;background:#1c1c22;color:#0381fe;font-weight:700;text-decoration:none;padding:10px 18px;border-radius:999px;box-shadow:0 1px 4px rgba(255,255,255,.10)}
+#root{max-width:860px;margin:0 auto}
+.tk-shell{color:#f5f5f7;font-family:inherit}
+.tk-shell h1,.tk-shell h2,.tk-shell h3{color:#f5f5f7;letter-spacing:-.02em}
+.tk-shell a{color:#0381fe}
+.tk-shell .tk-kicker{color:#29abe2}
+.tk-intro p:not(.tk-kicker),.tk-menu p:not(.tk-kicker),.tk-shell .tk-small,.tk-shell .tk-running{color:#9a9aa5}
+.tk-progress span{background:#2a2a33}
+.tk-progress .tk-done{background:#0381fe}
+.tk-progress .tk-current{background:#29abe2}
+.tk-startbox,.tk-tier,.tk-summary{background:#1c1c22;border:0;border-radius:26px;color:#f5f5f7;box-shadow:0 1px 3px rgba(255,255,255,.05)}
+.tk-startbox{padding:20px}
+.tk-tier summary{color:#f5f5f7}
+.tk-menuitems small{color:#9a9aa5}
+.tk-roundbest{color:#2ee6a8}
+.tk-startbox input{background:#26262f;border:0;border-radius:14px;color:#f5f5f7}
+.tk-tool{background:#26262f;border:0;border-radius:999px;color:#f5f5f7;padding:5px 14px}
+.tk-tool:hover,.tk-tool[aria-pressed=true]{background:#2a2a33}
+.tk-picked{background:#123a5c;outline:2px solid #0381fe}
+.tk-option{background:#1c1c22;border:0;border-radius:20px;color:#f5f5f7;padding:12px 14px;box-shadow:0 1px 3px rgba(255,255,255,.05)}
+.tk-option:not([aria-disabled=true]):hover{background:#26262f;border:0}
+.tk-letter{background:#2a2a33;color:#29abe2;border-radius:10px}
+.tk-option.tk-hit{background:#0d3325;outline:2px solid #0da678}
+.tk-option.tk-hit .tk-letter{background:#0da678;color:#fff}
+.tk-option.tk-miss{background:#3a2f10;outline:2px solid #d9a400}
+.tk-option.tk-miss .tk-letter{background:#d9a400;color:#1c1c22}
+.tk-feedback{border-radius:20px;padding:13px 15px}
+.tk-right{background:#0d3325;color:#a7f0cf}
+.tk-try{background:#3a2f10;color:#ffe08a}
+.tk-next{background:#0381fe;border-radius:999px;padding:15px 20px;font-weight:700}
+.tk-next:hover{background:#0270dd}
+.tk-summary{color:#f5f5f7;padding:22px}
+.tk-results li{border-bottom:1px solid #2a2a33}
+.tk-first{background:#0d3325;color:#2ee6a8}
+.tk-after{background:#3a2f10;color:#ffd166}
+.tk-field{border-radius:26px}
+.tk-shell button:focus-visible{outline:3px solid #29abe2;outline-offset:3px}
+.tk-main{max-width:860px;margin:0 auto}
+.tk-head{margin:6px 0 14px}
+.tk-brand{color:#0381fe;font-weight:700;text-decoration:none;font-size:15px}
+.tk-backlink{color:#0381fe}
+.tk-names{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.tk-namebtn,.tk-testbtn{background:#1c1c22;color:#f5f5f7;border:0;border-radius:22px;font:inherit;font-size:17px;font-weight:700;padding:16px 14px;cursor:pointer;text-align:left;display:flex;align-items:center;gap:10px;box-shadow:0 1px 3px rgba(255,255,255,.05)}
+.tk-namebtn:active,.tk-testbtn:active{background:#26262f}
+.tk-namebtn small,.tk-testbtn small{display:block;color:#9a9aa5;font-size:12px;font-weight:600}
+.tk-testbtn{grid-column:1/-1}
+.tk-avatar{display:grid;place-items:center;width:42px;height:42px;flex:0 0 42px;border-radius:50%;background:#0381fe;color:#fff;font-weight:800}
+.tk-pinbox{background:#1c1c22;border-radius:26px;padding:20px;margin-top:14px}
+.tk-pindots{display:flex;gap:12px;justify-content:center;margin:16px 0}
+.tk-pindots span{width:22px;height:22px;border-radius:50%;border:3px solid #0381fe;background:transparent}
+.tk-pindots span.on{background:#0381fe}
+.tk-pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;max-width:300px;margin:0 auto}
+.tk-pad button{background:#1c1c22;color:#f5f5f7;border:0;border-radius:50%;font:inherit;font-size:24px;font-weight:700;aspect-ratio:1;cursor:pointer}
+.tk-pad button:active{background:#26262f}
+.tk-back,.tk-logout{background:#1c1c22;color:#0381fe;border:0;border-radius:999px;font:inherit;font-weight:700;padding:10px 18px;cursor:pointer}
+.tk-scorebar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:#1c1c22;border-radius:999px;padding:10px 16px;margin:12px 0;font-weight:700}
+.tk-points{color:#ffd166}
+.tk-savestate{color:#2ee6a8;font-size:13px}
+.tk-navrow{display:flex;gap:10px;margin-top:14px}
+.tk-navbtn{flex:1;background:#2a2a33;color:#f5f5f7;border:0;border-radius:999px;font:inherit;font-size:16px;font-weight:700;padding:15px;cursor:pointer}
+.tk-navbtn.primary{background:#0381fe;color:#fff}
+.tk-navbtn:disabled{opacity:.4;cursor:default}
+.tk-muted{color:#9a9aa5}
+
+/* ---- Zusatz-Modi leicht (2026-12-24): Blitz, 2 Schritte,
+   Turnier/Training/Trainer, Team-Vergleich. Gleiche dunkle Karten. */
+.tk-modegrid{grid-template-columns:repeat(4,1fr)}
+@media(max-width:560px){.tk-modegrid{grid-template-columns:repeat(2,1fr)}}
+.tk-blitz{display:flex;align-items:center;gap:10px;background:#3a2f10;color:#ffd166;border-radius:999px;padding:8px 14px;margin:0 0 10px;font-weight:800;font-size:14px}
+.tk-blitzbar{flex:1;height:8px;background:#2a2a33;border-radius:99px;overflow:hidden}
+.tk-blitzbar i{display:block;height:100%;background:#ffd166;border-radius:99px;transition:width 1s linear}
+.tk-step2{margin-top:14px;background:#1c1c22;border-radius:22px;padding:14px}
+.tk-step2 h3{margin:0 0 10px}
+.tk-teamcmp{margin:14px 0;background:#26262f;border-radius:20px;padding:14px 16px}
+.tk-teamcmp h3{margin:0 0 6px;font-size:16px}
+@media(prefers-reduced-motion:reduce){.tk-blitzbar i{transition:none}}

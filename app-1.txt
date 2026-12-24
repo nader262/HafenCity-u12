@@ -412,8 +412,56 @@ function trainingDates(){
 /* ================= Navigation with history stack ================= */
 var me=lsGet('u12kids_session',null);
 if(me&&PLAYERS.indexOf(me)<0&&me!==TEST_NAME){me=null;lsDel('u12kids_session')}
-var stack=[{name:me?'home':'who',param:null,scroll:0}];
+var _wantMessages=/[?&]nachrichten=1/.test(location.search);
+var stack=(function(){
+ var rootName=me?(_wantMessages?'messages':'home'):'who';
+ if(!me||_wantMessages)return [{name:rootName,param:null,scroll:0}];
+ try{
+  var saved=lsGet('u12kids_nav',null),ok={home:1,training:1,anmeldung:1,plan:1,messages:1,message:1};
+  if(Array.isArray(saved)&&saved.length&&saved[0]&&saved[0].name==='home'&&saved.every(function(e){return e&&ok[e.name]}))
+   return saved.map(function(e){return {name:e.name,param:e.param||null,scroll:e.scroll||0}});
+ }catch(e){}
+ return [{name:rootName,param:null,scroll:0}];
+})();
 function cur(){return stack[stack.length-1]}
+/* Browser history sync: phone back button steps inside the app.
+   Each history entry carries a snapshot of the internal stack;
+   popstate restores it. At the root nothing is trapped, so back
+   leaves the page naturally. The stack is also kept in
+   localStorage so a reload/reopen returns to the same section. */
+var _histDepth=0,_histSig='',_histInit=false,_histPop=false;
+function _navSnap(){return stack.map(function(e){return {name:e.name,param:e.param||null,scroll:e.scroll||0}})}
+function _navHash(){return '#/'+cur().name}
+function _histSync(dir){
+ try{lsSet('u12kids_nav',_navSnap())}catch(e){}
+ var sig=JSON.stringify(_navSnap());
+ if(!_histInit){
+  _histInit=true;_histSig=sig;
+  try{
+   var snap=_navSnap();
+   history.replaceState({u12nav:1,depth:0,stack:snap.slice(0,1)},'',_navHash());
+   for(var i=1;i<snap.length;i++)history.pushState({u12nav:1,depth:i,stack:snap.slice(0,i+1)},'','#/'+snap[i].name);
+   _histDepth=snap.length-1;
+  }catch(e){}
+  return;
+ }
+ if(_histPop){_histPop=false;_histSig=sig;return}
+ if(sig===_histSig)return;
+ _histSig=sig;
+ try{
+  if(dir==='back'){history.replaceState({u12nav:1,depth:_histDepth,stack:_navSnap()},'',_navHash())}
+  else{_histDepth++;history.pushState({u12nav:1,depth:_histDepth,stack:_navSnap()},'',_navHash())}
+ }catch(e){}
+}
+window.addEventListener('popstate',function(ev){
+ var st=ev.state;
+ if(!st||!st.u12nav||!Array.isArray(st.stack)||!st.stack.length)return;
+ _histDepth=st.depth||0;_histPop=true;
+ var snap=st.stack.map(function(e){return {name:e.name,param:e.param||null,scroll:e.scroll||0}});
+ if(!me&&snap[snap.length-1].name!=='who'&&snap[snap.length-1].name!=='pin')snap=[{name:'who',param:null,scroll:0}];
+ stack=snap;
+ render('back');
+});
 function go(name,param){if(typeof stopCustomAnimation==='function')stopCustomAnimation();
  cur().scroll=window.scrollY||0;
  stack.push({name:name,param:param||null,scroll:0});
@@ -424,6 +472,7 @@ function resetTo(name){
  render('fwd');
 }
 function appBack(){if(typeof stopCustomAnimation==='function')stopCustomAnimation();
+ if(_histDepth>0){history.back();return true}
  if(stack.length<=1)return false;
  stack.pop();
  render('back');
@@ -458,6 +507,7 @@ function startTransition(trans,dir){
  _transTimer=setTimeout(finish,260);
 }
 function appBackFromSwipe(dx,vel){
+ if(_histDepth>0){_clearTrans();history.back();return true}
  if(stack.length<=1)return false;
  _clearTrans();stack.pop();render('back');return true;
 }
@@ -482,6 +532,7 @@ function _sameData(a,b){try{return JSON.stringify(a)===JSON.stringify(b)}catch(e
 var _noTrans=false,_lastRenderKey='';
 
 function render(dir){
+ _histSync(dir);
  var e=cur();
  if(window.updateNav)updateNav();
  var _key=e.name+'|'+JSON.stringify(e.param||null);
@@ -580,6 +631,7 @@ function who(done){
  var show=function(map){
   app.innerHTML='<img class="coachwho" src="coach.jpg" alt="Trainer Nader"><h2 style="text-align:center">Wer bist du? 👋</h2>'+
   '<p class="muted" style="text-align:center">Tippe auf deinen Namen!</p>'+
+  gameCardHtml('1.113 Aufgaben · Melde dich an und sammle Punkte! ⭐')+
   '<div class="names">'+PLAYERS.map(function(n,i){
    var reg=!!(map&&map[n]);
    var cols=['linear-gradient(145deg,#4fd2ff,#1288C7)','linear-gradient(145deg,#2ee6a8,#0da678)',
@@ -716,8 +768,138 @@ function logout(){
 }
 
 
+
+/* ================= Web Push (Trainer messages) ================= */
+var pushBusy=false,pushStatus='';
+function pushIsIos(){return /iPad|iPhone|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1)}
+function pushStandalone(){return window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true}
+function pushSupported(){return 'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window&&window.isSecureContext}
+function pushLocal(){return lsGet('u12kids_push',null)}
+function pushCardHtml(){return '<div id="push-card"></div>'}
+function pushPaint(html){var el=document.getElementById('push-card');if(el)el.innerHTML=html}
+function pushCardInner(state){
+ var head='<div class="card fadein"><h3 style="margin-top:0">🔔 Nachrichten auf dein Handy</h3>';
+ if(state==='ios-install')return head+'<p>So bekommst du eine Nachricht, wenn Trainer Nader schreibt:</p><p><b>1.</b> Tippe unten auf <b>Teilen</b>.<br><b>2.</b> Tippe auf <b>„Zum Home-Bildschirm“</b>.<br><b>3.</b> Öffne die App vom Home-Bildschirm und tippe hier auf <b>Benachrichtigungen an</b>.</p></div>';
+ if(state==='unsupported')return head+'<p>Dein Handy oder Browser kann das leider nicht. Öffne die App einfach öfter und schau bei <b>Nachrichten</b>. ⚽</p></div>';
+ if(state==='denied')return head+'<p>Benachrichtigungen sind für diese Seite blockiert. Ein Erwachsener kann sie in den Handy-Einstellungen wieder erlauben.</p></div>';
+ if(state==='on')return head+'<p>✅ <b>Benachrichtigungen sind an.</b><br>Du bekommst nur eine kurze Nachricht, wenn Trainer Nader dir schreibt. Kein Standort, keine Werbung.</p>'+(pushStatus||'')+'<button class="bigbtn navy" '+(pushBusy?'disabled':'')+' onclick="disablePush()">🔕 Benachrichtigungen aus</button></div>';
+ return head+'<p>Willst du eine kurze Nachricht auf dein Handy bekommen, wenn Trainer Nader schreibt?</p><p class="muted">Nur dafür. Kein Standort und keine Werbung. Du kannst es jederzeit wieder ausmachen.</p>'+(pushStatus||'')+'<button class="bigbtn sky" '+(pushBusy?'disabled':'')+' onclick="enablePush()">🔔 Benachrichtigungen an</button></div>';
+}
+function loadPushCard(){
+ if(!document.getElementById('push-card')||!me)return;
+ if(pushIsIos()&&!pushStandalone()){pushPaint(pushCardInner('ios-install'));return}
+ if(!pushSupported()){pushPaint(pushCardInner('unsupported'));return}
+ if(Notification.permission==='denied'){pushPaint(pushCardInner('denied'));return}
+ pushPaint(pushCardInner('off'));
+ navigator.serviceWorker.register('sw.js').then(function(reg){return reg.pushManager.getSubscription()}).then(function(sub){
+  var local=pushLocal();
+  if(sub&&local&&local.player===me)pushPaint(pushCardInner('on'));
+ }).catch(function(){});
+}
+function pushB64u(buf){var b=new Uint8Array(buf),s='';for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
+function pushUnb64u(s){s=String(s).replace(/-/g,'+').replace(/_/g,'/');while(s.length%4)s+='=';var bin=atob(s),b=new Uint8Array(bin.length);for(var i=0;i<bin.length;i++)b[i]=bin.charCodeAt(i);return b}
+function pushRandomHex(n){var b=new Uint8Array(n);crypto.getRandomValues(b);return Array.prototype.map.call(b,function(x){return ('0'+x.toString(16)).slice(-2)}).join('')}
+function pushEncryptRecord(subJson,publicJwk,secretHash){
+ return crypto.subtle.generateKey({name:'ECDH',namedCurve:'P-256'},true,['deriveBits']).then(function(pair){
+  return Promise.all([
+   crypto.subtle.exportKey('raw',pair.publicKey),
+   crypto.subtle.importKey('jwk',publicJwk,{name:'ECDH',namedCurve:'P-256'},false,[])
+  ]).then(function(res){
+   return crypto.subtle.deriveBits({name:'ECDH',public:res[1]},pair.privateKey,256).then(function(shared){
+    return crypto.subtle.importKey('raw',shared,'HKDF',false,['deriveKey']).then(function(hkdf){
+     return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new TextEncoder().encode('u12-push-sub-v1'),info:new TextEncoder().encode('subscription')},hkdf,{name:'AES-GCM',length:256},false,['encrypt']);
+    }).then(function(key){
+     var iv=crypto.getRandomValues(new Uint8Array(12));
+     var plain=new TextEncoder().encode(JSON.stringify({player:me,endpoint:subJson.endpoint,keys:subJson.keys,secretHash:secretHash}));
+     return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},key,plain).then(function(ct){
+      return {epk:pushB64u(res[0]),iv:pushB64u(iv),ct:pushB64u(ct)};
+     });
+    });
+   });
+  });
+ });
+}
+function enablePush(){
+ if(pushBusy||!me)return;
+ pushBusy=true;pushStatus='';pushPaint(pushCardInner('off'));
+ var cfg=null,reg=null;
+ fetch('api/push?action=config').then(function(r){if(!r.ok)throw new Error('config');return r.json()})
+ .then(function(c){cfg=c;return navigator.serviceWorker.register('sw.js')})
+ .then(function(r){reg=r;return Notification.requestPermission()})
+ .then(function(perm){
+  if(perm!=='granted')throw new Error('denied');
+  return reg.pushManager.getSubscription().then(function(old){
+   if(old)return old;
+   return reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:pushUnb64u(cfg.vapidPublicKey)});
+  });
+ }).then(function(sub){
+  var id='push-'+pushRandomHex(12),secret=pushRandomHex(24);
+  return crypto.subtle.digest('SHA-256',new TextEncoder().encode(secret)).then(function(h){
+   var hash=Array.prototype.map.call(new Uint8Array(h),function(x){return ('0'+x.toString(16)).slice(-2)}).join('');
+   return pushEncryptRecord(sub.toJSON(),cfg.encryptPublicJwk,hash).then(function(enc){
+    var platform=pushIsIos()?'ios':(/Android/.test(navigator.userAgent)?'android':'other');
+    return fetch('api/push',{method:'POST',headers:{'Content-Type':'application/json'},
+     body:JSON.stringify({action:'subscribe',record:Object.assign({id:id,player:me,platform:platform},enc)})})
+    .then(function(r){if(!r.ok)throw new Error('save');return r.json()})
+    .then(function(){lsSet('u12kids_push',{id:id,secret:secret,player:me})});
+   });
+  });
+ }).then(function(){
+  pushBusy=false;pushStatus='<div class="card" style="text-align:center"><b>✅ Fertig!</b><p>Wenn Trainer Nader schreibt, kommt eine Nachricht auf dein Handy. ⚽</p></div>';
+  pushPaint(pushCardInner('on'));
+ }).catch(function(e){
+  pushBusy=false;
+  if(e&&e.message==='denied'||Notification.permission==='denied'){pushPaint(pushCardInner('denied'));return}
+  pushStatus='<div class="err">😕 Das hat nicht geklappt. Bitte Internet prüfen und nochmal tippen.</div>';
+  pushPaint(pushCardInner('off'));
+ });
+}
+function disablePush(){
+ if(pushBusy)return;
+ pushBusy=true;pushPaint(pushCardInner('on'));
+ var local=pushLocal();
+ var done=function(){
+  lsDel('u12kids_push');pushBusy=false;
+  pushStatus='<div class="card" style="text-align:center"><b>🔕 Ausgemacht.</b><p>Du bekommst keine Handy-Nachrichten mehr.</p></div>';
+  pushPaint(pushCardInner('off'));
+ };
+ var serverP=local?fetch('api/push',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({action:'unsubscribe',id:local.id,secret:local.secret})}).catch(function(){}):Promise.resolve();
+ serverP.then(function(){
+  if(!pushSupported())return null;
+  return navigator.serviceWorker.getRegistration().then(function(reg){
+   return reg?reg.pushManager.getSubscription():null;
+  }).then(function(sub){return sub?sub.unsubscribe():null});
+ }).then(done).catch(done);
+}
+
 /* ================= Home ================= */
 function cancelBannerHtml(){return '<div class="cancelbanner"><h3>⚠️ Kein Training heute und am 29.12.!</h3><p>Liebe Kinder und Eltern, die Sporthalle ist in den Winterferien vom 21.12. bis 31.12.2026 für Vereine gesperrt.</p><p>Leider haben wir dazu keine Information bekommen und waren heute an der Halle selbst überrascht.</p><p><b>Unser nächstes Training: Dienstag, 05.01.2027, 18:30–20:00 Uhr, Marckmannstraße 61.</b></p></div>'}
+function gameCardHtml(sub){return '<a class="bigbtn pulse" style="display:block;text-decoration:none" href="spiel-klug/">🧠 Spiel klug! Taktik-Spiel<small>'+sub+'</small></a>'}
+function loadGamePointsHome(){
+ var el=document.getElementById('game-points');if(!el||!me)return;
+ var key='spiel_klug_score_'+me.toLowerCase().replace(/[^a-z0-9]+/g,'_');
+ Promise.all([
+  api('coach_store?select=value&key=eq.'+encodeURIComponent(key)).catch(function(){return null}),
+  api('coach_store?select=value&key=eq.spiel_klug_weekly').catch(function(){return null})
+ ]).then(function(res){
+  var rows=res[0],wrows=res[1];
+  var v=rows&&rows.length?rows[0].value:null;
+  var total=v?Number(v.total)||0:0;
+  var answered=v&&v.answers?Object.keys(v.answers).filter(function(k){return k.indexOf('v2-')===0}).length:0;
+  var days=(v&&Array.isArray(v.days))?v.days.slice().sort():[];
+  var streak=0;var d=new Date();d.setHours(0,0,0,0);
+  var iso=function(x){return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')};
+  if(days.indexOf(iso(d))<0)d.setDate(d.getDate()-1);
+  while(days.indexOf(iso(d))>=0){streak++;d.setDate(d.getDate()-1)}
+  var wk=wrows&&wrows.length?wrows[0].value:null;
+  var txt='⭐ Deine Punkte: '+total+' · '+answered+'/1.113 Aufgaben';
+  if(streak>0)txt+=' · 🔥 '+streak+(streak===1?' Tag':' Tage')+' Serie';
+  if(wk&&typeof wk.round==='number')txt+=' · 🏆 Wochen-Challenge: Runde '+(wk.round+1);
+  txt+=' · Weiter spielen!';
+  el.textContent=txt;
+ }).catch(function(){el.textContent='1.113 Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.'});
+}
 function home(){
  var dates=trainingDates();
  var next=dates.length?dates[0]:null;
@@ -731,14 +913,17 @@ function home(){
    (next.frei?'<p><span class="badge">freiwilliges Ferientraining</span></p>':'')+'</div>';
  }
  app.innerHTML='<div class="coachcard"><img src="coach.jpg" alt="Trainer Nader"><div><h2>Hallo, '+esc(me)+'! ⚽</h2><p>Dein Trainer Nader ist da! Bereit fürs Training? 💪</p></div></div>'+
- (me===TEST_NAME?'<div class="testmode">🧪 Test-Modus</div>':'')+cancelBannerHtml()+'<div id="msg-home"></div><div id="fb-home"></div>'+when+
+ (me===TEST_NAME?'<div class="testmode">🧪 Test-Modus</div>':'')+gameCardHtml('<span id="game-points">1.113 Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.</span>')+'<div id="msg-home"></div>'+pushCardHtml()+'<div id="fb-home"></div>'+when+
  '<button class="bigbtn pulse" onclick="go(\'training\')">🏃 Unser Training<small>Die Übung von deinem Trainer</small></button>'+
  '<button class="bigbtn sky" onclick="go(\'anmeldung\')">✅ Anmeldung<small>Bist du beim Training dabei?</small></button>'+
  '<button class="bigbtn navy" onclick="go(\'plan\')">🗓️ Mein Plan<small>Was machen wir beim Training?</small></button>'+
  '<button class="bigbtn sky" onclick="go(\'messages\')">✉️ Nachrichten<small>Nachrichten von deinem Trainer</small></button>'+
-  themeCardHtml()+'<button class="logout" onclick="logout()">Abmelden</button>';
+
+  '<button class="logout" onclick="logout()">Abmelden</button>';
+ loadGamePointsHome();
  loadFeedbackHome();
  loadMessagesHome();
+ loadPushCard();
 }
 
 /* ================= Unser Training (coach's marked drill) ================= */
@@ -880,7 +1065,7 @@ function plan(done,restoreScroll){
  var show=function(rows){
   if(!rows.length){
    app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
-   '<div class="card"><h2>Mein Plan 🗓️</h2><p>Dein Trainer macht den Plan noch. Schau bald wieder rein! ⚽</p></div>';
+   '<div class="card"><h2>Mein Plan 🗓️</h2><p>Dein Trainer macht den Plan noch. Schau bald wieder rein! ⚽</p></div>'+themeCardHtml();
   }else{
    var s=rows[0],p=s.plan||{};
    var blocks=(p.blocks||[]).map(function(b){
@@ -894,7 +1079,7 @@ function plan(done,restoreScroll){
    (p.intro?'<p>'+esc(p.intro)+'</p>':'')+
    (blocks?'<h3>Das machen wir:</h3><ul>'+blocks+'</ul>':'')+
    (p.mitbringen?'<p>🎒 Bitte mitbringen: <b>'+esc(Array.isArray(p.mitbringen)?p.mitbringen.join(', '):p.mitbringen)+'</b></p>':'')+
-   '</div>';
+   '</div>'+themeCardHtml();
   }
   if(restoreScroll)restoreScroll();if(done)done();
  };
@@ -1142,7 +1327,8 @@ function refreshMessages(){
 
 /* Direct kid -> coach messages (coach_store: kid_direct_messages).
    Every logged-in boy can write anytime, not only in post-training feedback. */
-var directDraft='',directBusy=false,directStatus='',directCache=null;
+var directDraft=(function(){try{var d=lsGet('u12kids_direct_draft',null);return (d&&me&&d.from===me)?String(d.body||''):''}catch(e){return ''}})(),directBusy=false,directStatus='',directCache=null;
+function directDraftSave(){try{if(directDraft)lsSet('u12kids_direct_draft',{from:me,body:directDraft});else lsDel('u12kids_direct_draft')}catch(e){}}
 function fetchDirectMessages(){
  return api('coach_store?select=value&key=eq.kid_direct_messages').then(function(rows){
   var v=(rows&&rows.length&&Array.isArray(rows[0].value))?rows[0].value:[];
@@ -1165,7 +1351,7 @@ function sendDirectMessage(){
    body:JSON.stringify([{key:'kid_direct_messages',value:merged,updated_at:new Date().toISOString()}])})
   .then(function(){directCache=merged});
  }).then(function(){
-  directBusy=false;directDraft='';
+  directBusy=false;directDraft='';directDraftSave();
   directStatus='<div class="card" style="text-align:center"><b>✅ Nachricht gesendet!</b><p>Dein Trainer liest sie in seiner App. ⚽</p></div>';
   if(cur().name==='messages')renderMessages(messagesCache||[],'');
  }).catch(function(){
@@ -1175,9 +1361,9 @@ function sendDirectMessage(){
  });
 }
 function directComposeHtml(){
- return '<div class="card fadein"><h3 style="margin-top:0">💌 Nachricht an Trainer Nader</h3>'+
+ return '<div class="card fadein composecard"><h3 style="margin-top:0">💌 Nachricht an Trainer Nader</h3>'+
  '<p class="muted">Du kannst deinem Trainer jederzeit schreiben.</p>'+
- '<textarea class="fbtext" id="direct-text" rows="3" maxlength="500" placeholder="Hallo Trainer, …" oninput="directDraft=this.value">'+esc(directDraft)+'</textarea>'+
+ '<textarea class="fbtext compose-text" id="direct-text" rows="3" maxlength="500" placeholder="Hallo Trainer, …" oninput="directDraft=this.value;directDraftSave()">'+esc(directDraft)+'</textarea>'+
  (directStatus||'')+
  '<button class="bigbtn sky" '+(directBusy?'disabled':'')+' onclick="sendDirectMessage()">'+(directBusy?'⏳ Wird gesendet …':'🚀 An Trainer senden')+'</button></div>';
 }
@@ -1188,6 +1374,7 @@ function renderMessages(list,notice){
  '<h2 style="margin:0">✉️ Nachrichten</h2>'+
  '<button class="back" style="margin:0" onclick="refreshMessages()">↻ Aktualisieren</button></div>'+
  '<div class="msgcoach"><img src="coach.jpg" alt="Trainer Nader"><div><b>Trainer Nader</b><small>Nachrichten von deinem Trainer ⚽</small></div></div>';
+ html+=pushCardHtml();
  html+=directComposeHtml();
  if(notice)html+='<div class="err">'+esc(notice)+'</div>';
  if(!mine.length){
@@ -1202,6 +1389,7 @@ function renderMessages(list,notice){
  }
  app.innerHTML=html;
  updateMsgDot();
+ loadPushCard();
 }
 function messagesScreen(done,restoreScroll){
  if(messagesCache){renderMessages(messagesCache,'');if(restoreScroll)restoreScroll();if(done)done();}
