@@ -250,6 +250,16 @@ async function sbTable(path, opts) {
   return t ? JSON.parse(t) : null;
 }
 function isIsoDate(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.parse(s)); }
+/* Server-side floor for public next-plan: yesterday in Europe/Berlin.
+   A caller-supplied start date can only move the window forward, never
+   back into past plans. */
+function berlinYesterday() {
+  const today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin',
+    year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const d = new Date(today + 'T00:00:00Z');
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+}
 function forbid(msg) { const e = new Error(msg || 'forbidden'); e.code = 403; return e; }
 async function handleTable(data, auth, ip) {
   const action = data.action;
@@ -257,7 +267,8 @@ async function handleTable(data, auth, ip) {
     return sbTable('video_drills?select=title,description_de,steps_de,attention_de,image_urls,next_session_date,episode_video_url&is_next=eq.true&limit=1');
   }
   if (action === 'next-plan') {
-    const date = isIsoDate(data.date) ? data.date : new Date().toISOString().slice(0, 10);
+    const floor = berlinYesterday();
+    const date = isIsoDate(data.date) && data.date > floor ? data.date : floor;
     const limit = Math.max(1, Math.min(3, Number(data.limit) || 1));
     return sbTable('training_sessions?select=session_date,title,plan,updated_at&session_date=gte.' +
       date + '&order=session_date.asc&limit=' + limit);
