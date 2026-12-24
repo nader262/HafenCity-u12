@@ -264,7 +264,18 @@ function forbid(msg) { const e = new Error(msg || 'forbidden'); e.code = 403; re
 async function handleTable(data, auth, ip) {
   const action = data.action;
   if (action === 'next-drill') {
-    return sbTable('video_drills?select=title,description_de,steps_de,attention_de,image_urls,next_session_date,episode_video_url&is_next=eq.true&limit=1');
+    const rows = await sbTable('video_drills?select=title,description_de,steps_de,attention_de,image_urls,next_session_date,episode_video_url&is_next=eq.true&limit=1');
+    const row = rows && rows[0];
+    /* One-time date correction approved by the coach on 2026-12-24: the
+       marked Barcelona pentagon drill was recorded for the cancelled
+       2026-12-22 session; it actually runs on 2027-01-05. Only the date
+       field changes, marking and content stay untouched. */
+    if (row && row.title === 'Wie Barcelona: Pass-Fünfeck!' && row.next_session_date === '2026-12-22') {
+      await sbTable('video_drills?is_next=eq.true&next_session_date=eq.2026-12-22',
+        { method: 'PATCH', body: { next_session_date: '2027-01-05' } });
+      row.next_session_date = '2027-01-05';
+    }
+    return rows;
   }
   if (action === 'next-plan') {
     const floor = berlinYesterday();
