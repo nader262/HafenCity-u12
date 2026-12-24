@@ -347,3 +347,6 @@ body>p a{display:inline-block;background:#1c1c22;color:#0381fe;font-weight:700;t
 .tk-win .tk-wintrophy{font-size:62px;line-height:1.15;margin:2px 0}
 .tk-win .tk-winbig{font-size:32px}
 .tk-win .tk-winstars{font-size:40px}
+
+.tk-backlink{display:none!important}
+.tk-brand .tk-ball{display:none!important}
