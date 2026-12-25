@@ -149,14 +149,14 @@ function vapidHeader(endpoint) {
   const sig = crypto.sign('sha256', Buffer.from(head + '.' + body), { key, dsaEncoding: 'ieee-p1363' });
   return 'vapid t=' + head + '.' + body + '.' + b64u(sig) + ', k=' + process.env.VAPID_PUBLIC_KEY;
 }
-async function sendOne(sub, payload, topic) {
+async function sendOne(sub, payload, topic, urgency) {
   const r = await fetch(sub.endpoint, {
     method: 'POST',
     headers: {
       Authorization: vapidHeader(sub.endpoint),
       'Content-Encoding': 'aes128gcm',
       'Content-Type': 'application/octet-stream',
-      TTL: '86400', Urgency: 'high', Topic: topic
+      TTL: '86400', Urgency: urgency || 'high', Topic: topic
     },
     body: encryptPayload(sub, payload)
   });
@@ -173,14 +173,23 @@ function rateLimited(ip, action, max) {
 }
 const sendingNow = new Set();
 
-const COACH_TEXT = {
-  message: 'وصلتك رسالة جديدة من أحد الأولاد. افتح تطبيق المدرب.',
-  feedback: 'وصلت إجابة جديدة من أحد الأولاد بعد التمرين.',
-  rsvp: 'وصل رد حضور جديد على التمرين.',
-  game: 'في نشاط جديد بلعبة التكتيك من أحد الأولاد.',
-  test: 'إشعار تجريبي: إشعارات المدرب شغالة على هالجهاز.'
+/* Specific, branded, non-repetitive titles: Chrome's on-device spam
+   protection flags generic identical notifications from unknown origins. */
+const COACH_TITLE = {
+  message: 'HafenCity U12 — رسالة جديدة للمدرب',
+  feedback: 'HafenCity U12 — إجابة بعد التمرين',
+  rsvp: 'HafenCity U12 — رد حضور جديد',
+  game: 'HafenCity U12 — نشاط بلعبة التكتيك',
+  test: 'HafenCity U12 — اختبار إشعارات المدرب'
 };
-const COACH_THROTTLE_MS = { message: 2 * 60000, feedback: 10 * 60000, rsvp: 10 * 60000, game: 6 * 3600000, test: 0 };
+const COACH_TEXT = {
+  message: 'أحد لاعبي فريقك بعتلك رسالة. افتح تطبيق المدرب لقراءتها.',
+  feedback: 'أحد لاعبي فريقك جاوب على أسئلة ما بعد التمرين.',
+  rsvp: 'أحد لاعبي فريقك رد على حضور التمرين الجاي.',
+  game: 'أحد لاعبي فريقك لعب بلعبة التكتيك Spiel klug.',
+  test: 'هاد إشعار اختبار طلبتو أنت من تطبيق المدرب، والإشعارات شغالة.'
+};
+const COACH_THROTTLE_MS = { message: 2 * 60000, feedback: 10 * 60000, rsvp: 10 * 60000, game: 6 * 3600000, test: 60000 };
 async function sendCoachPush(type, eventId, kidHash) {
   const state = (await sbGet('coach_notify_v1')) || {};
   state.last = state.last || {}; state.seen = state.seen || [];
@@ -193,8 +202,8 @@ async function sendCoachPush(type, eventId, kidHash) {
   const list = (await sbGet(SUBS_KEY)) || [];
   const targets = (Array.isArray(list) ? list : []).filter((r) => r && r.player === COACH_ID);
   const payload = JSON.stringify({
-    title: 'نشاط جديد بفريقك ⚽', body: COACH_TEXT[type] || COACH_TEXT.message,
-    url: '/trainer-2e871dd2/', tag: 'coach-' + type
+    title: COACH_TITLE[type] || COACH_TITLE.message, body: COACH_TEXT[type] || COACH_TEXT.message,
+    url: '/trainer-2e871dd2/', tag: 'coach-' + type, lang: 'ar', dir: 'rtl', actionLabel: 'فتح المدرب'
   });
   const topic = b64u(crypto.createHash('sha256').update(eventId).digest().subarray(0, 16));
   let ok = 0, failed = 0; const dead = new Set();
@@ -202,7 +211,7 @@ async function sendCoachPush(type, eventId, kidHash) {
     try {
       const sub = decryptRecord(rec);
       if (!validSubscription(sub, rec.player)) { dead.add(rec.id); failed++; continue; }
-      const status = await sendOne(sub, payload, topic);
+      const status = await sendOne(sub, payload, topic, (type === 'test' || type === 'game') ? 'normal' : 'high');
       if (status >= 200 && status < 300) ok++;
       else { if (status === 404 || status === 410) dead.add(rec.id); failed++; }
     } catch (e) { failed++; }
@@ -287,9 +296,9 @@ module.exports = async (req, res) => {
         const targets = (Array.isArray(list) ? list : []).filter((r) =>
           r && (msg.target === 'all' || r.player === msg.target));
         const payload = JSON.stringify({
-          title: 'Neue Nachricht von Trainer Nader ⚽',
-          body: 'Öffne die App und tippe auf Nachrichten.',
-          url: '/?nachrichten=1', tag: messageId
+          title: 'HafenCity U12 — Nachricht von Trainer Nader',
+          body: 'Dein Trainer hat dir geschrieben. Öffne die Team-App und tippe auf Nachrichten.',
+          url: '/?nachrichten=1', tag: messageId, lang: 'de', dir: 'ltr', actionLabel: 'Team-App öffnen'
         });
         const topic = b64u(crypto.createHash('sha256').update(messageId).digest().subarray(0, 16));
         let ok = 0, failed = 0; const dead = new Set();

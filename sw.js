@@ -5,12 +5,19 @@ self.addEventListener('activate', function (event) { event.waitUntil(self.client
 self.addEventListener('push', function (event) {
   var data = {};
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = {}; }
-  var title = data.title || 'Neue Nachricht von Trainer Nader ⚽';
+  var title = data.title || 'HafenCity U12 — Nachricht von Trainer Nader';
   event.waitUntil(self.registration.showNotification(title, {
-    body: data.body || 'Öffne die App und tippe auf Nachrichten.',
-    icon: 'icon-192.png',
-    badge: 'icon-192.png',
+    body: data.body || 'Öffne die Team-App und tippe auf Nachrichten.',
+    icon: '/icon-192.png',
+    badge: '/icon-192.png',
     tag: data.tag || 'trainer-nachricht',
+    renotify: false,
+    requireInteraction: false,
+    silent: false,
+    timestamp: Date.now(),
+    lang: data.lang || 'de',
+    dir: data.dir || 'ltr',
+    actions: [{ action: 'open', title: data.actionLabel || 'Öffnen' }],
     data: { url: data.url || '/?nachrichten=1' }
   }));
 });
