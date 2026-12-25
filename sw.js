@@ -11,7 +11,10 @@ self.addEventListener('push', function (event) {
     icon: '/icon-192.png',
     badge: '/icon-192.png',
     tag: data.tag || 'trainer-nachricht',
-    renotify: false,
+    /* renotify+vibrate: a same-tag update must alert again, otherwise
+       phone/watch mirroring (Mi Fitness) treats it as a silent update. */
+    renotify: true,
+    vibrate: [200, 100, 200],
     requireInteraction: false,
     silent: false,
     timestamp: Date.now(),
