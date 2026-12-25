@@ -341,7 +341,7 @@ async function handleTable(data, auth, ip) {
    the local analysis summary only. */
 const ANALYZER_WORKER_HASH = 'd37bf942c992dd7b82ee2bc640423145260093fd385ec664a51b4f53fad1bbd6';
 const ANALYZER_BUCKET = 'training-analyzer';
-const ANALYZER_MAX_BYTES = 80 * 1024 * 1024;
+const ANALYZER_MAX_BYTES = 50 * 1024 * 1024; /* Supabase free-plan project upload cap */
 function isWorker(req) {
   const t = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (!t || t.length < 32) return false;
@@ -366,22 +366,21 @@ async function ensureAnalyzerBucket() {
   const got = await storageCall('/bucket/' + ANALYZER_BUCKET);
   if (!got.ok) {
     const made = await storageCall('/bucket', { method: 'POST',
-      body: { id: ANALYZER_BUCKET, name: ANALYZER_BUCKET, public: false,
-        file_size_limit: ANALYZER_MAX_BYTES } });
-    if (!made.ok && made.status !== 409) throw new Error('bucket ' + made.status);
+      body: { id: ANALYZER_BUCKET, name: ANALYZER_BUCKET, public: false } });
+    if (!made.ok && made.status !== 409) { const e = new Error('bucket ' + made.status + ' ' + String(made.text || '').slice(0, 200)); e.code = 502; throw e; }
   }
   _bucketReady = true;
 }
 async function signedUploadUrl(path) {
   const r = await storageCall('/object/upload/sign/' + ANALYZER_BUCKET + '/' + path,
     { method: 'POST', body: {} });
-  if (!r.ok || !r.json || !r.json.url) throw new Error('sign upload ' + r.status);
+  if (!r.ok || !r.json || !r.json.url) { const e = new Error('sign upload ' + r.status + ' ' + String(r.text || '').slice(0, 200)); e.code = 502; throw e; }
   return storageBase() + r.json.url;
 }
 async function signedDownloadUrl(path, expiresIn) {
   const r = await storageCall('/object/sign/' + ANALYZER_BUCKET + '/' + path,
     { method: 'POST', body: { expiresIn: expiresIn || 3600 } });
-  if (!r.ok || !r.json || !r.json.signedURL) throw new Error('sign download ' + r.status);
+  if (!r.ok || !r.json || !r.json.signedURL) { const e = new Error('sign download ' + r.status + ' ' + String(r.text || '').slice(0, 200)); e.code = 502; throw e; }
   return storageBase() + r.json.signedURL;
 }
 async function deleteObject(path) {
