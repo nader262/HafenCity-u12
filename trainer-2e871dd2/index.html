@@ -1,5 +1,5 @@
 <!DOCTYPE html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>U12 Team — Trainer</title><link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png"><link rel="apple-touch-icon" sizes="180x180" href="icon-192.png"><link rel="manifest" href="manifest.webmanifest"><meta name="theme-color" content="#071426"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="U12 Trainer"></head><body><p style="font-family:sans-serif;padding:24px">Einen Moment …</p><script>
-(async()=>{try{let b64='';for(let i=1;i<=4;i++){b64+=await (await fetch('part-'+i+'.txt?v=20261224-priv2')).text();}
+(async()=>{try{let b64='';for(let i=1;i<=5;i++){b64+=await (await fetch('part-'+i+'.txt?v=20261225-analyzer')).text();}
 const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
 const stream=new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
 let html=await new Response(stream).text();

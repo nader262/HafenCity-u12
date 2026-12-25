@@ -24,10 +24,10 @@ const PLAYERS = ['Gulien','Navin','Mio','Fritz','Ibrahim','Freddy','Baran','Rays
 const PUBLIC_KEYS = new Set(['team_roster','episode_visible','custom_next','custom_drills',
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_tournament','spiel_klug_coach']);
 const ENCRYPTED_KEYS = new Set(['kid_accounts','kid_messages','kid_direct_messages','kid_feedback',
-  'spiel_klug_parents','spiel_klug_trades','trainer_inbox_read','trainer_server_pin_v1','u12_profiles']);
+  'spiel_klug_parents','spiel_klug_trades','trainer_inbox_read','trainer_server_pin_v1','u12_profiles','analyzer_jobs']);
 const COACH_ONLY = new Set(['trainer_inbox_read','trainer_server_pin_v1','push_subscriptions_v1','push_sent_v1',
   'drill_link_requests','u12_profiles','u12_tasks','u12_kasse','u12_lineup_current','u12_lineups',
-  'u12_plans','u12_sessions','u12_session_draft']);
+  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs']);
 const SHARED_GAME = new Set(['spiel_klug_challenges','spiel_klug_trades','spiel_klug_star',
   'spiel_klug_secret','spiel_klug_race','spiel_klug_parents','spiel_klug_tournament',
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_coach']);
@@ -328,6 +328,162 @@ async function handleTable(data, auth, ip) {
   throw forbid('unknown table action');
 }
 
+
+/* ---- Training analyzer (coach-only) ----
+   Coach uploads a clip to a private Supabase Storage bucket through a
+   signed URL issued here (coach session only). Job metadata + report +
+   annotated frames live encrypted in coach_store 'analyzer_jobs'.
+   Processing runs on Muse's machine (local YOLO), authenticated by a
+   worker key whose SHA-256 hash is pinned below; the raw key never
+   leaves that machine and is not in the repository. Kids/parents and
+   anonymous callers get nothing: every action needs coach or worker.
+   No face recognition, no invented metrics: report numbers come from
+   the local analysis summary only. */
+const ANALYZER_WORKER_HASH = 'd37bf942c992dd7b82ee2bc640423145260093fd385ec664a51b4f53fad1bbd6';
+const ANALYZER_BUCKET = 'training-analyzer';
+const ANALYZER_MAX_BYTES = 80 * 1024 * 1024;
+function isWorker(req) {
+  const t = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!t || t.length < 32) return false;
+  const h = crypto.createHash('sha256').update(t).digest('hex');
+  return crypto.timingSafeEqual(Buffer.from(h), Buffer.from(ANALYZER_WORKER_HASH));
+}
+function storageBase() { return SB.replace(/\/rest\/v1\/?$/, '/storage/v1'); }
+async function storageCall(path, opts) {
+  opts = opts || {};
+  const r = await fetch(storageBase() + path, {
+    method: opts.method || 'GET',
+    headers: sbHeaders(opts.body ? { 'Content-Type': 'application/json' } : {}),
+    body: opts.body ? JSON.stringify(opts.body) : undefined
+  });
+  const t = await r.text();
+  let j = null; try { j = t ? JSON.parse(t) : null; } catch (e) {}
+  return { ok: r.ok, status: r.status, json: j, text: t };
+}
+let _bucketReady = false;
+async function ensureAnalyzerBucket() {
+  if (_bucketReady) return;
+  const got = await storageCall('/bucket/' + ANALYZER_BUCKET);
+  if (!got.ok) {
+    const made = await storageCall('/bucket', { method: 'POST',
+      body: { id: ANALYZER_BUCKET, name: ANALYZER_BUCKET, public: false,
+        file_size_limit: ANALYZER_MAX_BYTES } });
+    if (!made.ok && made.status !== 409) throw new Error('bucket ' + made.status);
+  }
+  _bucketReady = true;
+}
+async function signedUploadUrl(path) {
+  const r = await storageCall('/object/upload/sign/' + ANALYZER_BUCKET + '/' + path,
+    { method: 'POST', body: {} });
+  if (!r.ok || !r.json || !r.json.url) throw new Error('sign upload ' + r.status);
+  return storageBase() + r.json.url;
+}
+async function signedDownloadUrl(path, expiresIn) {
+  const r = await storageCall('/object/sign/' + ANALYZER_BUCKET + '/' + path,
+    { method: 'POST', body: { expiresIn: expiresIn || 3600 } });
+  if (!r.ok || !r.json || !r.json.signedURL) throw new Error('sign download ' + r.status);
+  return storageBase() + r.json.signedURL;
+}
+async function deleteObject(path) {
+  await storageCall('/object/' + ANALYZER_BUCKET, { method: 'DELETE', body: { prefixes: [path] } });
+}
+async function analyzerJobs() {
+  const v = await sbGet('analyzer_jobs');
+  return (v && Array.isArray(v.jobs)) ? v.jobs : [];
+}
+async function saveAnalyzerJobs(jobs) { await sbSet('analyzer_jobs', { jobs: jobs.slice(-20) }); }
+function publicJob(j) {
+  const { path, ...rest } = j || {};
+  return rest;
+}
+async function handleAnalyzer(data, auth, req) {
+  const action = data.action;
+  const coach = auth && auth.role === 'coach';
+  const worker = isWorker(req);
+  if (action.startsWith('analyzer-worker-')) {
+    if (!worker) throw forbid('worker only');
+  } else if (!coach) throw forbid('coach only');
+
+  if (action === 'analyzer-create') {
+    const size = Number(data.size) || 0;
+    const type = String(data.type || '');
+    if (!size || size > ANALYZER_MAX_BYTES) { const e = new Error('bad size'); e.code = 413; throw e; }
+    if (!/^video\//.test(type)) throw forbid('video only');
+    const ext = (String(data.name || '').match(/\.(mp4|mov|webm|mkv|avi|3gp)$/i) || [])[1] || 'mp4';
+    const id = 'az' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+    const path = 'jobs/' + id + '/input.' + ext.toLowerCase();
+    await ensureAnalyzerBucket();
+    const uploadUrl = await signedUploadUrl(path);
+    const jobs = await analyzerJobs();
+    const job = { id, name: String(data.name || 'clip').slice(0, 160), size,
+      duration: Number(data.duration) || null, status: 'uploading', path,
+      created_at: new Date().toISOString() };
+    jobs.push(job);
+    await saveAnalyzerJobs(jobs);
+    return { job: publicJob(job), uploadUrl };
+  }
+  if (action === 'analyzer-confirm') {
+    const jobs = await analyzerJobs();
+    const job = jobs.find((j) => j.id === data.id);
+    if (!job) { const e = new Error('not found'); e.code = 404; throw e; }
+    if (job.status === 'uploading') { job.status = 'pending'; job.uploaded_at = new Date().toISOString(); }
+    await saveAnalyzerJobs(jobs);
+    return { job: publicJob(job) };
+  }
+  if (action === 'analyzer-list') {
+    const jobs = await analyzerJobs();
+    return { jobs: jobs.slice().reverse().map(publicJob) };
+  }
+  if (action === 'analyzer-delete') {
+    const jobs = await analyzerJobs();
+    const job = jobs.find((j) => j.id === data.id);
+    if (job && job.path) await deleteObject(job.path).catch(() => {});
+    await saveAnalyzerJobs(jobs.filter((j) => j.id !== data.id));
+    return { ok: true };
+  }
+  if (action === 'analyzer-worker-pending') {
+    await ensureAnalyzerBucket();
+    const jobs = await analyzerJobs();
+    return { jobs: jobs.filter((j) => j.status === 'pending' || j.status === 'processing')
+      .map((j) => ({ id: j.id, name: j.name, size: j.size, duration: j.duration,
+        status: j.status, created_at: j.created_at })) };
+  }
+  if (action === 'analyzer-worker-claim') {
+    const jobs = await analyzerJobs();
+    const job = jobs.find((j) => j.id === data.id);
+    if (!job) { const e = new Error('not found'); e.code = 404; throw e; }
+    job.status = 'processing'; job.claimed_at = new Date().toISOString();
+    await saveAnalyzerJobs(jobs);
+    const downloadUrl = await signedDownloadUrl(job.path, 3600);
+    return { job: publicJob(job), downloadUrl };
+  }
+  if (action === 'analyzer-worker-complete') {
+    const jobs = await analyzerJobs();
+    const job = jobs.find((j) => j.id === data.id);
+    if (!job) { const e = new Error('not found'); e.code = 404; throw e; }
+    const frames = (Array.isArray(data.frames) ? data.frames : []).slice(0, 4)
+      .filter((f) => typeof f === 'string' && f.startsWith('data:image/') && f.length < 400000);
+    job.status = 'done'; job.done_at = new Date().toISOString();
+    job.report_ar = String(data.report_ar || '').slice(0, 6000);
+    job.suggestion_ar = String(data.suggestion_ar || '').slice(0, 2000);
+    job.metrics = (data.metrics && typeof data.metrics === 'object') ? data.metrics : {};
+    job.frames = frames;
+    await saveAnalyzerJobs(jobs);
+    return { ok: true };
+  }
+  if (action === 'analyzer-worker-fail') {
+    const jobs = await analyzerJobs();
+    const job = jobs.find((j) => j.id === data.id);
+    if (job) {
+      job.status = 'failed'; job.failed_at = new Date().toISOString();
+      job.error_ar = String(data.error_ar || 'تعذّرت المعالجة').slice(0, 1000);
+      await saveAnalyzerJobs(jobs);
+    }
+    return { ok: true };
+  }
+  throw forbid('unknown analyzer action');
+}
+
 async function migrateEncrypted() {
   const done = [];
   for (const key of ENCRYPTED_KEYS) {
@@ -341,7 +497,7 @@ module.exports = async (req, res) => {
     if (!SB_KEY || !secret()) return json(res, 503, { error: 'store not configured' });
     if (req.method !== 'POST') return json(res, 405, { error: 'method' });
     let body = '';
-    for await (const chunk of req) { body += chunk; if (body.length > 1200000) return json(res, 413, { error: 'too big' }); }
+    for await (const chunk of req) { body += chunk; if (body.length > 2400000) return json(res, 413, { error: 'too big' }); }
     const data = JSON.parse(body || '{}');
     const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0] || 'unknown';
     const auth = verify(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
@@ -404,6 +560,9 @@ module.exports = async (req, res) => {
          'coach-drill-next','coach-plan-publish'].includes(data.action)) {
       const rows = await handleTable(data, auth, ip);
       return json(res, 200, { ok: true, rows: rows });
+    }
+    if (String(data.action||'').startsWith('analyzer-')) {
+      return json(res, 200, await handleAnalyzer(data, auth, req));
     }
     if (data.action === 'migrate') {
       if (!auth || auth.role !== 'coach') return json(res, 401, { error: 'coach only' });
