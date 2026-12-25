@@ -347,6 +347,10 @@ const ANALYZER_BUCKET = 'training-analyzer';
    worker reassembles the parts in order before analysis. */
 const ANALYZER_MAX_BYTES = 250 * 1024 * 1024;
 const ANALYZER_PART_BYTES = 40 * 1024 * 1024;
+/* Coach decision 2026-12-25: the original clip parts auto-delete 12h
+   after analysis completes (free-plan storage/egress). The Arabic
+   report and annotated frames stay in the encrypted job record. */
+const ANALYZER_CLIP_TTL_MS = 12 * 3600 * 1000;
 function isWorker(req) {
   const t = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (!t || t.length < 32) return false;
@@ -389,7 +393,9 @@ async function signedDownloadUrl(path, expiresIn) {
   return storageBase() + r.json.signedURL;
 }
 async function deleteObject(path) {
-  await storageCall('/object/' + ANALYZER_BUCKET, { method: 'DELETE', body: { prefixes: [path] } });
+  const r = await storageCall('/object/' + ANALYZER_BUCKET, { method: 'DELETE', body: { prefixes: [path] } });
+  if (!r.ok) { const e = new Error('storage delete ' + r.status); e.code = 502; throw e; }
+  return true;
 }
 async function analyzerJobs() {
   const v = await sbGet('analyzer_jobs');
@@ -403,6 +409,46 @@ function publicJob(j) {
 function jobPaths(j) {
   if (j && Array.isArray(j.paths) && j.paths.length) return j.paths;
   return (j && j.path) ? [j.path] : [];
+}
+function clipDeleteAtMs(j) {
+  if (!j || j.status !== 'done') return null;
+  const stamped = Date.parse(j.clip_delete_at || '');
+  if (Number.isFinite(stamped)) return stamped;
+  const done = Date.parse(j.done_at || '');
+  return Number.isFinite(done) ? done + ANALYZER_CLIP_TTL_MS : null;
+}
+/* Delete original clip parts for done jobs whose 12h are up. Report and
+   frames are untouched. A job is only marked deleted after every part
+   delete succeeds, so a storage failure retries on the next queue check
+   instead of claiming a deletion that did not happen. Idempotent. */
+async function cleanupAnalyzerClips(jobs, nowMs) {
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  const deleted = [];
+  let changed = false;
+  for (const job of jobs) {
+    const due = clipDeleteAtMs(job);
+    if (due === null || job.clip_deleted_at) continue;
+    const dueIso = new Date(due).toISOString();
+    if (job.clip_delete_at !== dueIso) { job.clip_delete_at = dueIso; changed = true; }
+    if (due > now) continue;
+    for (const path of jobPaths(job)) await deleteObject(path);
+    job.clip_deleted_at = new Date(now).toISOString();
+    job.paths = []; job.path = null;
+    deleted.push(job.id);
+    changed = true;
+  }
+  return { deleted, changed };
+}
+async function cleanupAnalyzerClipsSafe(jobs) {
+  try {
+    const r = await cleanupAnalyzerClips(jobs);
+    if (r.changed) await saveAnalyzerJobs(jobs);
+    return r;
+  } catch (e) {
+    /* Listing/pending must not break because storage hiccuped; the job
+       stays honestly un-deleted and the next check retries. */
+    return { deleted: [], changed: false, error: String(e && e.message || e) };
+  }
 }
 async function handleAnalyzer(data, auth, req) {
   const action = data.action;
@@ -449,6 +495,7 @@ async function handleAnalyzer(data, auth, req) {
   }
   if (action === 'analyzer-list') {
     const jobs = await analyzerJobs();
+    await cleanupAnalyzerClipsSafe(jobs);
     return { jobs: jobs.slice().reverse().map(publicJob) };
   }
   if (action === 'analyzer-delete') {
@@ -458,9 +505,18 @@ async function handleAnalyzer(data, auth, req) {
     await saveAnalyzerJobs(jobs.filter((j) => j.id !== data.id));
     return { ok: true };
   }
+  if (action === 'analyzer-worker-cleanup') {
+    const jobs = await analyzerJobs();
+    const r = await cleanupAnalyzerClips(jobs);
+    if (r.changed) await saveAnalyzerJobs(jobs);
+    return { ok: true, deleted: r.deleted,
+      kept: jobs.filter((j) => j.status === 'done' && !j.clip_deleted_at).map((j) => j.id) };
+  }
   if (action === 'analyzer-worker-pending') {
     await ensureAnalyzerBucket();
     const jobs = await analyzerJobs();
+    /* The 5-minute queue check also executes due clip deletions. */
+    await cleanupAnalyzerClipsSafe(jobs);
     return { jobs: jobs.filter((j) => j.status === 'pending' || j.status === 'processing')
       .map((j) => ({ id: j.id, name: j.name, size: j.size, duration: j.duration,
         parts: jobPaths(j).length, status: j.status, created_at: j.created_at })) };
@@ -482,6 +538,8 @@ async function handleAnalyzer(data, auth, req) {
     const frames = (Array.isArray(data.frames) ? data.frames : []).slice(0, 4)
       .filter((f) => typeof f === 'string' && f.startsWith('data:image/') && f.length < 400000);
     job.status = 'done'; job.done_at = new Date().toISOString();
+    job.clip_delete_at = new Date(Date.parse(job.done_at) + ANALYZER_CLIP_TTL_MS).toISOString();
+    job.clip_deleted_at = null;
     job.report_ar = String(data.report_ar || '').slice(0, 6000);
     job.suggestion_ar = String(data.suggestion_ar || '').slice(0, 2000);
     job.metrics = (data.metrics && typeof data.metrics === 'object') ? data.metrics : {};
