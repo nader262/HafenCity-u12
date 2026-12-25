@@ -341,7 +341,12 @@ async function handleTable(data, auth, ip) {
    the local analysis summary only. */
 const ANALYZER_WORKER_HASH = 'd37bf942c992dd7b82ee2bc640423145260093fd385ec664a51b4f53fad1bbd6';
 const ANALYZER_BUCKET = 'training-analyzer';
-const ANALYZER_MAX_BYTES = 50 * 1024 * 1024; /* Supabase free-plan project upload cap */
+/* Supabase free plan caps each storage object at 50MB and that global
+   limit cannot be raised without a paid plan. So a clip up to 250MB is
+   uploaded as 40MB parts (each object under the cap) and the local
+   worker reassembles the parts in order before analysis. */
+const ANALYZER_MAX_BYTES = 250 * 1024 * 1024;
+const ANALYZER_PART_BYTES = 40 * 1024 * 1024;
 function isWorker(req) {
   const t = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
   if (!t || t.length < 32) return false;
@@ -392,8 +397,12 @@ async function analyzerJobs() {
 }
 async function saveAnalyzerJobs(jobs) { await sbSet('analyzer_jobs', { jobs: jobs.slice(-20) }); }
 function publicJob(j) {
-  const { path, ...rest } = j || {};
+  const { path, paths, ...rest } = j || {};
   return rest;
+}
+function jobPaths(j) {
+  if (j && Array.isArray(j.paths) && j.paths.length) return j.paths;
+  return (j && j.path) ? [j.path] : [];
 }
 async function handleAnalyzer(data, auth, req) {
   const action = data.action;
@@ -410,16 +419,25 @@ async function handleAnalyzer(data, auth, req) {
     if (!/^video\//.test(type)) throw forbid('video only');
     const ext = (String(data.name || '').match(/\.(mp4|mov|webm|mkv|avi|3gp)$/i) || [])[1] || 'mp4';
     const id = 'az' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
-    const path = 'jobs/' + id + '/input.' + ext.toLowerCase();
+    const parts = Math.max(1, Math.ceil(size / ANALYZER_PART_BYTES));
+    const paths = [];
+    for (let i = 0; i < parts; i++) {
+      paths.push(parts === 1
+        ? 'jobs/' + id + '/input.' + ext.toLowerCase()
+        : 'jobs/' + id + '/part-' + String(i).padStart(3, '0') + '.bin');
+    }
     await ensureAnalyzerBucket();
-    const uploadUrl = await signedUploadUrl(path);
+    const uploadUrls = [];
+    for (const path of paths) uploadUrls.push(await signedUploadUrl(path));
     const jobs = await analyzerJobs();
     const job = { id, name: String(data.name || 'clip').slice(0, 160), size,
-      duration: Number(data.duration) || null, status: 'uploading', path,
+      duration: Number(data.duration) || null, status: 'uploading',
+      path: paths[0], paths, parts, part_bytes: ANALYZER_PART_BYTES,
       created_at: new Date().toISOString() };
     jobs.push(job);
     await saveAnalyzerJobs(jobs);
-    return { job: publicJob(job), uploadUrl };
+    return { job: publicJob(job), uploadUrl: uploadUrls[0], uploadUrls,
+      partBytes: ANALYZER_PART_BYTES };
   }
   if (action === 'analyzer-confirm') {
     const jobs = await analyzerJobs();
@@ -436,7 +454,7 @@ async function handleAnalyzer(data, auth, req) {
   if (action === 'analyzer-delete') {
     const jobs = await analyzerJobs();
     const job = jobs.find((j) => j.id === data.id);
-    if (job && job.path) await deleteObject(job.path).catch(() => {});
+    if (job) { for (const path of jobPaths(job)) await deleteObject(path).catch(() => {}); }
     await saveAnalyzerJobs(jobs.filter((j) => j.id !== data.id));
     return { ok: true };
   }
@@ -445,7 +463,7 @@ async function handleAnalyzer(data, auth, req) {
     const jobs = await analyzerJobs();
     return { jobs: jobs.filter((j) => j.status === 'pending' || j.status === 'processing')
       .map((j) => ({ id: j.id, name: j.name, size: j.size, duration: j.duration,
-        status: j.status, created_at: j.created_at })) };
+        parts: jobPaths(j).length, status: j.status, created_at: j.created_at })) };
   }
   if (action === 'analyzer-worker-claim') {
     const jobs = await analyzerJobs();
@@ -453,8 +471,9 @@ async function handleAnalyzer(data, auth, req) {
     if (!job) { const e = new Error('not found'); e.code = 404; throw e; }
     job.status = 'processing'; job.claimed_at = new Date().toISOString();
     await saveAnalyzerJobs(jobs);
-    const downloadUrl = await signedDownloadUrl(job.path, 3600);
-    return { job: publicJob(job), downloadUrl };
+    const downloadUrls = [];
+    for (const path of jobPaths(job)) downloadUrls.push(await signedDownloadUrl(path, 3600));
+    return { job: publicJob(job), downloadUrl: downloadUrls[0], downloadUrls };
   }
   if (action === 'analyzer-worker-complete') {
     const jobs = await analyzerJobs();
