@@ -21,6 +21,7 @@ function sbHeaders(extra) {
 }
 const SUBS_KEY = 'push_subscriptions_v1';
 const SENT_KEY = 'push_sent_v1';
+const COACH_ID = '__coach__';
 const PLAYERS = ['Gulien','Navin','Mio','Fritz','Ibrahim','Freddy','Baran','Raysa','Dereck','Charlie','Tim','Luan','Vincent','Trainer (Test)'];
 const PUSH_HOSTS = [
   /(^|\.)fcm\.googleapis\.com$/,
@@ -31,6 +32,23 @@ const PUSH_HOSTS = [
 ];
 
 function b64u(buf) { return Buffer.from(buf).toString('base64url'); }
+function storeSecret() {
+  const s = process.env.STORE_SECRET || process.env.VAPID_PRIVATE_KEY || '';
+  const p = process.env.PUSH_DECRYPT_PRIVATE_JWK || '';
+  if (!s && !p) return null;
+  return crypto.createHash('sha256').update('u12-store-v1:' + s + ':' + p).digest();
+}
+function verifyCoachToken(token) {
+  try {
+    const sec = storeSecret(); if (!sec) return false;
+    const parts = String(token || '').split('.');
+    if (parts.length !== 2) return false;
+    const expect = crypto.createHmac('sha256', sec).update(parts[0]).digest('base64url');
+    if (!crypto.timingSafeEqual(Buffer.from(parts[1]), Buffer.from(expect))) return false;
+    const payload = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'));
+    return payload.role === 'coach' && payload.exp > Date.now();
+  } catch (e) { return false; }
+}
 function unb64u(s) { return Buffer.from(String(s || ''), 'base64url'); }
 function json(res, code, obj) {
   res.statusCode = code;
@@ -83,7 +101,7 @@ function decryptRecord(rec) {
   return JSON.parse(plain.toString('utf8'));
 }
 function validSubscription(sub, player) {
-  if (!sub || sub.player !== player || PLAYERS.indexOf(player) < 0) return false;
+  if (!sub || sub.player !== player || (player !== COACH_ID && PLAYERS.indexOf(player) < 0)) return false;
   let u;
   try { u = new URL(sub.endpoint); } catch (e) { return false; }
   if (u.protocol !== 'https:' || !PUSH_HOSTS.some((re) => re.test(u.hostname))) return false;
@@ -155,6 +173,47 @@ function rateLimited(ip, action, max) {
 }
 const sendingNow = new Set();
 
+const COACH_TEXT = {
+  message: 'وصلتك رسالة جديدة من أحد الأولاد. افتح تطبيق المدرب.',
+  feedback: 'وصلت إجابة جديدة من أحد الأولاد بعد التمرين.',
+  rsvp: 'وصل رد حضور جديد على التمرين.',
+  game: 'في نشاط جديد بلعبة التكتيك من أحد الأولاد.',
+  test: 'إشعار تجريبي: إشعارات المدرب شغالة على هالجهاز.'
+};
+const COACH_THROTTLE_MS = { message: 2 * 60000, feedback: 10 * 60000, rsvp: 10 * 60000, game: 6 * 3600000, test: 0 };
+async function sendCoachPush(type, eventId, kidHash) {
+  const state = (await sbGet('coach_notify_v1')) || {};
+  state.last = state.last || {}; state.seen = state.seen || [];
+  if (state.seen.includes(eventId)) return { duplicate: true, sent: 0 };
+  const throttleKey = type + ':' + (kidHash || 'all');
+  const wait = COACH_THROTTLE_MS[type] || 0;
+  if (wait && state.last[throttleKey] && Date.now() - state.last[throttleKey] < wait) {
+    return { throttled: true, sent: 0 };
+  }
+  const list = (await sbGet(SUBS_KEY)) || [];
+  const targets = (Array.isArray(list) ? list : []).filter((r) => r && r.player === COACH_ID);
+  const payload = JSON.stringify({
+    title: 'نشاط جديد بفريقك ⚽', body: COACH_TEXT[type] || COACH_TEXT.message,
+    url: '/trainer-2e871dd2/', tag: 'coach-' + type
+  });
+  const topic = b64u(crypto.createHash('sha256').update(eventId).digest().subarray(0, 16));
+  let ok = 0, failed = 0; const dead = new Set();
+  for (const rec of targets) {
+    try {
+      const sub = decryptRecord(rec);
+      if (!validSubscription(sub, rec.player)) { dead.add(rec.id); failed++; continue; }
+      const status = await sendOne(sub, payload, topic);
+      if (status >= 200 && status < 300) ok++;
+      else { if (status === 404 || status === 410) dead.add(rec.id); failed++; }
+    } catch (e) { failed++; }
+  }
+  if (dead.size) await sbSet(SUBS_KEY, list.filter((r) => !dead.has(r.id)));
+  state.seen = state.seen.concat([eventId]).slice(-200);
+  state.last[throttleKey] = Date.now();
+  await sbSet('coach_notify_v1', state);
+  return { sent: ok, failed, devices: targets.length };
+}
+
 module.exports = async (req, res) => {
   try {
     if (!SB_KEY || !process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY ||
@@ -176,8 +235,11 @@ module.exports = async (req, res) => {
 
     if (data.action === 'subscribe') {
       if (rateLimited(ip, 'subscribe', 20)) return json(res, 429, { error: 'rate' });
+      if (data.record && data.record.player === COACH_ID && !verifyCoachToken(data.coachToken)) {
+        return json(res, 403, { error: 'coach session required' });
+      }
       const rec = data.record || {};
-      if (!/^[A-Za-z0-9_-]{16,80}$/.test(rec.id || '') || PLAYERS.indexOf(rec.player) < 0 ||
+      if (!/^[A-Za-z0-9_-]{16,80}$/.test(rec.id || '') || (rec.player !== COACH_ID && PLAYERS.indexOf(rec.player) < 0) ||
           unb64u(rec.epk).length !== 65 || unb64u(rec.iv).length !== 12 ||
           unb64u(rec.ct).length < 80 || unb64u(rec.ct).length > 4000) {
         return json(res, 400, { error: 'bad record' });
@@ -248,6 +310,24 @@ module.exports = async (req, res) => {
         await sbSet(SENT_KEY, sent);
         return json(res, 200, { ok: true, sent: ok, failed, devices: targets.length, removed: dead.size });
       } finally { sendingNow.delete(messageId); }
+    }
+    if (data.action === 'coach-test') {
+      if (!verifyCoachToken(data.coachToken)) return json(res, 403, { error: 'coach session required' });
+      if (rateLimited(ip, 'coach-test', 5)) return json(res, 429, { error: 'rate' });
+      const r = await sendCoachPush('test', 'coach-test-' + Date.now());
+      return json(res, 200, Object.assign({ ok: true }, r));
+    }
+    if (data.action === 'coach-event') {
+      const type = String(data.type || '');
+      const eventId = String(data.eventId || '');
+      if (!['message', 'rsvp', 'game', 'feedback'].includes(type) || !/^[A-Za-z0-9:_-]{4,120}$/.test(eventId)) {
+        return json(res, 400, { error: 'bad event' });
+      }
+      const sec = storeSecret();
+      const expect = sec ? crypto.createHmac('sha256', sec).update('coach-event:' + type + ':' + eventId).digest('hex') : '';
+      if (!expect || String(data.proof || '') !== expect) return json(res, 403, { error: 'proof' });
+      const r = await sendCoachPush(type, eventId, String(data.kidHash || ''));
+      return json(res, 200, Object.assign({ ok: true }, r));
     }
     return json(res, 400, { error: 'unknown action' });
   } catch (e) {

@@ -169,6 +169,29 @@ async function handleGet(keys, auth, parentId) {
   }
   return rows;
 }
+/* Coach push: meaningful kid activity only, generic text (no kid name or
+   message body on a lock screen), throttled + deduped in api/push.js. */
+const coachEvents = [];
+function queueCoachEvent(type, eventId, kidName) {
+  coachEvents.push({ type, eventId: String(eventId).replace(/[^A-Za-z0-9:_-]/g, '-').slice(0, 120),
+    kidHash: crypto.createHash('sha256').update('kid:' + kidName).digest('hex').slice(0, 16) });
+}
+async function flushCoachEvents(req) {
+  const events = coachEvents.splice(0, coachEvents.length);
+  if (!events.length || !secret()) return;
+  const host = String((req && req.headers && req.headers.host) || '');
+  if (!/^[a-z0-9.-]+(?::\d+)?$/i.test(host)) return;
+  for (const ev of events.slice(0, 3)) {
+    try {
+      const proof = crypto.createHmac('sha256', secret())
+        .update('coach-event:' + ev.type + ':' + ev.eventId).digest('hex');
+      await fetch('https://' + host + '/api/push', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'coach-event', type: ev.type, eventId: ev.eventId,
+          kidHash: ev.kidHash, proof }) });
+    } catch (e) { /* push failure must never break the kid's write */ }
+  }
+}
 async function handleSet(rowsIn, auth, parentId) {
   for (const row of rowsIn) {
     const key = String(row.key || '');
@@ -193,12 +216,19 @@ async function handleSet(rowsIn, auth, parentId) {
       const pts = Number(v.total != null ? v.total : (v.points != null ? v.points : v.pts));
       const prevPts = prev ? Number(prev.total != null ? prev.total : (prev.points != null ? prev.points : prev.pts)) : 0;
       if (isFinite(pts) && isFinite(prevPts) && pts < prevPts) { const e = new Error('score decrease'); e.code = 403; throw e; }
-      await sbSet(key, row.value); continue;
+      await sbSet(key, row.value);
+      if (isFinite(pts) && pts > prevPts && (prevPts === 0 || pts - prevPts >= 30)) {
+        queueCoachEvent('game', 'score-' + slug(name) + '-' + pts, name);
+      }
+      continue;
     }
     if (key === 'kid_direct_messages') {
       const existing = (await sbGet(key)) || [];
       const mine = (Array.isArray(row.value) ? row.value : []).filter((m) => m && m.from === name);
-      await sbSet(key, mergeArrays(existing, mine, (old) => old.from === name).slice(-300)); continue;
+      const known = new Set(existing.map((m) => m && m.id));
+      await sbSet(key, mergeArrays(existing, mine, (old) => old.from === name).slice(-300));
+      for (const m of mine) if (m.id && !known.has(m.id)) queueCoachEvent('message', 'dm-' + m.id, name);
+      continue;
     }
     if (key === 'kid_feedback') {
       const existing = (await sbGet(key)) || {};
@@ -208,12 +238,18 @@ async function handleSet(rowsIn, auth, parentId) {
           existing[iso][name] = row.value[iso][name];
         }
       }
-      await sbSet(key, existing); continue;
+      await sbSet(key, existing);
+      queueCoachEvent('feedback', 'fb-' + slug(name) + '-' + new Date().toISOString().slice(0, 10), name);
+      continue;
     }
     if (SHARED_GAME.has(key) && key !== 'spiel_klug_parents') {
       if (Array.isArray(row.value)) {
         const existing = (await sbGet(key)) || [];
         await sbSet(key, mergeArrays(existing, row.value, () => true).slice(-120));
+        if (key === 'spiel_klug_challenges') {
+          const known = new Set(existing.map((e) => e && e.id));
+          for (const e of row.value) if (e && e.id && !known.has(e.id)) queueCoachEvent('game', 'challenge-' + e.id, name);
+        }
       } else if (['spiel_klug_race','spiel_klug_secret','spiel_klug_star','spiel_klug_tournament'].includes(key)) {
         /* shared state objects: kid writes allowed (votes/race), coach keys stay coach-only below */
         if (key === 'spiel_klug_tournament') { const e = new Error('coach key'); e.code = 403; throw e; }
@@ -289,6 +325,7 @@ async function handleTable(data, auth, ip) {
       player_name: auth.name, session_date: row.session_date,
       session_label: String(row.session_label || '').slice(0, 200),
       status: row.status, note: row.note ? String(row.note).slice(0, 500) : null }] });
+    queueCoachEvent('rsvp', 'rsvp-' + slug(auth.name) + '-' + row.session_date + '-' + row.status, auth.name);
     return null;
   }
   if (!auth || auth.role !== 'coach') throw forbid('coach only');
@@ -630,11 +667,13 @@ module.exports = async (req, res) => {
     if (data.action === 'set') {
       const rows = Array.isArray(data.rows) ? data.rows.slice(0, 20) : [];
       await handleSet(rows, auth, data.parentId ? String(data.parentId) : null);
+      await flushCoachEvents(req);
       return json(res, 200, { ok: true });
     }
     if (['next-drill','next-plan','my-rsvps','rsvp-insert','coach-rsvps','coach-drills',
          'coach-drill-next','coach-plan-publish'].includes(data.action)) {
       const rows = await handleTable(data, auth, ip);
+      await flushCoachEvents(req);
       return json(res, 200, { ok: true, rows: rows });
     }
     if (String(data.action||'').startsWith('analyzer-')) {
