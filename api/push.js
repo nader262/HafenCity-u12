@@ -21,6 +21,16 @@ function sbHeaders(extra) {
 }
 const SUBS_KEY = 'push_subscriptions_v1';
 const SENT_KEY = 'push_sent_v1';
+/* Android watch-helper: pairing code (one-time, hashed) + device tokens
+   (hashed) + generic event feed. No kid name or message text ever. */
+const HELPER_KEY = 'coach_helper_v1';
+function sha256hex(s) { return crypto.createHash('sha256').update(String(s)).digest('hex'); }
+async function helperState() {
+  const st = (await sbGet(HELPER_KEY)) || {};
+  st.devices = Array.isArray(st.devices) ? st.devices : [];
+  st.events = Array.isArray(st.events) ? st.events : [];
+  return st;
+}
 const COACH_ID = '__coach__';
 const PLAYERS = ['Gulien','Navin','Mio','Fritz','Ibrahim','Freddy','Baran','Raysa','Dereck','Charlie','Tim','Luan','Vincent','Trainer (Test)'];
 const PUSH_HOSTS = [
@@ -199,11 +209,26 @@ async function sendCoachPush(type, eventId, kidHash) {
   if (wait && state.last[throttleKey] && Date.now() - state.last[throttleKey] < wait) {
     return { throttled: true, sent: 0 };
   }
+  /* Log to the watch-helper feed first, so the native Android helper
+     alerts even when no web-push device exists. Generic text only. */
+  try {
+    const hs = await helperState();
+    hs.events = hs.events.concat([{
+      id: eventId, type: type, at: Date.now(),
+      title: COACH_TITLE[type] || COACH_TITLE.message,
+      body: COACH_TEXT[type] || COACH_TEXT.message
+    }]).slice(-50);
+    await sbSet(HELPER_KEY, hs);
+  } catch (e) { /* web push below must not depend on the helper feed */ }
   const list = (await sbGet(SUBS_KEY)) || [];
   const targets = (Array.isArray(list) ? list : []).filter((r) => r && r.player === COACH_ID);
   const payload = JSON.stringify({
     title: COACH_TITLE[type] || COACH_TITLE.message, body: COACH_TEXT[type] || COACH_TEXT.message,
-    url: '/trainer-2e871dd2/', tag: 'coach-' + type, lang: 'ar', dir: 'rtl', actionLabel: 'فتح المدرب'
+    url: '/trainer-2e871dd2/',
+    /* Unique tag per event: a same-tag update can be treated as silent
+       by phone/watch mirroring even with renotify. */
+    tag: 'coach-' + type + '-' + sha256hex(eventId).slice(0, 10),
+    lang: 'ar', dir: 'rtl', actionLabel: 'فتح المدرب'
   });
   const topic = b64u(crypto.createHash('sha256').update(eventId).digest().subarray(0, 16));
   let ok = 0, failed = 0; const dead = new Set();
@@ -337,6 +362,58 @@ module.exports = async (req, res) => {
       if (!expect || String(data.proof || '') !== expect) return json(res, 403, { error: 'proof' });
       const r = await sendCoachPush(type, eventId, String(data.kidHash || ''));
       return json(res, 200, Object.assign({ ok: true }, r));
+    }
+    if (data.action === 'helper-pair-create') {
+      if (!verifyCoachToken(data.coachToken)) return json(res, 403, { error: 'coach session required' });
+      if (rateLimited(ip, 'helper-pair-create', 10)) return json(res, 429, { error: 'rate' });
+      const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+      let code = '';
+      const bytes = crypto.randomBytes(8);
+      for (let i = 0; i < 8; i++) code += alphabet[bytes[i] % alphabet.length];
+      const hs = await helperState();
+      hs.pairHash = sha256hex('pair:' + code);
+      hs.pairExp = Date.now() + 10 * 60000;
+      await sbSet(HELPER_KEY, hs);
+      return json(res, 200, { ok: true, code: code.slice(0, 4) + '-' + code.slice(4), expiresInMin: 10, devices: hs.devices.length });
+    }
+    if (data.action === 'helper-pair') {
+      if (rateLimited(ip, 'helper-pair', 10)) return json(res, 429, { error: 'rate' });
+      const code = String(data.code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      const hs = await helperState();
+      if (!hs.pairHash || !hs.pairExp || hs.pairExp < Date.now() ||
+          sha256hex('pair:' + code) !== hs.pairHash) {
+        return json(res, 403, { error: 'bad or expired code' });
+      }
+      const token = crypto.randomBytes(32).toString('base64url');
+      hs.devices = hs.devices.concat([{
+        id: 'helper-' + crypto.randomBytes(6).toString('hex'),
+        tokenHash: sha256hex('helper:' + token),
+        created: new Date().toISOString(), lastSeen: Date.now()
+      }]).slice(-5);
+      delete hs.pairHash; delete hs.pairExp;
+      await sbSet(HELPER_KEY, hs);
+      return json(res, 200, { ok: true, token: token, now: Date.now() });
+    }
+    if (data.action === 'helper-events') {
+      if (rateLimited(ip, 'helper-events', 120)) return json(res, 429, { error: 'rate' });
+      const hs = await helperState();
+      const th = sha256hex('helper:' + String(data.token || ''));
+      const dev = hs.devices.find((d) => d && d.tokenHash === th);
+      if (!dev) return json(res, 403, { error: 'unknown device' });
+      const since = Number(data.since || 0);
+      const events = hs.events.filter((e) => e && e.at > since).slice(-20);
+      if (Date.now() - (dev.lastSeen || 0) > 3600000) {
+        dev.lastSeen = Date.now();
+        await sbSet(HELPER_KEY, hs);
+      }
+      return json(res, 200, { ok: true, now: Date.now(), events: events });
+    }
+    if (data.action === 'helper-revoke') {
+      if (!verifyCoachToken(data.coachToken)) return json(res, 403, { error: 'coach session required' });
+      const hs = await helperState();
+      hs.devices = []; delete hs.pairHash; delete hs.pairExp;
+      await sbSet(HELPER_KEY, hs);
+      return json(res, 200, { ok: true, devices: 0 });
     }
     return json(res, 400, { error: 'unknown action' });
   } catch (e) {
