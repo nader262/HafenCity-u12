@@ -29,7 +29,7 @@ var page=document.getElementById('page');
 var THEME_KEY='u12kids_theme';
 function curTheme(){return document.documentElement.getAttribute('data-theme')||'dark'}
 function setTheme(t){try{localStorage.setItem(THEME_KEY,t)}catch(e){}document.documentElement.setAttribute('data-theme',t);var opts=document.querySelectorAll('.themeopt');for(var i=0;i<opts.length;i++)opts[i].className='themeopt'+(opts[i].getAttribute('data-theme-opt')===t?' on':'')}
-function themeCardHtml(){var cur=curTheme();var items=[['dark','Samsung Dunkel','One UI Dark · Schwarz &amp; Blau'],['oneui','Samsung','One UI · Grau &amp; Blau'],['elegant','Elegant','Creme &amp; Gold'],['sport','Sport Pro','Dunkel &amp; stark'],['clean','Clean','Hell &amp; ruhig'],['pitch','Fußballplatz','Grün wie der Rasen']];var html='<div class="card themecard"><h3>🎨 Aussehen</h3><div class="themegrid">';items.forEach(function(it){html+='<button class="themeopt'+(cur===it[0]?' on':'')+'" data-theme-opt="'+it[0]+'" onclick="setTheme(\''+it[0]+'\')">'+'<span class="pv pv-'+it[0]+'"><i></i><i></i></span><b>'+it[1]+'</b><small>'+it[2]+'</small></button>'});return html+'</div></div>'}
+function themeCardHtml(){var cur=curTheme();var items=[['hafen','HafenCity','Ruhig &amp; klar · wie beim Trainer'],['dark','Samsung Dunkel','One UI Dark · Schwarz &amp; Blau'],['oneui','Samsung','One UI · Grau &amp; Blau'],['elegant','Elegant','Creme &amp; Gold'],['sport','Sport Pro','Dunkel &amp; stark'],['clean','Clean','Hell &amp; ruhig'],['pitch','Fußballplatz','Grün wie der Rasen']];var html='<div class="card themecard"><h3>🎨 Aussehen</h3><div class="themegrid">';items.forEach(function(it){html+='<button class="themeopt'+(cur===it[0]?' on':'')+'" data-theme-opt="'+it[0]+'" onclick="setTheme(\''+it[0]+'\')">'+'<span class="pv pv-'+it[0]+'"><i></i><i></i></span><b>'+it[1]+'</b><small>'+it[2]+'</small></button>'});return html+'</div></div>'}
 
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
 
@@ -922,7 +922,7 @@ function disablePush(){
 
 /* ================= Home ================= */
 function cancelBannerHtml(){return '<div class="cancelbanner"><h3>⚠️ Kein Training heute und am 29.12.!</h3><p>Liebe Kinder und Eltern, die Sporthalle ist in den Winterferien vom 21.12. bis 31.12.2026 für Vereine gesperrt.</p><p>Leider haben wir dazu keine Information bekommen und waren heute an der Halle selbst überrascht.</p><p><b>Unser nächstes Training: Dienstag, 05.01.2027, 18:30–20:00 Uhr, Marckmannstraße 61.</b></p></div>'}
-function gameCardHtml(sub){return '<a class="bigbtn pulse" style="display:block;text-decoration:none" href="spiel-klug/">🧠 Spiel klug! Taktik-Spiel<small>'+sub+'</small></a>'}
+function gameCardHtml(sub){return '<a class="bigbtn pulse gamecard" style="display:block;text-decoration:none" href="spiel-klug/">🧠 Spiel klug! Taktik-Spiel<small>'+sub+'</small></a>'}
 function loadGamePointsHome(){
  var el=document.getElementById('game-points');if(!el||!me)return;
  var key='spiel_klug_score_'+me.toLowerCase().replace(/[^a-z0-9]+/g,'_');
@@ -1000,13 +1000,14 @@ function home(){
    (next.frei?'<p><span class="badge">freiwilliges Ferientraining</span></p>':'')+'</div>';
  }
  app.innerHTML='<div class="coachcard"><img src="coach.jpg" alt="Trainer Nader"><div><h2>Hallo, '+esc(me)+'! ⚽</h2><p>Dein Trainer Nader ist da! Bereit fürs Training? 💪</p></div></div>'+
- (me===TEST_NAME?'<div class="testmode">🧪 Test-Modus</div>':'')+gameCardHtml('<span id="game-points">1.113 Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.</span>')+'<div id="team-week-home"></div><div id="msg-home"></div>'+pushCardHtml()+'<div id="fb-home"></div>'+when+
- '<button class="bigbtn pulse" onclick="go(\'training\')">🏃 Unser Training<small>Die Übung von deinem Trainer</small></button>'+
- '<button class="bigbtn sky" onclick="go(\'anmeldung\')">✅ Anmeldung<small>Bist du beim Training dabei?</small></button>'+
- '<button class="bigbtn navy" onclick="go(\'plan\')">🗓️ Mein Plan<small>Was machen wir beim Training?</small></button>'+
- '<button class="bigbtn sky" onclick="go(\'messages\')">✉️ Nachrichten<small>Nachrichten von deinem Trainer</small></button>'+
-
-  '<button class="logout" onclick="logout()">Abmelden</button>';
+ (me===TEST_NAME?'<div class="testmode">🧪 Test-Modus</div>':'')+when+gameCardHtml('<span id="game-points">1.113 Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.</span>')+
+ '<div class="kidtiles">'+
+ '<button class="kidtile" onclick="go(\'training\')"><span class="tileicon">🏃</span><span class="tilelabel">Unser Training</span><small>Die Übung von deinem Trainer</small></button>'+
+ '<button class="kidtile" onclick="go(\'anmeldung\')"><span class="tileicon">✅</span><span class="tilelabel">Anmeldung</span><small>Bist du beim Training dabei?</small></button>'+
+ '<button class="kidtile" onclick="go(\'plan\')"><span class="tileicon">🗓️</span><span class="tilelabel">Mein Plan</span><small>Was machen wir beim Training?</small></button>'+
+ '<button class="kidtile" onclick="go(\'messages\')"><span class="tileicon">✉️</span><span class="tilelabel">Nachrichten</span><small>Nachrichten von deinem Trainer</small></button>'+
+ '</div><div id="msg-home"></div><div id="fb-home"></div><div id="team-week-home"></div>'+pushCardHtml()+
+  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.14</p>';
  loadGamePointsHome();
  loadTeamWeekHome();
  loadFeedbackHome();

@@ -821,3 +821,92 @@ html[data-theme=elegant] .toolbtn{background:#fffdf7;color:#0e2a47;border:1px so
 .composecard .bigbtn{margin-top:12px}
 html[data-theme=dark] .compose-text{background:#1e1e26;border:1px solid rgba(255,255,255,.09);border-radius:22px;color:#f5f5f7;padding:16px 18px;box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
 html[data-theme=dark] .compose-text:focus{outline:none;border-color:rgba(56,189,248,.65);box-shadow:0 0 0 3px rgba(56,189,248,.18)}
+
+/* ===== v2.14 Google design rules: calm HafenCity identity, same as Trainer 4.43 =====
+   Tokens mirror the coach page: navy bg, quiet containers, one primary
+   action blue (#0273e6, AA on white text), gold only as a small accent.
+   The game card keeps a sporty green/blue gradient so the kids page
+   stays lively; Spiel klug itself keeps its colourful stadium map. */
+html[data-theme=hafen]{--pagebg:#071426;--g-bg:#071426;--g-surface:#0e2a47;--g-container:#111318;--g-container-high:#1c1c22;--g-text:#f5f5f7;--g-muted:#b8c7d6;--g-outline:#35506b;--g-primary:#0273e6;--g-focus:#29abe2;--g-gold:#ffd166;--sky:#29abe2;--sky2:#0273e6;--navy:#f5f5f7;--ink:var(--g-text);--muted:var(--g-muted);--glass:var(--g-container);--stroke:var(--g-outline);--shadow:none;--grad:var(--g-primary);--grad-navy:var(--g-surface)}
+html[data-theme=hafen] body{background:var(--g-bg);color:var(--g-text)}
+html[data-theme=hafen] body::before,html[data-theme=hafen] body::after{display:none;animation:none}
+html[data-theme=hafen] header{position:relative;background:var(--g-bg);padding:18px 16px 12px;border:0;border-radius:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none;text-align:start}
+html[data-theme=hafen] header::after{display:none}
+html[data-theme=hafen] .brand{justify-content:flex-start}
+html[data-theme=hafen] .ball{animation:none;filter:none;font-size:32px}
+html[data-theme=hafen] header h1{font-size:28px;line-height:1.15;color:var(--g-text)}
+html[data-theme=hafen] header .club{color:var(--g-muted);font-size:14px}
+html[data-theme=hafen] .headsub{color:var(--g-muted);font-size:14px;opacity:1}
+html[data-theme=hafen] main{padding:12px 16px 118px;max-width:720px;margin-inline:auto}
+html[data-theme=hafen] h2,html[data-theme=hafen] h3{color:var(--g-text)}
+html[data-theme=hafen] .muted{color:var(--g-muted)}
+html[data-theme=hafen] .card,html[data-theme=hafen] .datecard,html[data-theme=hafen] .msgcard,html[data-theme=hafen] .avgbox,html[data-theme=hafen] .dateitem,html[data-theme=hafen] .msgitem,html[data-theme=hafen] .namebtn,html[data-theme=hafen] .choice,html[data-theme=hafen] .coachcard{background:var(--g-container);border:1px solid var(--g-outline);border-radius:20px;box-shadow:none;color:var(--g-text);backdrop-filter:none;-webkit-backdrop-filter:none}
+html[data-theme=hafen] .coachcard p{color:var(--g-muted)}
+html[data-theme=hafen] .nextcard,html[data-theme=hafen] .hero{background:var(--g-surface);border:1px solid var(--g-outline);border-radius:26px;box-shadow:none;color:var(--g-text);padding:20px}
+html[data-theme=hafen] .nextcard::after{display:none}
+html[data-theme=hafen] .nextcard p{color:var(--g-muted)}
+html[data-theme=hafen] .nextcard .when{color:var(--g-text);font-size:28px;line-height:1.2}
+html[data-theme=hafen] .nextcard .badge{background:transparent;border:1px solid var(--g-gold);color:var(--g-gold)}
+html[data-theme=hafen] .hero-date{background:transparent;border:0;color:var(--g-muted);padding:0;box-shadow:none}
+html[data-theme=hafen] .bigbtn,html[data-theme=hafen] .btn{background:var(--g-primary);color:#fff;border:0;border-radius:999px;min-height:56px;box-shadow:none;transition:transform .18s ease,opacity .18s ease}
+html[data-theme=hafen] .bigbtn::after{display:none}
+html[data-theme=hafen] .bigbtn.pulse{animation:none}
+html[data-theme=hafen] .bigbtn.sky,html[data-theme=hafen] .bigbtn.navy{background:var(--g-container-high);color:var(--g-text);border:1px solid var(--g-outline)}
+html[data-theme=hafen] .bigbtn.gamecard{background:linear-gradient(120deg,#0b5d3b 0%,#0a7a4b 45%,#0273e6 100%);border:1px solid var(--g-gold);border-radius:26px;color:#fff;text-align:start;padding:22px 20px}
+html[data-theme=hafen] .bigbtn.gamecard small{color:#eaf6ff}
+html[data-theme=hafen] .kidtiles{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+html[data-theme=hafen] .kidtile{min-height:112px;padding:16px;text-align:start;background:var(--g-container);border:1px solid var(--g-outline);border-radius:20px;color:var(--g-text);box-shadow:none;cursor:pointer;transition:transform .18s ease,border-color .18s ease;font-family:inherit}
+html[data-theme=hafen] .kidtile:active{transform:scale(.985)}
+html[data-theme=hafen] .kidtile .tileicon{display:block;font-size:26px;line-height:1.2;margin-bottom:8px}
+html[data-theme=hafen] .kidtile .tilelabel{display:block;font-size:17px;font-weight:800;color:var(--g-text)}
+html[data-theme=hafen] .kidtile small{display:block;font-size:13px;color:var(--g-muted);margin-top:3px;line-height:1.35}
+html[data-theme=hafen] .back{min-height:48px;background:var(--g-container);border:1px solid var(--g-outline);color:var(--g-text);box-shadow:none;border-radius:999px}
+html[data-theme=hafen] .logout{min-height:48px;background:transparent;border:1px solid var(--g-outline);color:var(--g-muted);box-shadow:none;border-radius:999px}
+html[data-theme=hafen] .testbtn{min-height:56px;background:var(--g-container);border:1px solid var(--g-outline);color:var(--g-text);box-shadow:none;border-radius:20px}
+html[data-theme=hafen] .testmode{background:transparent;border:1px solid var(--g-gold);color:var(--g-gold)}
+html[data-theme=hafen] .namebtn{min-height:112px}
+html[data-theme=hafen] .namebtn small{color:var(--g-muted)}
+html[data-theme=hafen] .namebtn:active{background:var(--g-container-high)}
+html[data-theme=hafen] .pad button{min-height:64px;background:var(--g-container);border:1px solid var(--g-outline);color:var(--g-text);box-shadow:none;border-radius:20px}
+html[data-theme=hafen] .pad button:active{background:var(--g-container-high)}
+html[data-theme=hafen] .pad button.fn{color:var(--g-focus)}
+html[data-theme=hafen] .pindots span{background:var(--g-container-high);border:1px solid var(--g-outline)}
+html[data-theme=hafen] .pindots span.on{background:var(--g-primary);border-color:transparent}
+html[data-theme=hafen] button:focus-visible,html[data-theme=hafen] a:focus-visible,html[data-theme=hafen] input:focus-visible,html[data-theme=hafen] select:focus-visible,html[data-theme=hafen] textarea:focus-visible,html[data-theme=hafen] [tabindex]:focus-visible{outline:3px solid var(--g-focus);outline-offset:2px}
+html[data-theme=hafen] select,html[data-theme=hafen] input[type=text],html[data-theme=hafen] input[type=date],html[data-theme=hafen] input[type=number],html[data-theme=hafen] input[type=url],html[data-theme=hafen] textarea,html[data-theme=hafen] .fbtext,html[data-theme=hafen] .compose-text{background:var(--g-container-high);border:1px solid var(--g-outline);border-radius:14px;color:var(--g-text);min-height:48px;box-shadow:none}
+html[data-theme=hafen] ::placeholder{color:#9db2c4}
+html[data-theme=hafen] .chip{background:var(--g-container-high);border:1px solid var(--g-outline);color:var(--g-text);min-height:48px;box-shadow:none}
+html[data-theme=hafen] .chip.on{background:var(--g-primary);color:#fff;border-color:transparent}
+html[data-theme=hafen] .bottomnav{background:var(--g-container);border:1px solid var(--g-outline);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+html[data-theme=hafen] .bottomnav button{color:var(--g-muted);min-height:56px}
+html[data-theme=hafen] .bottomnav button.on{background:var(--g-primary);color:#fff;box-shadow:none}
+html[data-theme=hafen] ol.steps li{background:var(--g-container);border:1px solid var(--g-outline);color:var(--g-text);box-shadow:none}
+html[data-theme=hafen] .ok{background:#0a2e22;border:1px solid #1f7a55;color:#d7fbe9;box-shadow:none}
+html[data-theme=hafen] .err{background:#3a1414;border:1px solid #a33;color:#ffe3df;box-shadow:none}
+html[data-theme=hafen] .warn,html[data-theme=hafen] .evalalert{background:#33270a;border:1px solid #8a6d1f;color:#ffefc2;box-shadow:none}
+html[data-theme=hafen] .fbcard{background:var(--g-container);border:1px solid var(--g-outline);color:var(--g-text);box-shadow:none}
+html[data-theme=hafen] .fbcard p{color:var(--g-muted)}
+html[data-theme=hafen] .stars button{background:var(--g-container-high);border:1px solid var(--g-outline);color:#5b7a94;min-width:48px;min-height:48px}
+html[data-theme=hafen] .stars button.on{color:var(--g-gold);border-color:var(--g-gold)}
+html[data-theme=hafen] .rate button,html[data-theme=hafen] .attbtns button,html[data-theme=hafen] .rsvpbtns button{background:var(--g-container-high);color:var(--g-text);border:1px solid var(--g-outline);min-height:52px;box-shadow:none}
+html[data-theme=hafen] .rate button.on,html[data-theme=hafen] .attbtns button.on{background:var(--g-primary);color:#fff;border-color:transparent}
+html[data-theme=hafen] .rsvpbadge.yes{background:#0a2e22;color:#6ee7b7}
+html[data-theme=hafen] .rsvpbadge.no{background:#3a1414;color:#fca5a5}
+html[data-theme=hafen] .rsvpbadge.none{background:var(--g-container-high);color:var(--g-muted)}
+html[data-theme=hafen] .msgitem.unread{border-color:var(--g-gold)}
+html[data-theme=hafen] .msgbanner{background:var(--g-surface);border:1px solid var(--g-outline);color:var(--g-text);box-shadow:none;animation:none}
+html[data-theme=hafen] .themeopt{background:var(--g-container-high);color:var(--g-text);border:1px solid var(--g-outline);min-height:48px}
+html[data-theme=hafen] .themeopt.on{border-color:var(--g-primary);box-shadow:0 0 0 3px rgba(2,115,230,.35)}
+.pv-hafen{background:linear-gradient(150deg,#071426,#0e2a47)}
+.pv-hafen i:first-child{background:#111318}.pv-hafen i:last-child{background:#0273e6}
+html[data-theme=hafen] .deckcard{background:var(--g-container);border:1px solid var(--g-outline);color:var(--g-text);box-shadow:none}
+html[data-theme=hafen] .deckcard.final{background:var(--g-surface);border-color:var(--g-gold)}
+html[data-theme=hafen] .deckstep{color:var(--g-focus)}
+html[data-theme=hafen] .deckbtn{background:var(--g-primary);color:#fff;min-height:52px;border-radius:999px}
+html[data-theme=hafen] .deckbtn.grey{background:var(--g-container-high);color:var(--g-text);border:1px solid var(--g-outline)}
+html[data-theme=hafen] .deckdot{background:var(--g-outline);min-width:24px;min-height:24px}
+html[data-theme=hafen] .deckdot.on{background:var(--g-focus)}
+html[data-theme=hafen] .cancelbanner{background:#3a1414;border:1px solid #a33;box-shadow:none}
+html[data-theme=hafen] img.diagram,html[data-theme=hafen] video.episode{border:1px solid var(--g-outline);box-shadow:none}
+html[data-theme=hafen] .webversion{text-align:center;font-size:13px;margin:10px 0 0}
+@media (prefers-reduced-motion:reduce){html[data-theme=hafen] *,html[data-theme=hafen] *::before,html[data-theme=hafen] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
