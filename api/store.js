@@ -21,12 +21,13 @@ function sbHeaders(extra) {
   return h;
 }
 const PLAYERS = ['Gulien','Navin','Mio','Fritz','Ibrahim','Freddy','Baran','Raysa','Dereck','Charlie','Tim','Luan','Vincent','Trainer (Test)'];
-const PUBLIC_KEYS = new Set(['team_roster','episode_visible','custom_next','custom_drills',
+const PUBLIC_KEYS = new Set(['team_roster','episode_visible','custom_next',
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_tournament','spiel_klug_coach']);
 const ENCRYPTED_KEYS = new Set(['kid_accounts','kid_messages','kid_direct_messages','kid_feedback',
-  'spiel_klug_parents','spiel_klug_trades','trainer_inbox_read','trainer_server_pin_v1','u12_profiles','analyzer_jobs']);
+  'spiel_klug_parents','spiel_klug_trades','trainer_inbox_read','trainer_server_pin_v1','u12_profiles','analyzer_jobs',
+  'custom_drills','drill_link_requests']);
 const COACH_ONLY = new Set(['trainer_inbox_read','trainer_server_pin_v1','push_subscriptions_v1','push_sent_v1',
-  'drill_link_requests','u12_profiles','u12_tasks','u12_kasse','u12_lineup_current','u12_lineups',
+  'drill_link_requests','custom_drills','u12_profiles','u12_tasks','u12_kasse','u12_lineup_current','u12_lineups',
   'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs']);
 const SHARED_GAME = new Set(['spiel_klug_challenges','spiel_klug_trades','spiel_klug_star',
   'spiel_klug_secret','spiel_klug_race','spiel_klug_parents','spiel_klug_tournament',
@@ -123,6 +124,21 @@ function mergeArrays(existing, incoming, canReplace) {
   }
   return out;
 }
+function mergeCustomDrills(existing, incoming) {
+  const byId = new Map(); const order = [];
+  const put = (d) => {
+    if (!d || !d.id) return;
+    const id = String(d.id);
+    if (!byId.has(id)) { byId.set(id, d); order.push(id); return; }
+    const old = byId.get(id);
+    const ot = Date.parse(old.updated_at || old.created_at || '') || 0;
+    const nt = Date.parse(d.updated_at || d.created_at || '') || 0;
+    if (nt >= ot) byId.set(id, d);
+  };
+  (Array.isArray(existing) ? existing : []).forEach(put);
+  (Array.isArray(incoming) ? incoming : []).forEach(put);
+  return order.map((id) => byId.get(id));
+}
 function filterForKid(key, value, name) {
   if (key === 'kid_messages') return (Array.isArray(value) ? value : []).filter((m) => m && (m.target === 'all' || m.target === name));
   if (key === 'kid_direct_messages') return (Array.isArray(value) ? value : []).filter((m) => m && m.from === name);
@@ -199,7 +215,14 @@ async function handleSet(rowsIn, auth, parentId) {
       const e = new Error('forbidden ' + key); e.code = 403; throw e;
     }
     if (JSON.stringify(row.value).length > 900000) { const e = new Error('too big'); e.code = 413; throw e; }
-    if (auth && auth.role === 'coach') { await sbSet(key, row.value); continue; }
+    if (auth && auth.role === 'coach') {
+      if (key === 'custom_drills') {
+        /* A stale coach device must not erase drills appended server-side
+           by the extraction worker. Merge by id; newer tombstones win. */
+        await sbSet(key, mergeCustomDrills(await sbGet(key), row.value));
+      } else await sbSet(key, row.value);
+      continue;
+    }
     if (key === 'spiel_klug_parents' && parentId) {
       const existing = (await sbGet(key)) || [];
       const mine = (Array.isArray(row.value) ? row.value : []).filter((e) => e && e.id === parentId);
@@ -668,7 +691,7 @@ async function handleDrillWorker(data, req) {
       created_at: now, updated_at: now
     };
     const list = (await sbGet('custom_drills')) || [];
-    const next = (Array.isArray(list) ? list : []).filter((x) => x.id !== drill.id).concat([drill]);
+    const next = mergeCustomDrills(list, [drill]);
     await sbSet('custom_drills', next);
     r.status = 'done'; r.drill_id = drill.id; r.title = drill.title; r.completed_at = now;
     await sbSet('drill_link_requests', { requests: reqs });
