@@ -5,7 +5,10 @@
    - VAPID + decryption private keys live only in Vercel env vars.
    - A push is sent only for a message that already exists in
      kid_messages, once per message id, with a generic payload
-     (no message title/body leaves the app). */
+     (no message title/body leaves the app).
+   - Coach RSVP alerts are the one detailed exception, at the coach's
+     request: boy + coming/excused + session date/time, only to his
+     enrolled coach devices and paired watch helper. */
 const crypto = require('crypto');
 
 const SB = 'https://opomryumeppnrzeoopfc.supabase.co/rest/v1/';
@@ -22,7 +25,8 @@ function sbHeaders(extra) {
 const SUBS_KEY = 'push_subscriptions_v1';
 const SENT_KEY = 'push_sent_v1';
 /* Android watch-helper: pairing code (one-time, hashed) + device tokens
-   (hashed) + generic event feed. No kid name or message text ever. */
+   (hashed) + coach event feed. The feed is encrypted at rest below and
+   readable only with a paired helper token; message text never enters it. */
 const HELPER_KEY = 'coach_helper_v1';
 function sha256hex(s) { return crypto.createHash('sha256').update(String(s)).digest('hex'); }
 async function helperState() {
@@ -85,14 +89,25 @@ async function sbGet(key) {
   }
   return value;
 }
+const ENCRYPTED_KEYS = new Set([HELPER_KEY, 'coach_notify_v1']);
+function encryptValue(value) {
+  const secret = crypto.createHash('sha256')
+    .update('u12-store-v1:' + (process.env.STORE_SECRET || process.env.VAPID_PRIVATE_KEY || '') +
+      ':' + (process.env.PUSH_DECRYPT_PRIVATE_JWK || '')).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', secret, iv);
+  const ct = Buffer.concat([cipher.update(JSON.stringify(value), 'utf8'), cipher.final(), cipher.getAuthTag()]);
+  return { __enc: 1, iv: iv.toString('base64url'), ct: ct.toString('base64url') };
+}
 async function sbSet(key, value) {
+  const stored = ENCRYPTED_KEYS.has(key) ? encryptValue(value) : value;
   const r = await fetch(SB + 'coach_store?on_conflict=key', {
     method: 'POST',
     headers: sbHeaders({
       'Content-Type': 'application/json',
       Prefer: 'resolution=merge-duplicates,return=minimal'
     }),
-    body: JSON.stringify([{ key, value, updated_at: new Date().toISOString() }])
+    body: JSON.stringify([{ key, value: stored, updated_at: new Date().toISOString() }])
   });
   if (!r.ok) throw new Error('db write ' + r.status);
 }
@@ -199,8 +214,28 @@ const COACH_TEXT = {
   game: 'أحد لاعبي فريقك لعب بلعبة التكتيك Spiel klug.',
   test: 'هاد إشعار اختبار طلبتو أنت من تطبيق المدرب، والإشعارات شغالة.'
 };
-const COACH_THROTTLE_MS = { message: 2 * 60000, feedback: 10 * 60000, rsvp: 10 * 60000, game: 6 * 3600000, test: 60000 };
-async function sendCoachPush(type, eventId, kidHash) {
+const COACH_THROTTLE_MS = { message: 2 * 60000, feedback: 10 * 60000, rsvp: 0, game: 6 * 3600000, test: 60000 };
+function coachNotification(type, detail) {
+  if (type === 'rsvp' && detail && PLAYERS.includes(detail.player) &&
+      ['zusage', 'absage'].includes(detail.status) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(String(detail.sessionDate || ''))) {
+    const d = new Date(detail.sessionDate + 'T12:00:00Z');
+    if (!isNaN(d)) {
+      const weekday = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', timeZone: 'UTC' }).format(d);
+      const dd = String(d.getUTCDate()).padStart(2, '0');
+      const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
+      const coming = detail.status === 'zusage';
+      return {
+        title: detail.player + (coming ? ' جاي' : ' معتذر') + ' — ' + weekday + ' ' + dd + '.' + mm,
+        body: 'تمرين ' + weekday + ' ' + dd + '.' + mm + '.' + d.getUTCFullYear() + ' · 18:30–20:00'
+      };
+    }
+  }
+  return { title: COACH_TITLE[type] || COACH_TITLE.message,
+    body: COACH_TEXT[type] || COACH_TEXT.message };
+}
+async function sendCoachPush(type, eventId, kidHash, detail) {
+  const note = coachNotification(type, detail);
   const state = (await sbGet('coach_notify_v1')) || {};
   state.last = state.last || {}; state.seen = state.seen || [];
   if (state.seen.includes(eventId)) return { duplicate: true, sent: 0 };
@@ -210,20 +245,21 @@ async function sendCoachPush(type, eventId, kidHash) {
     return { throttled: true, sent: 0 };
   }
   /* Log to the watch-helper feed first, so the native Android helper
-     alerts even when no web-push device exists. Generic text only. */
+     alerts even when no web-push device exists. The same title/body go
+     to the watch, so name, answer, date and time survive Mi Fitness. */
   try {
     const hs = await helperState();
     hs.events = hs.events.concat([{
       id: eventId, type: type, at: Date.now(),
-      title: COACH_TITLE[type] || COACH_TITLE.message,
-      body: COACH_TEXT[type] || COACH_TEXT.message
+      title: note.title,
+      body: note.body
     }]).slice(-50);
     await sbSet(HELPER_KEY, hs);
   } catch (e) { /* web push below must not depend on the helper feed */ }
   const list = (await sbGet(SUBS_KEY)) || [];
   const targets = (Array.isArray(list) ? list : []).filter((r) => r && r.player === COACH_ID);
   const payload = JSON.stringify({
-    title: COACH_TITLE[type] || COACH_TITLE.message, body: COACH_TEXT[type] || COACH_TEXT.message,
+    title: note.title, body: note.body,
     url: '/trainer-2e871dd2/',
     /* Unique tag per event: a same-tag update can be treated as silent
        by phone/watch mirroring even with renotify. */
@@ -357,10 +393,16 @@ module.exports = async (req, res) => {
       if (!['message', 'rsvp', 'game', 'feedback'].includes(type) || !/^[A-Za-z0-9:_-]{4,120}$/.test(eventId)) {
         return json(res, 400, { error: 'bad event' });
       }
+      const detail = data.detail || null;
       const sec = storeSecret();
-      const expect = sec ? crypto.createHmac('sha256', sec).update('coach-event:' + type + ':' + eventId).digest('hex') : '';
-      if (!expect || String(data.proof || '') !== expect) return json(res, 403, { error: 'proof' });
-      const r = await sendCoachPush(type, eventId, String(data.kidHash || ''));
+      const expect = sec ? crypto.createHmac('sha256', sec)
+        .update('coach-event:' + type + ':' + eventId + ':' + JSON.stringify(detail)).digest('hex') : '';
+      const given = String(data.proof || '');
+      if (!expect || given.length !== expect.length ||
+          !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expect))) {
+        return json(res, 403, { error: 'proof' });
+      }
+      const r = await sendCoachPush(type, eventId, String(data.kidHash || ''), detail);
       return json(res, 200, Object.assign({ ok: true }, r));
     }
     if (data.action === 'helper-pair-create') {

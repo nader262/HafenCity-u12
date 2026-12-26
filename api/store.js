@@ -25,10 +25,10 @@ const PUBLIC_KEYS = new Set(['team_roster','episode_visible','custom_next','u12_
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_tournament','spiel_klug_coach']);
 const ENCRYPTED_KEYS = new Set(['kid_accounts','kid_messages','kid_direct_messages','kid_feedback',
   'spiel_klug_parents','spiel_klug_trades','trainer_inbox_read','trainer_server_pin_v1','u12_profiles','analyzer_jobs',
-  'custom_drills','drill_link_requests','u12_events']);
+  'custom_drills','drill_link_requests','u12_events','coach_helper_v1','coach_notify_v1']);
 const COACH_ONLY = new Set(['trainer_inbox_read','trainer_server_pin_v1','push_subscriptions_v1','push_sent_v1',
   'drill_link_requests','custom_drills','u12_profiles','u12_tasks','u12_kasse','u12_lineup_current','u12_lineups',
-  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events']);
+  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1']);
 const SHARED_GAME = new Set(['spiel_klug_challenges','spiel_klug_trades','spiel_klug_star',
   'spiel_klug_secret','spiel_klug_race','spiel_klug_parents','spiel_klug_tournament',
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_coach']);
@@ -221,12 +221,15 @@ async function handleGet(keys, auth, parentId) {
   }
   return rows;
 }
-/* Coach push: meaningful kid activity only, generic text (no kid name or
-   message body on a lock screen), throttled + deduped in api/push.js. */
+/* Coach push: meaningful kid activity only. Message bodies never leave
+   the app. An RSVP carries only the boy, coming/excused, session date and
+   the fixed training time, at the coach's explicit request, and is sent
+   solely to his enrolled coach devices / paired watch helper. */
 const coachEvents = [];
-function queueCoachEvent(type, eventId, kidName) {
+function queueCoachEvent(type, eventId, kidName, detail) {
   coachEvents.push({ type, eventId: String(eventId).replace(/[^A-Za-z0-9:_-]/g, '-').slice(0, 120),
-    kidHash: crypto.createHash('sha256').update('kid:' + kidName).digest('hex').slice(0, 16) });
+    kidHash: crypto.createHash('sha256').update('kid:' + kidName).digest('hex').slice(0, 16),
+    detail: detail || null });
 }
 async function flushCoachEvents(req) {
   const events = coachEvents.splice(0, coachEvents.length);
@@ -236,11 +239,11 @@ async function flushCoachEvents(req) {
   for (const ev of events.slice(0, 3)) {
     try {
       const proof = crypto.createHmac('sha256', secret())
-        .update('coach-event:' + ev.type + ':' + ev.eventId).digest('hex');
+        .update('coach-event:' + ev.type + ':' + ev.eventId + ':' + JSON.stringify(ev.detail || null)).digest('hex');
       await fetch('https://' + host + '/api/push', { method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ action: 'coach-event', type: ev.type, eventId: ev.eventId,
-          kidHash: ev.kidHash, proof }) });
+          kidHash: ev.kidHash, detail: ev.detail || null, proof }) });
     } catch (e) { /* push failure must never break the kid's write */ }
   }
 }
@@ -400,7 +403,10 @@ async function handleTable(data, auth, ip) {
       player_name: auth.name, session_date: row.session_date,
       session_label: String(row.session_label || '').slice(0, 200),
       status: row.status, note: row.note ? String(row.note).slice(0, 500) : null }] });
-    queueCoachEvent('rsvp', 'rsvp-' + slug(auth.name) + '-' + row.session_date + '-' + row.status, auth.name);
+    queueCoachEvent('rsvp',
+      'rsvp-' + slug(auth.name) + '-' + row.session_date + '-' + row.status + '-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'),
+      auth.name,
+      { player: auth.name, status: row.status, sessionDate: row.session_date });
     return null;
   }
   if (!auth || auth.role !== 'coach') throw forbid('coach only');
