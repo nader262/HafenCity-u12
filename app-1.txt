@@ -334,15 +334,15 @@ function customPitchSvg(drill,opts){
   '<circle cx="50" cy="15" r="0.8" fill="#fff"/><circle cx="50" cy="125" r="0.8" fill="#fff"/>'+
   '<path d="M 3 8 A 5 5 0 0 0 8 3 M 92 3 A 5 5 0 0 0 97 8 M 97 132 A 5 5 0 0 0 92 137 M 8 137 A 5 5 0 0 0 3 132"/></g>';
  var arrows=d.arrows.map(function(a,i){var s=customArrowStyle(a.type);
-  var mx=(a.x1+a.x2)/2,my=(a.y1+a.y2)/2;
+  var mx=(a.x1+a.x2)/2,my=(a.y1+a.y2)/2;var _al=Math.hypot(a.x2-a.x1,a.y2-a.y1)||1;var bx=mx-(a.y2-a.y1)/_al*4.2,by=my+(a.x2-a.x1)/_al*4.2;var _al=Math.hypot(a.x2-a.x1,a.y2-a.y1)||1;var bx=mx-(a.y2-a.y1)/_al*4.2,by=my+(a.x2-a.x1)/_al*4.2;
   return '<g class="custom-arrow" data-arrow-index="'+i+'">'+
    '<line class="custom-arrow-line" x1="'+a.x1+'" y1="'+a.y1+'" x2="'+a.x2+'" y2="'+a.y2+'" stroke="'+s.color+'" stroke-width="'+s.width+'" stroke-linecap="round" '+(s.dash?'stroke-dasharray="'+s.dash+'" ':'')+'data-dash="'+s.dash+'" marker-end="url(#'+prefix+'-'+a.type+')"/>'+
    (a.type==='blocked'
     ?'<text x="'+mx+'" y="'+(my+3.2)+'" text-anchor="middle" font-size="10" font-weight="900" fill="#ff5a5a" stroke="#fff" stroke-width="0.45">×</text></g>'
-    :'<g class="custom-arrow-badge" transform="translate('+mx+' '+my+')"><circle r="3.15" fill="#0b2a4a" stroke="#fff" stroke-width="0.65"/><text y="1.25" text-anchor="middle" font-size="3.7" font-weight="800" fill="#fff">'+(i+1)+'</text></g></g>');
+    :'<g class="custom-arrow-badge" transform="translate('+bx+' '+by+')"><circle r="3.15" fill="#0b2a4a" stroke="#fff" stroke-width="0.65"/><text y="1.25" text-anchor="middle" font-size="3.7" font-weight="800" fill="#fff">'+(i+1)+'</text></g></g>');
  }).join('');
  var zones=d.elements.filter(function(e){return e.type==='zone'||e.type==='triangle'}).map(function(e){return customElementSvg(e,opts.selectedId===e.id,!!opts.editable)}).join('');
- var elements=d.elements.filter(function(e){return e.type!=='zone'&&e.type!=='triangle'}).map(function(e){return customElementSvg(e,opts.selectedId===e.id,!!opts.editable)}).join('');
+ var elements=d.elements.filter(function(e){return e.type!=='zone'&&e.type!=='triangle'}).sort(function(p,q){return (p.type==='ball'?1:0)-(q.type==='ball'?1:0)}).map(function(e){return customElementSvg(e,opts.selectedId===e.id,!!opts.editable)}).join('');
  var draft=opts.editable?'<line id="designer-draft" x1="0" y1="0" x2="0" y2="0" stroke="#fff" stroke-width="1.2" stroke-linecap="round" style="display:none;pointer-events:none"/>':'';
  return '<svg class="custom-pitch'+(opts.editable?' designer-pitch':'')+'" viewBox="0 0 100 140" role="img" aria-label="Trainingsübung" xmlns="http://www.w3.org/2000/svg">'+defs+stripes+lines+zones+arrows+elements+draft+'</svg>';
 }
@@ -363,57 +363,156 @@ function animateCustomPitch(containerId,drill){
  var arrowGroups=Array.prototype.slice.call(svg.querySelectorAll('.custom-arrow'));
  var elementGroups={};
  Array.prototype.forEach.call(svg.querySelectorAll('.custom-el'),function(g){elementGroups[g.getAttribute('data-element-id')]=g});
- function nearest(types,x,y){
-  var best=null,bd=1e9;
-  d.elements.forEach(function(e){if(e.ghost||types.indexOf(e.type)<0)return;var dist=(e.x-x)*(e.x-x)+(e.y-y)*(e.y-y);if(dist<bd){bd=dist;best=e}});
-  return best;
- }
+ var PLAYER=['blue','red','yellow','gk','referee'];
+ function dist(x1,y1,x2,y2){return Math.hypot(x2-x1,y2-y1)}
+ function isBallArrow(a){return a.type==='pass'||a.type==='shot'||a.type==='dribble'}
+ /* ---- actor assignment, simulated in arrow order ----
+    Stored element positions are usually the FINAL frame (ball at the
+    receiver, runner at his destination, ghost at his start). The old
+    engine added the arrow delta to the stored position, so the ball
+    jumped past the receiver or off the pitch. Here every actor moves
+    from where he actually is to the arrow's absolute end point. */
+ var sim={};d.elements.forEach(function(e){sim[e.id]={x:e.x,y:e.y}});
+ var ghosts=d.elements.filter(function(e){return e.ghost});
  function actorFor(a){
   if(a.type==='blocked')return null;
-  if(a.type==='run')return nearest(['blue','red','yellow','gk','referee'],a.x1,a.y1);
-  return nearest(['ball'],a.x1,a.y1)||nearest(['blue','red','yellow','gk','referee'],a.x1,a.y1);
+  var best=null,bs=1e9;
+  d.elements.forEach(function(e){
+   if(e.ghost)return;
+   var s;
+   if(a.type==='run'){
+    if(PLAYER.indexOf(e.type)<0)return;
+    s=dist(sim[e.id].x,sim[e.id].y,a.x1,a.y1)+0.6*dist(e.x,e.y,a.x2,a.y2);
+    /* a ghost with the same label at the arrow start names the runner */
+    ghosts.forEach(function(g){if(g.label&&g.label===e.label&&dist(g.x,g.y,a.x1,a.y1)<9)s-=25});
+   }else{
+    if(e.type!=='ball')return;
+    s=dist(sim[e.id].x,sim[e.id].y,a.x1,a.y1)+0.6*dist(e.x,e.y,a.x2,a.y2);
+   }
+   if(s<bs){bs=s;best=e}
+  });
+  if(!best&&isBallArrow(a)){ /* no ball element: move nearest player */
+   d.elements.forEach(function(e){if(e.ghost||PLAYER.indexOf(e.type)<0)return;
+    var s=dist(sim[e.id].x,sim[e.id].y,a.x1,a.y1);if(s<bs){bs=s;best=e}});
+  }
+  return best;
  }
- var positions={};d.elements.forEach(function(e){positions[e.id]={x:e.x,y:e.y}});
- function reset(){
-  d.elements.forEach(function(e){positions[e.id]={x:e.x,y:e.y};var g=elementGroups[e.id];if(g)g.setAttribute('transform','translate('+e.x+' '+e.y+')')});
-  arrowGroups.forEach(function(g,i){
-   g.style.opacity='0';
-   var line=g.querySelector('.custom-arrow-line'),a=d.arrows[i],len=Math.hypot(a.x2-a.x1,a.y2-a.y1);
-   if(line&&!line.getAttribute('data-dash')){line.style.strokeDasharray=String(len);line.style.strokeDashoffset=String(len)}
+ var usedActors={};
+ var events=d.arrows.map(function(a,i){
+  var actor=actorFor(a),ev={a:a,i:i,actor:actor,start:0,dur:800,from:null,to:{x:a.x2,y:a.y2}};
+  if(actor){
+   ev.from={x:sim[actor.id].x,y:sim[actor.id].y};
+   /* first move of an actor whose stored spot is his destination:
+      begin at the arrow start instead of teleporting later */
+   var firstUse=!usedActors[actor.id];usedActors[actor.id]=1;
+   if(firstUse){
+    if(actor.type==='ball')ev.from={x:a.x1,y:a.y1};
+    else if(dist(actor.x,actor.y,a.x2,a.y2)<dist(actor.x,actor.y,a.x1,a.y1)||dist(actor.x,actor.y,a.x1,a.y1)>16)
+     ev.from={x:a.x1,y:a.y1};
+   }
+   sim[actor.id]={x:a.x2,y:a.y2};
+  }
+  return ev;
+ });
+ /* dribble: the player travels with the ball */
+ events.forEach(function(ev){
+  if(ev.a.type!=='dribble'||!ev.actor||ev.actor.type!=='ball')return;
+  var best=null,bd=1e9;
+  d.elements.forEach(function(e){if(e.ghost||PLAYER.indexOf(e.type)<0)return;
+   var dd=dist(e.x,e.y,ev.a.x1,ev.a.y1)+0.6*dist(e.x,e.y,ev.a.x2,ev.a.y2);
+   if(dd<bd){bd=dd;best=e}});
+  if(best&&bd<40)ev.partner=best;
+ });
+ /* ---- timeline: runs overlap the pass they belong to ---- */
+ var cursor=0,pendingBallDelay=0;
+ events.forEach(function(ev,idx){
+  var a=ev.a,len=dist(a.x1,a.y1,a.x2,a.y2),prev=events[idx-1],next=events[idx+1];
+  if(a.type==='blocked'){ev.start=cursor;ev.dur=700;cursor+=700;return}
+  if(isBallArrow(a)){
+   ev.dur=Math.max(650,Math.min(1300,len*30));
+   /* two different balls moving at once (diamond / two-ball drills) */
+   if(prev&&isBallArrow(prev.a)&&ev.actor&&prev.actor&&ev.actor!==prev.actor&&
+      dist(a.x1,a.y1,prev.a.x1,prev.a.y1)>18){
+    ev.start=prev.start;cursor=Math.max(cursor,ev.start+ev.dur);
+   }else{
+    ev.start=cursor+pendingBallDelay;cursor=ev.start+ev.dur;
+   }
+   pendingBallDelay=0;return;
+  }
+  /* run */
+  ev.dur=Math.max(800,Math.min(1600,len*48));
+  if(prev&&isBallArrow(prev.a)){
+   /* passer / support runs while the ball travels, and may continue
+      into the return pass that follows */
+   ev.start=prev.start;
+   cursor=Math.max(cursor,Math.min(ev.start+ev.dur,prev.start+prev.dur+300));
+  }else if(prev&&prev.a.type==='run'&&!pendingBallDelay){
+   ev.start=prev.start;cursor=Math.max(cursor,ev.start+ev.dur);
+  }else{
+   ev.start=cursor;
+   /* receiver runs first, pass is played into his run */
+   if(next&&isBallArrow(next.a)&&(dist(a.x2,a.y2,next.a.x2,next.a.y2)<14||dist(a.x2,a.y2,next.a.x1,next.a.y1)<14)){
+    pendingBallDelay=Math.round(ev.dur*0.45);
+    cursor=ev.start+pendingBallDelay;
+   }else cursor=ev.start+ev.dur;
+  }
+ });
+ var total=cursor+1700;
+ /* initial frame: actors at their first event's start, ball at feet */
+ var initial={};
+ d.elements.forEach(function(e){initial[e.id]={x:e.x,y:e.y}});
+ events.forEach(function(ev){
+  if(ev.actor&&ev.from&&!initial[ev.actor.id].moved){initial[ev.actor.id]={x:ev.from.x,y:ev.from.y,moved:1}}
+  if(ev.partner&&!initial[ev.partner.id].moved){
+   var p=ev.partner;
+   initial[p.id]={x:dist(p.x,p.y,ev.a.x2,ev.a.y2)<dist(p.x,p.y,ev.a.x1,ev.a.y1)?ev.a.x1+(p.x-ev.a.x2):p.x,
+                  y:dist(p.x,p.y,ev.a.x2,ev.a.y2)<dist(p.x,p.y,ev.a.x1,ev.a.y1)?ev.a.y1+(p.y-ev.a.y2):p.y,moved:1};
+  }
+ });
+ /* a ball with no ball-arrow sits at the nearest player's feet */
+ d.elements.forEach(function(e){
+  if(e.type!=='ball'||e.ghost||initial[e.id].moved)return;
+  var best=null,bd=1e9;
+  d.elements.forEach(function(p){if(p.ghost||PLAYER.indexOf(p.type)<0)return;
+   var dd=dist(initial[p.id].x,initial[p.id].y,e.x,e.y);if(dd<bd){bd=dd;best=p}});
+  if(best&&bd<11)initial[e.id]={x:initial[best.id].x+3.6,y:initial[best.id].y+4.6};
+ });
+ function ease(p){return 1-Math.pow(1-p,2)} /* fast start, soft arrival */
+ function render(elapsed){
+  var pos={};
+  d.elements.forEach(function(e){pos[e.id]={x:initial[e.id].x,y:initial[e.id].y}});
+  events.forEach(function(ev){
+   var g=arrowGroups[ev.i];
+   var p=ev.dur?Math.max(0,Math.min(1,(elapsed-ev.start)/ev.dur)):1;
+   if(g){
+    g.style.opacity=elapsed<ev.start?'0':'1';
+    var line=g.querySelector('.custom-arrow-line');
+    if(line&&!line.getAttribute('data-dash')){
+     var len=dist(ev.a.x1,ev.a.y1,ev.a.x2,ev.a.y2);
+     line.style.strokeDasharray=String(len);
+     line.style.strokeDashoffset=String(len*(1-ease(p)));
+    }
+   }
+   if(!ev.actor||elapsed<ev.start)return;
+   var q=ease(p);
+   pos[ev.actor.id]={x:ev.from.x+(ev.to.x-ev.from.x)*q,y:ev.from.y+(ev.to.y-ev.from.y)*q};
+   if(ev.partner){
+    var ip=initial[ev.partner.id];
+    pos[ev.partner.id]={x:ip.x+(ev.a.x2-ev.a.x1)*q,y:ip.y+(ev.a.y2-ev.a.y1)*q};
+   }
+  });
+  d.elements.forEach(function(e){
+   var g=elementGroups[e.id];if(!g)return;
+   g.setAttribute('transform','translate('+pos[e.id].x.toFixed(2)+' '+pos[e.id].y.toFixed(2)+')');
+   if(e.ghost){var near=1e9;d.elements.forEach(function(o){if(!o.ghost&&o.label&&o.label===e.label)near=Math.min(near,dist(pos[o.id].x,pos[o.id].y,e.x,e.y))});g.style.opacity=near<7?'0.18':'1'}
   });
  }
- var seg=1150,hold=1700,cycle=d.arrows.length*seg+hold,start=null,lastIndex=-1,segStartPos=null,segActor=null,lastCycle=0;
- reset();
+ var start=null;
+ render(0);
  function frame(ts){
   if(token!==_customAnimToken||!document.body.contains(box))return;
   if(start===null)start=ts;
-  var cycleNo=Math.floor((ts-start)/cycle);if(cycleNo!==lastCycle){lastCycle=cycleNo;reset();lastIndex=-1}
-  var elapsed=(ts-start)%cycle;
-  if(elapsed<d.arrows.length*seg){
-   var idx=Math.floor(elapsed/seg),p=(elapsed-idx*seg)/seg;
-   if(idx!==lastIndex){
-    lastIndex=idx;segActor=actorFor(d.arrows[idx]);
-    segStartPos=segActor?{x:positions[segActor.id].x,y:positions[segActor.id].y}:null;
-    arrowGroups.forEach(function(g,i){g.style.opacity=i<idx?'1':(i===idx?'1':'0')});
-   }
-   var a=d.arrows[idx],g=arrowGroups[idx],line=g?g.querySelector('.custom-arrow-line'):null;
-   if(g)g.style.opacity='1';
-   if(line&&!line.getAttribute('data-dash')){
-    var len=Math.hypot(a.x2-a.x1,a.y2-a.y1);
-    line.style.strokeDasharray=String(len);line.style.strokeDashoffset=String(len*(1-p));
-   }
-   if(segActor&&segStartPos){
-    var nx=segStartPos.x+(a.x2-a.x1)*p,ny=segStartPos.y+(a.y2-a.y1)*p;
-    positions[segActor.id]={x:nx,y:ny};
-    var eg=elementGroups[segActor.id];if(eg)eg.setAttribute('transform','translate('+nx+' '+ny+')');
-   }
-  }else{
-   if(lastIndex!==999){
-    lastIndex=999;
-    arrowGroups.forEach(function(g,i){g.style.opacity='1';var line=g.querySelector('.custom-arrow-line');
-     if(line&&!line.getAttribute('data-dash'))line.style.strokeDashoffset='0'});
-   }
-  }
+  render((ts-start)%total);
   _customAnimRaf=requestAnimationFrame(frame);
  }
  _customAnimRaf=requestAnimationFrame(frame);
@@ -1070,7 +1169,7 @@ function home(){
  '<button class="kidtile" onclick="go(\'plan\')"><span class="tileicon">🗓️</span><span class="tilelabel">Mein Plan</span><small>Was machen wir beim Training?</small></button>'+
  '<button class="kidtile" onclick="go(\'messages\')"><span class="tileicon">✉️</span><span class="tilelabel">Nachrichten</span><small>Nachrichten von deinem Trainer</small></button>'+
  '</div><div id="msg-home"></div><div id="fb-home"></div><div id="team-week-home"></div>'+pushCardHtml()+
-  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.17</p>';
+  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.18</p>';
  loadGamePointsHome();
  loadEventsHome();
  loadTeamWeekHome();
