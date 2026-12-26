@@ -694,7 +694,9 @@ async function handleDrillWorker(data, req) {
     }
     const drill = rows[0];
     const before = await state();
-    await sbSet('custom_next', null);
+    /* {} not null: coach_store.value rejects SQL NULL, and both apps'
+       normalizeCustomNext({}) already means "no custom drill marked". */
+    await sbSet('custom_next', { cleared_at: new Date().toISOString() });
     await sbTable('video_drills?is_next=eq.true', { method: 'PATCH',
       body: { is_next: false, next_session_date: null } });
     await sbTable('video_drills?id=eq.' + drill.id, { method: 'PATCH',
