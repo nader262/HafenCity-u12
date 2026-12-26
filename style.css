@@ -919,3 +919,5 @@ html[data-theme=hafen] .webversion{text-align:center;font-size:13px;margin:10px 
 .deckcard.tactical .deckpitch{max-width:340px;width:100%}
 .tactical-callout{display:inline-block;background:rgba(7,21,34,.9);border:1px solid #facc15;color:#facc15;border-radius:999px;padding:5px 12px;margin:2px auto 8px;font-size:13px;font-weight:900;letter-spacing:.03em;text-transform:uppercase}
 .deckcard.tactical .designer-legend{justify-content:center;margin:7px 0 0;font-size:12px}
+
+.eventcard{margin-top:12px}

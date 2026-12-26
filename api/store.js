@@ -21,14 +21,14 @@ function sbHeaders(extra) {
   return h;
 }
 const PLAYERS = ['Gulien','Navin','Mio','Fritz','Ibrahim','Freddy','Baran','Raysa','Dereck','Charlie','Tim','Luan','Vincent','Trainer (Test)'];
-const PUBLIC_KEYS = new Set(['team_roster','episode_visible','custom_next',
+const PUBLIC_KEYS = new Set(['team_roster','episode_visible','custom_next','u12_events_public',
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_tournament','spiel_klug_coach']);
 const ENCRYPTED_KEYS = new Set(['kid_accounts','kid_messages','kid_direct_messages','kid_feedback',
   'spiel_klug_parents','spiel_klug_trades','trainer_inbox_read','trainer_server_pin_v1','u12_profiles','analyzer_jobs',
-  'custom_drills','drill_link_requests']);
+  'custom_drills','drill_link_requests','u12_events']);
 const COACH_ONLY = new Set(['trainer_inbox_read','trainer_server_pin_v1','push_subscriptions_v1','push_sent_v1',
   'drill_link_requests','custom_drills','u12_profiles','u12_tasks','u12_kasse','u12_lineup_current','u12_lineups',
-  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs']);
+  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events']);
 const SHARED_GAME = new Set(['spiel_klug_challenges','spiel_klug_trades','spiel_klug_star',
   'spiel_klug_secret','spiel_klug_race','spiel_klug_parents','spiel_klug_tournament',
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_coach']);
@@ -139,6 +139,42 @@ function mergeCustomDrills(existing, incoming) {
   (Array.isArray(incoming) ? incoming : []).forEach(put);
   return order.map((id) => byId.get(id));
 }
+
+/* Upcoming match/tournament events. The full list (including private
+   events) is coach-only and encrypted at rest. The public key is derived
+   here on the server from visible, non-deleted events only, with a narrow
+   field set, so hiding in the interface is never the protection. */
+function sanitizeEvent(e) {
+  if (!e || !e.id || (e.type !== 'match' && e.type !== 'tournament')) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(e.date || '')) || isNaN(Date.parse(e.date))) return null;
+  return {
+    id: String(e.id).slice(0, 80), type: e.type,
+    title: String(e.title || '').slice(0, 120), date: e.date,
+    time: /^\d{2}:\d{2}$/.test(String(e.time || '')) ? e.time : '',
+    place: String(e.place || '').slice(0, 120),
+    visible: !!e.visible, deleted: !!e.deleted,
+    updated_at: e.updated_at || null
+  };
+}
+function mergeEvents(existing, incoming) {
+  const byId = new Map(); const order = [];
+  const put = (raw) => {
+    const e = sanitizeEvent(raw);
+    if (!e) return;
+    if (!byId.has(e.id)) { byId.set(e.id, e); order.push(e.id); return; }
+    const ot = Date.parse(byId.get(e.id).updated_at || '') || 0;
+    const nt = Date.parse(e.updated_at || '') || 0;
+    if (nt >= ot) byId.set(e.id, e);
+  };
+  (Array.isArray(existing) ? existing : []).forEach(put);
+  (Array.isArray(incoming) ? incoming : []).forEach(put);
+  return order.map((id) => byId.get(id)).slice(-200);
+}
+function publicEvents(events) {
+  return mergeEvents([], events)
+    .filter((e) => e.visible && !e.deleted)
+    .map((e) => ({ id: e.id, type: e.type, title: e.title, date: e.date, time: e.time, place: e.place }));
+}
 function filterForKid(key, value, name) {
   if (key === 'kid_messages') return (Array.isArray(value) ? value : []).filter((m) => m && (m.target === 'all' || m.target === name));
   if (key === 'kid_direct_messages') return (Array.isArray(value) ? value : []).filter((m) => m && m.from === name);
@@ -216,7 +252,16 @@ async function handleSet(rowsIn, auth, parentId) {
     }
     if (JSON.stringify(row.value).length > 900000) { const e = new Error('too big'); e.code = 413; throw e; }
     if (auth && auth.role === 'coach') {
-      if (key === 'custom_drills') {
+      if (key === 'u12_events') {
+        /* Merge by id (newer tombstone wins) so a stale coach device cannot
+           erase a newer event, then re-derive the public list server-side. */
+        const merged = mergeEvents(await sbGet(key), row.value);
+        await sbSet(key, merged);
+        await sbSet('u12_events_public', publicEvents(merged));
+      } else if (key === 'u12_events_public') {
+        /* Never trust a client-written public list: re-derive it. */
+        await sbSet(key, publicEvents(await sbGet('u12_events')));
+      } else if (key === 'custom_drills') {
         /* A stale coach device must not erase drills appended server-side
            by the extraction worker. Merge by id; newer tombstones win. */
         await sbSet(key, mergeCustomDrills(await sbGet(key), row.value));
