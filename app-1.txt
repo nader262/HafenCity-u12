@@ -99,7 +99,7 @@ function bullets(t){return '<ul class="ticks">'+lines(t).map(function(x){return 
 /* pure-custom-start */
 function _clampNum(v,min,max,def){var n=Number(v);if(!isFinite(n))n=def;return Math.max(min,Math.min(max,n))}
 function normalizePitchElements(list,prefix){
- var elTypes={blue:1,red:1,yellow:1,gk:1,referee:1,cone:1,coneYellow:1,coneRed:1,coneBlue:1,discYellow:1,discRed:1,discBlue:1,ball:1,goal:1,goalBig:1,ring:1,hurdle:1,pole:1,ladder:1,mannequin:1,zone:1,triangle:1,text:1,cardRed:1,cardYellow:1,cardBlue:1};
+ var elTypes={blue:1,red:1,yellow:1,gk:1,referee:1,discYellow:1,discRed:1,discBlue:1,ball:1,goal:1,goalBig:1,ring:1,hurdle:1,pole:1,ladder:1,mannequin:1,zone:1,triangle:1,text:1,cardRed:1,cardYellow:1,cardBlue:1};
  return (Array.isArray(list)?list:[]).filter(function(e){return e&&elTypes[e.type]}).slice(0,40).map(function(e,i){
   return {id:String(e.id||((prefix||'el')+i)),type:e.type,x:_clampNum(e.x,2,98,50),y:_clampNum(e.y,2,138,70),
    w:_clampNum(e.w,8,94,36),h:_clampNum(e.h,6,134,24),text:String(e.text||'').slice(0,24),
@@ -115,7 +115,7 @@ function normalizePitchArrows(list,prefix){
 }
 function normalizeTacticalSteps(list){
  if(!Array.isArray(list))return [];
- var icons={ball:1,pass:1,run:1,eye:1,goal:1,cone:1,team:1,star:1,whistle:1,shield:1,speed:1,heart:1,pitch:1,check:1};
+ var icons={ball:1,pass:1,run:1,eye:1,goal:1,team:1,star:1,whistle:1,shield:1,speed:1,heart:1,pitch:1,check:1};
  return list.filter(function(s){return s&&String(s.title_de||'').trim()&&String(s.text_de||'').trim()&&Array.isArray(s.elements)&&s.elements.length>=2})
   .slice(0,7).map(function(s,i){
    return {step:i+1,title_de:String(s.title_de).trim().slice(0,60),text_de:String(s.text_de).trim().slice(0,240),
@@ -152,7 +152,7 @@ function customArrowStyle(type){
    10-12yo boys, whatever the source post language was. Arabic stays
    coach-side. Deck = intro/step cards + pitch card (if diagram) +
    final Viel-Spaß card (appended at render, never stored). */
-var CARD_ICONS={ball:1,pass:1,run:1,eye:1,goal:1,cone:1,team:1,star:1,whistle:1,shield:1,speed:1,heart:1,pitch:1,check:1};
+var CARD_ICONS={ball:1,pass:1,run:1,eye:1,goal:1,team:1,star:1,whistle:1,shield:1,speed:1,heart:1,pitch:1,check:1};
 function normalizeCards(list){
  if(!Array.isArray(list))return [];
  return list.filter(function(c){return c&&String(c.title_de||'').trim()&&String(c.text_de||'').trim()})
@@ -1169,7 +1169,7 @@ function home(){
  '<button class="kidtile" onclick="go(\'plan\')"><span class="tileicon">🗓️</span><span class="tilelabel">Mein Plan</span><small>Was machen wir beim Training?</small></button>'+
  '<button class="kidtile" onclick="go(\'messages\')"><span class="tileicon">✉️</span><span class="tilelabel">Nachrichten</span><small>Nachrichten von deinem Trainer</small></button>'+
  '</div><div id="msg-home"></div><div id="fb-home"></div><div id="team-week-home"></div>'+pushCardHtml()+
-  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.18</p>';
+  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.19</p>';
  loadGamePointsHome();
  loadEventsHome();
  loadTeamWeekHome();
