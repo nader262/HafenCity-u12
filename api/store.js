@@ -636,6 +636,53 @@ async function handleAnalyzer(data, auth, req) {
    fail. No other keys are reachable through this path. */
 const DRILL_CARD_ICONS = new Set(['ball','pass','run','eye','goal','cone','team','star',
   'whistle','shield','speed','heart','pitch','check']);
+
+const PITCH_ELEMENT_TYPES = new Set(['blue','red','yellow','gk','referee','cone','coneYellow','coneRed','coneBlue',
+  'discYellow','discRed','discBlue','ball','goal','goalBig','ring','hurdle','pole','ladder','mannequin',
+  'zone','triangle','text','cardRed','cardYellow','cardBlue']);
+const PITCH_ARROW_TYPES = new Set(['pass','run','dribble','shot','blocked']);
+function clampPitchNum(v, min, max, def) {
+  const n = Number(v); return Math.max(min, Math.min(max, isFinite(n) ? n : def));
+}
+function sanitizePitchElements(list, prefix) {
+  if (!Array.isArray(list)) return [];
+  return list.filter((e) => e && PITCH_ELEMENT_TYPES.has(e.type)).slice(0, 40).map((e, i) => ({
+    id: String(e.id || ((prefix || 'el') + i)).slice(0, 80), type: e.type,
+    x: clampPitchNum(e.x, 2, 98, 50), y: clampPitchNum(e.y, 2, 138, 70),
+    w: clampPitchNum(e.w, 8, 94, 36), h: clampPitchNum(e.h, 6, 134, 24),
+    text: String(e.text || '').slice(0, 24),
+    label: String(e.label || '').replace(/[^A-Za-z0-9 ]/g, '').slice(0, 4),
+    ghost: !!e.ghost
+  }));
+}
+function sanitizePitchArrows(list, prefix) {
+  if (!Array.isArray(list)) return [];
+  return list.filter((a) => a && PITCH_ARROW_TYPES.has(a.type)).slice(0, 16).map((a, i) => ({
+    id: String(a.id || ((prefix || 'ar') + i)).slice(0, 80), type: a.type,
+    x1: clampPitchNum(a.x1, 1, 99, 20), y1: clampPitchNum(a.y1, 1, 139, 100),
+    x2: clampPitchNum(a.x2, 1, 99, 80), y2: clampPitchNum(a.y2, 1, 139, 40)
+  }));
+}
+function sanitizeTacticalSteps(list) {
+  if (list == null) return [];
+  if (!Array.isArray(list) || (list.length && (list.length < 3 || list.length > 7))) {
+    throw forbid('tactical_steps 3-7');
+  }
+  return list.map((step, i) => {
+    const title = String((step && step.title_de) || '').trim();
+    const text = String((step && step.text_de) || '').trim();
+    const callout = String((step && step.callout_de) || '').trim();
+    if (!title || !text || title.length > 60 || text.length > 240 || callout.length > 48) {
+      throw forbid('tactical step ' + (i + 1));
+    }
+    if (/[\u0600-\u06FF]/.test(title + text + callout)) throw forbid('tactical german ' + (i + 1));
+    const elements = sanitizePitchElements(step.elements, 'ts' + i + 'el');
+    if (elements.length < 2) throw forbid('tactical elements ' + (i + 1));
+    return { step: i + 1, title_de: title, text_de: text, callout_de: callout,
+      icon: DRILL_CARD_ICONS.has(step.icon) ? step.icon : 'pitch',
+      elements, arrows: sanitizePitchArrows(step.arrows, 'ts' + i + 'ar') };
+  });
+}
 async function drillRequests() {
   const v = await sbGet('drill_link_requests');
   return (v && Array.isArray(v.requests)) ? v.requests : [];
@@ -704,6 +751,38 @@ async function handleDrillWorker(data, req) {
     return { ok: true, marked: { id: drill.id, title: drill.title, date },
       before, after: await state() };
   }
+
+  /* Tactical-card update for an existing extracted drill. This narrow
+     worker action touches custom_drills only: it never writes custom_next
+     and never changes video_drills.is_next, so a marked video drill (the
+     Barcelona pentagon) cannot be replaced by adding tactical scenes. */
+  if (action === 'drill-worker-update-tactical') {
+    const title = String(data.title || '').trim();
+    if (title.length < 4) throw forbid('title');
+    const tacticalSteps = sanitizeTacticalSteps(data.tactical_steps);
+    if (!tacticalSteps.length) throw forbid('tactical_steps required');
+    const list = (await sbGet('custom_drills')) || [];
+    const matches = (Array.isArray(list) ? list : []).filter((d) => d && d.title === title && !d._deleted);
+    if (matches.length !== 1) {
+      const e = new Error('drill title match ' + matches.length); e.code = 409; throw e;
+    }
+    const now = new Date().toISOString();
+    const updated = Object.assign({}, matches[0], {
+      tactical_steps: tacticalSteps,
+      elements: sanitizePitchElements(data.elements, 'el'),
+      arrows: sanitizePitchArrows(data.arrows, 'ar'),
+      coach_notes: data.coach_notes != null ? String(data.coach_notes).slice(0, 4000) : (matches[0].coach_notes || ''),
+      updated_at: now
+    });
+    await sbSet('custom_drills', mergeCustomDrills(list, [updated]));
+    const custom = await sbGet('custom_next');
+    const video = await sbTable('video_drills?select=id,title,next_session_date&is_next=eq.true&limit=1');
+    return { ok: true, drill_id: updated.id, title: updated.title,
+      tactical_steps: tacticalSteps.length,
+      custom_next: custom && custom.drill
+        ? { title: custom.drill.title || null, session_date: custom.session_date || null } : null,
+      video_next: video && video.length ? video[0] : null };
+  }
   const reqs = await drillRequests();
   const r = reqs.find((x) => x.id === data.id);
   if (!r) { const e = new Error('not found'); e.code = 404; throw e; }
@@ -741,8 +820,9 @@ async function handleDrillWorker(data, req) {
       source: r.kind === 'text' ? 'text' : 'link', source_url: r.url || '', source_text: r.text || '',
       source_language: d.source_language || '', source_title: d.source_title || '',
       coach_notes: d.coach_notes || '', cards,
-      elements: Array.isArray(d.elements) ? d.elements : [],
-      arrows: Array.isArray(d.arrows) ? d.arrows : [],
+      tactical_steps: sanitizeTacticalSteps(d.tactical_steps),
+      elements: sanitizePitchElements(d.elements, 'el'),
+      arrows: sanitizePitchArrows(d.arrows, 'ar'),
       created_at: now, updated_at: now
     };
     const list = (await sbGet('custom_drills')) || [];

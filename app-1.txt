@@ -98,18 +98,37 @@ function bullets(t){return '<ul class="ticks">'+lines(t).map(function(x){return 
 /* ================= Custom designed drills (shared renderer) ================= */
 /* pure-custom-start */
 function _clampNum(v,min,max,def){var n=Number(v);if(!isFinite(n))n=def;return Math.max(min,Math.min(max,n))}
+function normalizePitchElements(list,prefix){
+ var elTypes={blue:1,red:1,yellow:1,gk:1,referee:1,cone:1,coneYellow:1,coneRed:1,coneBlue:1,discYellow:1,discRed:1,discBlue:1,ball:1,goal:1,goalBig:1,ring:1,hurdle:1,pole:1,ladder:1,mannequin:1,zone:1,triangle:1,text:1,cardRed:1,cardYellow:1,cardBlue:1};
+ return (Array.isArray(list)?list:[]).filter(function(e){return e&&elTypes[e.type]}).slice(0,40).map(function(e,i){
+  return {id:String(e.id||((prefix||'el')+i)),type:e.type,x:_clampNum(e.x,2,98,50),y:_clampNum(e.y,2,138,70),
+   w:_clampNum(e.w,8,94,36),h:_clampNum(e.h,6,134,24),text:String(e.text||'').slice(0,24),
+   label:String(e.label||'').replace(/[^A-Za-z0-9 ]/g,'').slice(0,4),ghost:!!e.ghost};
+ });
+}
+function normalizePitchArrows(list,prefix){
+ var arTypes={pass:1,run:1,dribble:1,shot:1,blocked:1};
+ return (Array.isArray(list)?list:[]).filter(function(a){return a&&arTypes[a.type]}).slice(0,16).map(function(a,i){
+  return {id:String(a.id||((prefix||'ar')+i)),type:a.type,x1:_clampNum(a.x1,1,99,20),y1:_clampNum(a.y1,1,139,100),
+   x2:_clampNum(a.x2,1,99,80),y2:_clampNum(a.y2,1,139,40)};
+ });
+}
+function normalizeTacticalSteps(list){
+ if(!Array.isArray(list))return [];
+ var icons={ball:1,pass:1,run:1,eye:1,goal:1,cone:1,team:1,star:1,whistle:1,shield:1,speed:1,heart:1,pitch:1,check:1};
+ return list.filter(function(s){return s&&String(s.title_de||'').trim()&&String(s.text_de||'').trim()&&Array.isArray(s.elements)&&s.elements.length>=2})
+  .slice(0,7).map(function(s,i){
+   return {step:i+1,title_de:String(s.title_de).trim().slice(0,60),text_de:String(s.text_de).trim().slice(0,240),
+    icon:icons[s.icon]?s.icon:'pitch',callout_de:String(s.callout_de||'').trim().slice(0,48),
+    elements:normalizePitchElements(s.elements,'ts'+i+'el'),arrows:normalizePitchArrows(s.arrows,'ts'+i+'ar')};
+  });
+}
 function normalizeCustomDrill(d){
  if(!d||typeof d!=='object')return null;
- var elTypes={blue:1,red:1,yellow:1,gk:1,referee:1,cone:1,coneYellow:1,coneRed:1,coneBlue:1,discYellow:1,discRed:1,discBlue:1,ball:1,goal:1,goalBig:1,ring:1,hurdle:1,pole:1,ladder:1,mannequin:1,zone:1,text:1,cardRed:1,cardYellow:1,cardBlue:1};
- var arTypes={pass:1,run:1,dribble:1,shot:1};
- var elements=(Array.isArray(d.elements)?d.elements:[]).filter(function(e){return e&&elTypes[e.type]}).map(function(e,i){
-  return {id:String(e.id||('el'+i)),type:e.type,x:_clampNum(e.x,2,98,50),y:_clampNum(e.y,2,138,70),w:_clampNum(e.w,8,94,36),h:_clampNum(e.h,6,134,24),text:String(e.text||'').slice(0,24)};
- });
- var arrows=(Array.isArray(d.arrows)?d.arrows:[]).filter(function(a){return a&&arTypes[a.type]}).map(function(a,i){
-  return {id:String(a.id||('ar'+i)),type:a.type,x1:_clampNum(a.x1,1,99,20),y1:_clampNum(a.y1,1,139,100),x2:_clampNum(a.x2,1,99,80),y2:_clampNum(a.y2,1,139,40)};
- });
+ var elements=normalizePitchElements(d.elements,'el');
+ var arrows=normalizePitchArrows(d.arrows,'ar');
  return {id:String(d.id||''),title:String(d.title||'').trim(),description_de:String(d.description_de||''),
-  steps_de:String(d.steps_de||''),attention_de:String(d.attention_de||''),cards:normalizeCards(d.cards),elements:elements,arrows:arrows,
+  steps_de:String(d.steps_de||''),attention_de:String(d.attention_de||''),cards:normalizeCards(d.cards),tactical_steps:normalizeTacticalSteps(d.tactical_steps),elements:elements,arrows:arrows,
   created_at:d.created_at||null,updated_at:d.updated_at||null};
 }
 function normalizeCustomDrills(list){
@@ -125,7 +144,7 @@ function normalizeCustomNext(v){
 }
 function customArrowStyle(type){
  return {pass:{color:'#ffffff',dash:'',width:1.15,label:'Pass'},run:{color:'#facc15',dash:'3 2',width:1.15,label:'Lauf'},
-  dribble:{color:'#38bdf8',dash:'0.1 2.3',width:1.35,label:'Dribbling'},shot:{color:'#ef4444',dash:'',width:1.55,label:'Schuss'}}[type]||{color:'#fff',dash:'',width:1.15,label:'Pass'};
+  dribble:{color:'#38bdf8',dash:'0.1 2.3',width:1.35,label:'Dribbling'},shot:{color:'#ef4444',dash:'',width:1.55,label:'Schuss'},blocked:{color:'#ff5a5a',dash:'2.2 1.8',width:1.25,label:'Pass zu'}}[type]||{color:'#fff',dash:'',width:1.15,label:'Pass'};
 }
 
 /* ================= Drill explanation cards (kids deck) =================
@@ -180,9 +199,11 @@ var _cardDecks={};
 function cardDeckHtml(deckId,drill,opts){
  opts=opts||{};
  var cards=generateCardsFromDrill(drill);
- if(!cards.length)return '';
- var deck=cards.slice();
- if(opts.diagramHtml)deck.splice(Math.min(1,deck.length),0,{pitch:true,title_de:'Schau dir das Bild an!',text_de:'So stehen wir auf dem Platz.',icon:'pitch',html:opts.diagramHtml});
+ var tactical=normalizeTacticalSteps(drill&&drill.tactical_steps);
+ if(!cards.length&&!tactical.length)return '';
+ var deck=tactical.length?tactical.map(function(scene){return {pitch:true,tactical:true,scene:scene,
+   title_de:scene.title_de,text_de:scene.text_de,icon:scene.icon,callout_de:scene.callout_de}}):cards.slice();
+ if(!tactical.length&&opts.diagramHtml)deck.splice(Math.min(1,deck.length),0,{pitch:true,title_de:'Schau dir das Bild an!',text_de:'So stehen wir auf dem Platz.',icon:'pitch',html:opts.diagramHtml});
  deck.push({final:true,title_de:'Viel Spaß!',text_de:'Jetzt geht es los. Zeig, was du kannst!',icon:'star'});
  _cardDecks[deckId]={cards:deck,idx:0};
  return '<div class="carddeck" id="deck-'+deckId+'" dir="ltr" ontouchstart="cardDeckTouchStart(event)" ontouchend="cardDeckTouchEnd(event,\''+deckId+'\')">'+
@@ -196,10 +217,15 @@ function cardDeckShow(deckId){
  var st=_cardDecks[deckId];if(!st)return;
  var body=document.getElementById('deckbody-'+deckId);if(!body)return;
  var c=st.cards[st.idx],n=st.cards.length;
- body.innerHTML='<div class="deckcard'+(c.final?' final':'')+'">'+
+ var pitchHtml=c.html||'';
+ if(c.tactical&&c.scene)pitchHtml=(c.callout_de?'<div class="tactical-callout">'+esc(c.callout_de)+'</div>':'')+
+  customPitchSvg({id:'scene',title:c.title_de,elements:c.scene.elements,arrows:c.scene.arrows},{prefix:deckId+'-tactical-'+st.idx})+customLegendHtml();
+ body.innerHTML='<div class="deckcard'+(c.final?' final':'')+(c.tactical?' tactical':'')+'">'+
   '<div class="deckstep">'+(c.final?'Geschafft!':'Karte '+(st.idx+1)+' von '+n)+'</div>'+
   cardIconSvg(c.icon)+'<h3>'+esc(c.title_de)+'</h3><p>'+esc(c.text_de)+'</p>'+
-  (c.html?'<div class="deckpitch">'+c.html+'</div>':'')+'</div>';
+  (pitchHtml?'<div class="deckpitch">'+pitchHtml+'</div>':'')+'</div>';
+ if(c.tactical&&c.scene)setTimeout(function(){animateCustomPitch('deckbody-'+deckId,c.scene)},40);
+ else if(typeof stopCustomAnimation==='function')stopCustomAnimation();
  var cnt=document.getElementById('deckcount-'+deckId);if(cnt)cnt.textContent=(st.idx+1)+' / '+n;
  var dots=document.getElementById('deckdots-'+deckId);
  if(dots)dots.innerHTML=st.cards.map(function(_,i){return '<button type="button" class="deckdot'+(i===st.idx?' on':'')+'" aria-label="Karte '+(i+1)+'" onclick="cardDeckGo(\''+deckId+'\','+i+')"></button>'}).join('');
@@ -279,13 +305,25 @@ function customElementSvg(e,selected,editable){
   var cf=e.type==='cardRed'?'#dc2626':(e.type==='cardYellow'?'#facc15':'#2563eb');
   body='<g transform="rotate(-8)"><rect x="-3" y="-4.6" width="6" height="9.2" rx="0.8" fill="'+cf+'" stroke="#fff" stroke-width="0.65"/></g>';
  }
+ if(e.type==='triangle'){
+  var tw2=e.w||42,th2=e.h||20;
+  body='<polygon points="0,'+(-th2/2)+' '+(-tw2/2)+','+(th2/2)+' '+(tw2/2)+','+(th2/2)+'" fill="rgba(250,204,21,.18)" stroke="#facc15" stroke-width="0.9" stroke-dasharray="2.4 1.6"/>';
+  ring='';
+ }
+ if(e.ghost){
+  body='<circle r="5.2" fill="rgba(255,255,255,.14)" stroke="rgba(255,255,255,.78)" stroke-width="0.8" stroke-dasharray="1.8 1.4"/>'+
+   (e.label?'<text y="1.7" text-anchor="middle" font-size="4.2" font-weight="900" fill="rgba(255,255,255,.88)">'+esc(e.label)+'</text>':'');
+  ring='';
+ }else if(e.label&&(e.type==='blue'||e.type==='red'||e.type==='yellow'||e.type==='gk'||e.type==='referee')){
+  body+='<g transform="translate(0 8.2)"><rect x="-4.6" y="-2.7" width="9.2" height="5.4" rx="2.7" fill="rgba(7,21,34,.88)" stroke="rgba(255,255,255,.75)" stroke-width="0.45"/><text y="1.55" text-anchor="middle" font-size="3.8" font-weight="900" fill="#fff">'+esc(e.label)+'</text></g>';
+ }
  return '<g class="custom-el" data-element-id="'+esc(e.id)+'" data-element-type="'+esc(e.type)+'" transform="translate('+e.x+' '+e.y+')">'+
-  (editable&&e.type!=='zone'?'<circle r="7.5" fill="transparent"/>':'')+ring+body+'</g>';
+  (editable&&e.type!=='zone'&&e.type!=='triangle'?'<circle r="7.5" fill="transparent"/>':'')+ring+body+'</g>';
 }
 function customPitchSvg(drill,opts){
  opts=opts||{};var d=normalizeCustomDrill(drill)||{elements:[],arrows:[]};
  var prefix=String(opts.prefix||'cp').replace(/[^a-zA-Z0-9_-]/g,'');
- var defs='<defs>'+['pass','run','dribble','shot'].map(function(t){var s=customArrowStyle(t);
+ var defs='<defs>'+['pass','run','dribble','shot','blocked'].map(function(t){var s=customArrowStyle(t);
   return '<marker id="'+prefix+'-'+t+'" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="5.2" markerHeight="5.2" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="'+s.color+'"/></marker>'}).join('')+'</defs>';
  var stripes='';for(var y=0;y<140;y+=14)stripes+='<rect x="0" y="'+y+'" width="100" height="14" fill="'+((y/14)%2?'#149447':'#18a34d')+'"/>';
  var lines='<g fill="none" stroke="rgba(255,255,255,.92)" stroke-width="0.75">'+
@@ -299,15 +337,17 @@ function customPitchSvg(drill,opts){
   var mx=(a.x1+a.x2)/2,my=(a.y1+a.y2)/2;
   return '<g class="custom-arrow" data-arrow-index="'+i+'">'+
    '<line class="custom-arrow-line" x1="'+a.x1+'" y1="'+a.y1+'" x2="'+a.x2+'" y2="'+a.y2+'" stroke="'+s.color+'" stroke-width="'+s.width+'" stroke-linecap="round" '+(s.dash?'stroke-dasharray="'+s.dash+'" ':'')+'data-dash="'+s.dash+'" marker-end="url(#'+prefix+'-'+a.type+')"/>'+
-   '<g class="custom-arrow-badge" transform="translate('+mx+' '+my+')"><circle r="3.15" fill="#0b2a4a" stroke="#fff" stroke-width="0.65"/><text y="1.25" text-anchor="middle" font-size="3.7" font-weight="800" fill="#fff">'+(i+1)+'</text></g></g>';
+   (a.type==='blocked'
+    ?'<text x="'+mx+'" y="'+(my+3.2)+'" text-anchor="middle" font-size="10" font-weight="900" fill="#ff5a5a" stroke="#fff" stroke-width="0.45">×</text></g>'
+    :'<g class="custom-arrow-badge" transform="translate('+mx+' '+my+')"><circle r="3.15" fill="#0b2a4a" stroke="#fff" stroke-width="0.65"/><text y="1.25" text-anchor="middle" font-size="3.7" font-weight="800" fill="#fff">'+(i+1)+'</text></g></g>');
  }).join('');
- var zones=d.elements.filter(function(e){return e.type==='zone'}).map(function(e){return customElementSvg(e,opts.selectedId===e.id,!!opts.editable)}).join('');
- var elements=d.elements.filter(function(e){return e.type!=='zone'}).map(function(e){return customElementSvg(e,opts.selectedId===e.id,!!opts.editable)}).join('');
+ var zones=d.elements.filter(function(e){return e.type==='zone'||e.type==='triangle'}).map(function(e){return customElementSvg(e,opts.selectedId===e.id,!!opts.editable)}).join('');
+ var elements=d.elements.filter(function(e){return e.type!=='zone'&&e.type!=='triangle'}).map(function(e){return customElementSvg(e,opts.selectedId===e.id,!!opts.editable)}).join('');
  var draft=opts.editable?'<line id="designer-draft" x1="0" y1="0" x2="0" y2="0" stroke="#fff" stroke-width="1.2" stroke-linecap="round" style="display:none;pointer-events:none"/>':'';
  return '<svg class="custom-pitch'+(opts.editable?' designer-pitch':'')+'" viewBox="0 0 100 140" role="img" aria-label="Trainingsübung" xmlns="http://www.w3.org/2000/svg">'+defs+stripes+lines+zones+arrows+elements+draft+'</svg>';
 }
 function customLegendHtml(){
- return '<div class="designer-legend" dir="ltr"><span style="color:#fff">— Pass</span><span style="color:#facc15">- - Lauf</span><span style="color:#38bdf8">··· Dribbling</span><span style="color:#ef4444">— Schuss</span></div>';
+ return '<div class="designer-legend" dir="ltr"><span style="color:#60a5fa">● Wir</span><span style="color:#f87171">● Gegner</span><span style="color:#fff">— Pass</span><span style="color:#facc15">- - Laufweg</span><span style="color:#ff5a5a">× Pass zu</span></div>';
 }
 var _customAnimToken=0,_customAnimRaf=null;
 function stopCustomAnimation(){
@@ -325,10 +365,11 @@ function animateCustomPitch(containerId,drill){
  Array.prototype.forEach.call(svg.querySelectorAll('.custom-el'),function(g){elementGroups[g.getAttribute('data-element-id')]=g});
  function nearest(types,x,y){
   var best=null,bd=1e9;
-  d.elements.forEach(function(e){if(types.indexOf(e.type)<0)return;var dist=(e.x-x)*(e.x-x)+(e.y-y)*(e.y-y);if(dist<bd){bd=dist;best=e}});
+  d.elements.forEach(function(e){if(e.ghost||types.indexOf(e.type)<0)return;var dist=(e.x-x)*(e.x-x)+(e.y-y)*(e.y-y);if(dist<bd){bd=dist;best=e}});
   return best;
  }
  function actorFor(a){
+  if(a.type==='blocked')return null;
   if(a.type==='run')return nearest(['blue','red','yellow','gk','referee'],a.x1,a.y1);
   return nearest(['ball'],a.x1,a.y1)||nearest(['blue','red','yellow','gk','referee'],a.x1,a.y1);
  }
@@ -1006,7 +1047,7 @@ function home(){
  '<button class="kidtile" onclick="go(\'plan\')"><span class="tileicon">🗓️</span><span class="tilelabel">Mein Plan</span><small>Was machen wir beim Training?</small></button>'+
  '<button class="kidtile" onclick="go(\'messages\')"><span class="tileicon">✉️</span><span class="tilelabel">Nachrichten</span><small>Nachrichten von deinem Trainer</small></button>'+
  '</div><div id="msg-home"></div><div id="fb-home"></div><div id="team-week-home"></div>'+pushCardHtml()+
-  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.15</p>';
+  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.16</p>';
  loadGamePointsHome();
  loadTeamWeekHome();
  loadFeedbackHome();

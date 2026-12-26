@@ -910,3 +910,12 @@ html[data-theme=hafen] .cancelbanner{background:#3a1414;border:1px solid #a33;bo
 html[data-theme=hafen] img.diagram,html[data-theme=hafen] video.episode{border:1px solid var(--g-outline);box-shadow:none}
 html[data-theme=hafen] .webversion{text-align:center;font-size:13px;margin:10px 0 0}
 @media (prefers-reduced-motion:reduce){html[data-theme=hafen] *,html[data-theme=hafen] *::before,html[data-theme=hafen] *::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* Tactical step cards: pitch first, short German caption */
+.deckcard.tactical{padding:16px 14px;justify-content:flex-start}
+.deckcard.tactical .cardicon{width:44px;height:44px}
+.deckcard.tactical h3{font-size:25px}
+.deckcard.tactical p{font-size:17px;line-height:1.35;max-width:34ch}
+.deckcard.tactical .deckpitch{max-width:340px;width:100%}
+.tactical-callout{display:inline-block;background:rgba(7,21,34,.9);border:1px solid #facc15;color:#facc15;border-radius:999px;padding:5px 12px;margin:2px auto 8px;font-size:13px;font-weight:900;letter-spacing:.03em;text-transform:uppercase}
+.deckcard.tactical .designer-legend{justify-content:center;margin:7px 0 0;font-size:12px}
