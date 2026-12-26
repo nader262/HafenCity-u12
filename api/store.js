@@ -597,6 +597,79 @@ async function handleAnalyzer(data, auth, req) {
   throw forbid('unknown analyzer action');
 }
 
+/* ---- Drill extraction worker (coach-only queue) ----
+   The coach app stores extraction requests in coach_store
+   'drill_link_requests' (coach-only above). Since RLS tightening the
+   local queue helper can no longer read that key anonymously, so the
+   same pinned worker key as the analyzer gets narrow actions here:
+   list pending, claim, complete (append to custom_drills + mark done),
+   fail. No other keys are reachable through this path. */
+const DRILL_CARD_ICONS = new Set(['ball','pass','run','eye','goal','cone','team','star',
+  'whistle','shield','speed','heart','pitch','check']);
+async function drillRequests() {
+  const v = await sbGet('drill_link_requests');
+  return (v && Array.isArray(v.requests)) ? v.requests : [];
+}
+async function handleDrillWorker(data, req) {
+  if (!isWorker(req)) throw forbid('worker only');
+  const action = data.action;
+  if (action === 'drill-worker-pending') {
+    const reqs = await drillRequests();
+    return { requests: reqs.filter((r) => r.status === 'pending' || r.status === 'processing')
+      .map((r) => ({ id: r.id, kind: r.kind || 'link', url: r.url || '', note: r.note || '',
+        text: r.text || '', status: r.status, created_at: r.created_at })) };
+  }
+  const reqs = await drillRequests();
+  const r = reqs.find((x) => x.id === data.id);
+  if (!r) { const e = new Error('not found'); e.code = 404; throw e; }
+  if (action === 'drill-worker-claim') {
+    r.status = 'processing'; r.claimed_at = new Date().toISOString();
+    await sbSet('drill_link_requests', { requests: reqs });
+    return { ok: true };
+  }
+  if (action === 'drill-worker-fail') {
+    r.status = 'failed';
+    r.fail_reason = String(data.reason || 'تعذّر استخراج التمرين من الرابط.').slice(0, 1000);
+    r.completed_at = new Date().toISOString();
+    await sbSet('drill_link_requests', { requests: reqs });
+    return { ok: true };
+  }
+  if (action === 'drill-worker-complete') {
+    const d = data.drill || {};
+    if (!d.title) throw forbid('drill title');
+    if (!Array.isArray(d.cards) || d.cards.length < 4 || d.cards.length > 7) throw forbid('cards 4-7');
+    const cards = d.cards.map((c, i) => {
+      const title = String((c && c.title_de) || '').trim();
+      const text = String((c && c.text_de) || '').trim();
+      if (!title || !text || title.length > 60 || text.length > 240) throw forbid('card ' + (i + 1));
+      if (/[\u0600-\u06FF]/.test(title + text)) throw forbid('card german ' + (i + 1));
+      return { step: i + 1, title_de: title, text_de: text,
+        icon: DRILL_CARD_ICONS.has(c.icon) ? c.icon : 'ball' };
+    });
+    const now = new Date().toISOString();
+    const drill = {
+      id: d.id || ('link-' + Date.now().toString(36) + '-' + crypto.randomBytes(4).toString('hex')),
+      title: String(d.title).slice(0, 200), category: d.category || 'أخرى', age: d.age || 'U12',
+      players: d.players || '', equipment: d.equipment || '', duration_min: d.duration_min || '',
+      description_ar: d.description_ar || '', steps_ar: d.steps_ar || '', attention_ar: d.attention_ar || '',
+      description_de: d.description_de || '', steps_de: d.steps_de || '', attention_de: d.attention_de || '',
+      source: r.kind === 'text' ? 'text' : 'link', source_url: r.url || '', source_text: r.text || '',
+      source_language: d.source_language || '', source_title: d.source_title || '',
+      coach_notes: d.coach_notes || '', cards,
+      elements: Array.isArray(d.elements) ? d.elements : [],
+      arrows: Array.isArray(d.arrows) ? d.arrows : [],
+      created_at: now, updated_at: now
+    };
+    const list = (await sbGet('custom_drills')) || [];
+    const next = (Array.isArray(list) ? list : []).filter((x) => x.id !== drill.id).concat([drill]);
+    await sbSet('custom_drills', next);
+    r.status = 'done'; r.drill_id = drill.id; r.title = drill.title; r.completed_at = now;
+    await sbSet('drill_link_requests', { requests: reqs });
+    return { ok: true, drill_id: drill.id, library_size: next.length };
+  }
+  throw forbid('unknown drill worker action');
+}
+
 async function migrateEncrypted() {
   const done = [];
   for (const key of ENCRYPTED_KEYS) {
@@ -678,6 +751,9 @@ module.exports = async (req, res) => {
     }
     if (String(data.action||'').startsWith('analyzer-')) {
       return json(res, 200, await handleAnalyzer(data, auth, req));
+    }
+    if (String(data.action||'').startsWith('drill-worker-')) {
+      return json(res, 200, await handleDrillWorker(data, req));
     }
     if (data.action === 'migrate') {
       if (!auth || auth.role !== 'coach') return json(res, 401, { error: 'coach only' });
