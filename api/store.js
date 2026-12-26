@@ -649,6 +649,59 @@ async function handleDrillWorker(data, req) {
       .map((r) => ({ id: r.id, kind: r.kind || 'link', url: r.url || '', note: r.note || '',
         text: r.text || '', status: r.status, created_at: r.created_at })) };
   }
+  /* Coach-decision restore path (2026-12-26): Nader asked Muse to put the
+     Barcelona pentagon back as the marked drill for 2027-01-05 after a
+     newly extracted drill had been marked instead. The worker key gets two
+     narrow actions only: read the marking state, and mark ONE existing
+     video drill (matched by a unique title fragment) for one session date,
+     clearing custom_next so the kids page shows the video drill again.
+     The custom library itself is never touched. */
+  if (action === 'drill-worker-next-state' || action === 'drill-worker-mark-next') {
+    const plansSummary = async () => {
+      const plans = await sbGet('u12_plans');
+      const list = Array.isArray(plans) ? plans : (plans && Array.isArray(plans.plans) ? plans.plans : []);
+      return list.slice(0, 10).map((p) => ({
+        date: (p && (p.date || p.session_date)) || null,
+        title: (p && p.title) || null,
+        sections: ((p && (p.sections || p.blocks || p.parts)) || []).slice(0, 12)
+          .map((s) => (s && (s.title || s.name || s.heading)) || null)
+      }));
+    };
+    const state = async () => {
+      const custom = await sbGet('custom_next');
+      const video = await sbTable('video_drills?select=id,title,next_session_date&is_next=eq.true&limit=1');
+      const library = (await sbGet('custom_drills')) || [];
+      return {
+        custom_next: custom && custom.drill
+          ? { title: custom.drill.title || null, session_date: custom.session_date || null } : null,
+        video_next: video && video.length ? video[0] : null,
+        library_size: Array.isArray(library) ? library.length : 0,
+        library_titles: (Array.isArray(library) ? library : []).map((d) => d && d.title).filter(Boolean).slice(-5),
+        plans: await plansSummary()
+      };
+    };
+    if (action === 'drill-worker-next-state') return { ok: true, state: await state() };
+    const date = isIsoDate(data.date) && !CANCELLED_SESSIONS.has(data.date) ? data.date : null;
+    if (!date) throw forbid('bad date');
+    const needle = String(data.title_contains || '').trim();
+    if (needle.length < 4 || /[%_\\]/.test(needle)) throw forbid('title_contains');
+    const rows = await sbTable('video_drills?select=id,title&title=ilike.*' +
+      encodeURIComponent(needle) + '*&limit=5');
+    if (!rows || rows.length !== 1) {
+      const e = new Error('title match ' + (rows ? rows.length : 0) + ': ' +
+        (rows || []).map((r) => r.title).join(' | '));
+      e.code = 409; throw e;
+    }
+    const drill = rows[0];
+    const before = await state();
+    await sbSet('custom_next', null);
+    await sbTable('video_drills?is_next=eq.true', { method: 'PATCH',
+      body: { is_next: false, next_session_date: null } });
+    await sbTable('video_drills?id=eq.' + drill.id, { method: 'PATCH',
+      body: { is_next: true, next_session_date: date } });
+    return { ok: true, marked: { id: drill.id, title: drill.title, date },
+      before, after: await state() };
+  }
   const reqs = await drillRequests();
   const r = reqs.find((x) => x.id === data.id);
   if (!r) { const e = new Error('not found'); e.code = 404; throw e; }
