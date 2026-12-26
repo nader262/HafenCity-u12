@@ -734,6 +734,36 @@ function sanitizeTacticalSteps(list) {
       elements, arrows: sanitizePitchArrows(step.arrows, 'ts' + i + 'ar') };
   });
 }
+
+function sanitizeWorkerDrill(d, now) {
+  if (!d || !String(d.title || '').trim()) throw forbid('drill title');
+  if (!Array.isArray(d.cards) || d.cards.length < 4 || d.cards.length > 7) throw forbid('cards 4-7');
+  const cards = d.cards.map((c, i) => {
+    const title = String((c && c.title_de) || '').trim();
+    const text = String((c && c.text_de) || '').trim();
+    if (!title || !text || title.length > 60 || text.length > 240) throw forbid('card ' + (i + 1));
+    if (/[\u0600-\u06FF]/.test(title + text)) throw forbid('card german ' + (i + 1));
+    return { step: i + 1, title_de: title, text_de: text,
+      icon: DRILL_CARD_ICONS.has(c.icon) ? c.icon : 'ball' };
+  });
+  const tactical = sanitizeTacticalSteps(d.tactical_steps);
+  if (!tactical.length) throw forbid('tactical_steps required');
+  return {
+    id: String(d.id || ('link-' + Date.now().toString(36) + '-' + crypto.randomBytes(4).toString('hex'))).slice(0, 100),
+    title: String(d.title).trim().slice(0, 200), category: String(d.category || 'أخرى').slice(0, 80),
+    age: String(d.age || 'U12').slice(0, 40), players: String(d.players || '').slice(0, 80),
+    equipment: String(d.equipment || '').slice(0, 300), duration_min: String(d.duration_min || '').slice(0, 40),
+    description_ar: String(d.description_ar || '').slice(0, 4000), steps_ar: String(d.steps_ar || '').slice(0, 4000),
+    attention_ar: String(d.attention_ar || '').slice(0, 2000), description_de: String(d.description_de || '').slice(0, 2000),
+    steps_de: String(d.steps_de || '').slice(0, 3000), attention_de: String(d.attention_de || '').slice(0, 1500),
+    source: ['link','text','designer'].includes(d.source) ? d.source : 'link',
+    source_url: String(d.source_url || '').slice(0, 1000), source_text: String(d.source_text || '').slice(0, 4000),
+    source_language: String(d.source_language || '').slice(0, 40), source_title: String(d.source_title || '').slice(0, 300),
+    coach_notes: String(d.coach_notes || '').slice(0, 4000), cards, tactical_steps: tactical,
+    elements: sanitizePitchElements(d.elements, 'el'), arrows: sanitizePitchArrows(d.arrows, 'ar'),
+    created_at: now, updated_at: now
+  };
+}
 async function drillRequests() {
   const v = await sbGet('drill_link_requests');
   return (v && Array.isArray(v.requests)) ? v.requests : [];
@@ -833,6 +863,45 @@ async function handleDrillWorker(data, req) {
       custom_next: custom && custom.drill
         ? { title: custom.drill.title || null, session_date: custom.session_date || null } : null,
       video_next: video && video.length ? video[0] : null };
+  }
+
+  /* Curated batch import (2026-12-26): Nader asked for all useful ideas
+     from a coach profile in the library. Worker-only and idempotent by
+     drill id or exact title; touches custom_drills only and never writes
+     custom_next or video_drills.is_next, so the marked drill is safe. */
+  if (action === 'drill-worker-library-titles' || action === 'drill-worker-add-batch') {
+    const list = (await sbGet('custom_drills')) || [];
+    const active = (Array.isArray(list) ? list : []).filter((d) => d && !d._deleted);
+    const markedState = async () => {
+      const custom = await sbGet('custom_next');
+      const video = await sbTable('video_drills?select=id,title,next_session_date&is_next=eq.true&limit=1');
+      return {
+        custom_next: custom && custom.drill
+          ? { title: custom.drill.title || null, session_date: custom.session_date || null } : null,
+        video_next: video && video.length ? video[0] : null
+      };
+    };
+    if (action === 'drill-worker-library-titles') {
+      return { ok: true, library_size: active.length,
+        titles: active.map((d) => d.title).filter(Boolean), marked: await markedState() };
+    }
+    if (!Array.isArray(data.drills) || !data.drills.length || data.drills.length > 12) throw forbid('drills 1-12');
+    const now = new Date().toISOString();
+    const incoming = data.drills.map((d) => sanitizeWorkerDrill(d, now));
+    const seenIds = new Set(active.map((d) => String(d.id)));
+    const seenTitles = new Set(active.map((d) => String(d.title || '').trim().toLowerCase()));
+    const added = [], skipped = [];
+    for (const drill of incoming) {
+      const titleKey = drill.title.trim().toLowerCase();
+      if (seenIds.has(String(drill.id)) || seenTitles.has(titleKey)) { skipped.push(drill.title); continue; }
+      seenIds.add(String(drill.id)); seenTitles.add(titleKey); added.push(drill);
+    }
+    const next = mergeCustomDrills(list, added);
+    if (added.length) await sbSet('custom_drills', next);
+    return { ok: true, added: added.map((d) => ({ id: d.id, title: d.title,
+        tactical_steps: d.tactical_steps.length, cards: d.cards.length })),
+      skipped, library_size: next.filter((d) => d && !d._deleted).length,
+      marked: await markedState() };
   }
   const reqs = await drillRequests();
   const r = reqs.find((x) => x.id === data.id);
