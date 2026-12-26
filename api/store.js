@@ -865,6 +865,50 @@ async function handleDrillWorker(data, req) {
       video_next: video && video.length ? video[0] : null };
   }
 
+  /* Deep-review path (2026-12-26): Nader asked for a full audit of every
+     added drill and its tactical cards. Worker-only read of the whole
+     custom library plus a narrow per-drill update that preserves id,
+     source and created_at, and never writes custom_next or
+     video_drills.is_next, so the marked drill cannot change. */
+  if (action === 'drill-worker-library-full' || action === 'drill-worker-update-drill') {
+    const list = (await sbGet('custom_drills')) || [];
+    const active = (Array.isArray(list) ? list : []).filter((d) => d && !d._deleted);
+    if (action === 'drill-worker-library-full') {
+      return { ok: true, library_size: active.length, drills: active };
+    }
+    const title = String(data.title || '').trim();
+    const matches = active.filter((d) => d.title === title);
+    if (matches.length !== 1) {
+      const e = new Error('drill title match ' + matches.length); e.code = 409; throw e;
+    }
+    const src = data.drill || {};
+    const now = new Date().toISOString();
+    const updated = Object.assign({}, matches[0]);
+    const textFields = ['category','age','players','equipment','duration_min',
+      'description_ar','steps_ar','attention_ar','description_de','steps_de',
+      'attention_de','coach_notes','source_language','source_title'];
+    for (const f of textFields) {
+      if (src[f] != null) updated[f] = String(src[f]).slice(0, 4000);
+    }
+    if (src.cards != null) {
+      if (!Array.isArray(src.cards) || src.cards.length < 4 || src.cards.length > 7) throw forbid('cards 4-7');
+      updated.cards = src.cards.map((c, i) => {
+        const t = String((c && c.title_de) || '').trim();
+        const x = String((c && c.text_de) || '').trim();
+        if (!t || !x || t.length > 60 || x.length > 240) throw forbid('card ' + (i + 1));
+        if (/[\u0600-\u06FF]/.test(t + x)) throw forbid('card german ' + (i + 1));
+        return { step: i + 1, title_de: t, text_de: x,
+          icon: DRILL_CARD_ICONS.has(c.icon) ? c.icon : 'ball' };
+      });
+    }
+    if (src.tactical_steps != null) updated.tactical_steps = sanitizeTacticalSteps(src.tactical_steps);
+    if (src.elements != null) updated.elements = sanitizePitchElements(src.elements, 'el');
+    if (src.arrows != null) updated.arrows = sanitizePitchArrows(src.arrows, 'ar');
+    updated.updated_at = now;
+    await sbSet('custom_drills', mergeCustomDrills(list, [updated]));
+    return { ok: true, drill_id: updated.id, title: updated.title,
+      tactical_steps: (updated.tactical_steps || []).length };
+  }
   /* Curated batch import (2026-12-26): Nader asked for all useful ideas
      from a coach profile in the library. Worker-only and idempotent by
      drill id or exact title; touches custom_drills only and never writes
