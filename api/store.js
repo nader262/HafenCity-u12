@@ -297,17 +297,24 @@ function berlinYesterday() {
   return d.toISOString().slice(0, 10);
 }
 function forbid(msg) { const e = new Error(msg || 'forbidden'); e.code = 403; return e; }
+/* Hall closed for clubs in the winter break: these sessions do not exist.
+   Server-side guard so no plan, RSVP, marked drill or notification can
+   recreate them; the next real session is 2027-01-05. */
+const CANCELLED_SESSIONS = new Set(['2026-12-22','2026-12-24','2026-12-29','2026-12-31']);
 async function handleTable(data, auth, ip) {
   const action = data.action;
   if (action === 'next-drill') {
-    return sbTable('video_drills?select=title,description_de,steps_de,attention_de,image_urls,next_session_date,episode_video_url&is_next=eq.true&limit=1');
+    const rows = await sbTable('video_drills?select=title,description_de,steps_de,attention_de,image_urls,next_session_date,episode_video_url&is_next=eq.true&limit=1');
+    (rows || []).forEach((r) => { if (CANCELLED_SESSIONS.has(r.next_session_date)) r.next_session_date = '2027-01-05'; });
+    return rows;
   }
   if (action === 'next-plan') {
     const floor = berlinYesterday();
     const date = isIsoDate(data.date) && data.date > floor ? data.date : floor;
     const limit = Math.max(1, Math.min(3, Number(data.limit) || 1));
-    return sbTable('training_sessions?select=session_date,title,plan,updated_at&session_date=gte.' +
-      date + '&order=session_date.asc&limit=' + limit);
+    const rows = await sbTable('training_sessions?select=session_date,title,plan,updated_at&session_date=gte.' +
+      date + '&order=session_date.asc&limit=' + (limit + CANCELLED_SESSIONS.size));
+    return (rows || []).filter((r) => !CANCELLED_SESSIONS.has(r.session_date)).slice(0, limit);
   }
   if (action === 'my-rsvps') {
     if (!auth || auth.role !== 'kid') throw forbid('kid only');
@@ -318,7 +325,7 @@ async function handleTable(data, auth, ip) {
     if (!auth || auth.role !== 'kid') throw forbid('kid only');
     if (rateLimited(ip, 'rsvp', 30)) { const e = new Error('rate'); e.code = 429; throw e; }
     const row = data.row || {};
-    if (!isIsoDate(row.session_date) || !['zusage', 'absage'].includes(row.status)) throw forbid('bad rsvp');
+    if (!isIsoDate(row.session_date) || CANCELLED_SESSIONS.has(row.session_date) || !['zusage', 'absage'].includes(row.status)) throw forbid('bad rsvp');
     const days = (Date.parse(row.session_date) - Date.now()) / 86400000;
     if (days < -7 || days > 180) throw forbid('rsvp date range');
     await sbTable('rsvps', { method: 'POST', body: [{
@@ -349,13 +356,13 @@ async function handleTable(data, auth, ip) {
     if (data.id != null) {
       if (!/^\d+$/.test(String(data.id))) throw forbid('bad id');
       await sbTable('video_drills?id=eq.' + data.id, { method: 'PATCH',
-        body: { is_next: true, next_session_date: isIsoDate(data.date) ? data.date : null } });
+        body: { is_next: true, next_session_date: isIsoDate(data.date) && !CANCELLED_SESSIONS.has(data.date) ? data.date : '2027-01-05' } });
     }
     return null;
   }
   if (action === 'coach-plan-publish') {
     const row = data.row || {};
-    if (!isIsoDate(row.session_date) || JSON.stringify(row.plan || {}).length > 200000) throw forbid('bad plan');
+    if (!isIsoDate(row.session_date) || CANCELLED_SESSIONS.has(row.session_date) || JSON.stringify(row.plan || {}).length > 200000) throw forbid('bad plan');
     await sbTable('training_sessions?on_conflict=session_date', { method: 'POST',
       prefer: 'resolution=merge-duplicates,return=minimal', body: [{
       session_date: row.session_date, title: String(row.title || '').slice(0, 200),
