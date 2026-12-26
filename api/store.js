@@ -877,7 +877,9 @@ async function handleDrillWorker(data, req) {
       return { ok: true, library_size: active.length, drills: active };
     }
     const title = String(data.title || '').trim();
-    const matches = active.filter((d) => d.title === title);
+    const byId = String(data.id || '').trim();
+    const matches = byId ? active.filter((d) => String(d.id) === byId)
+      : active.filter((d) => d.title === title);
     if (matches.length !== 1) {
       const e = new Error('drill title match ' + matches.length); e.code = 409; throw e;
     }
@@ -904,6 +906,7 @@ async function handleDrillWorker(data, req) {
     if (src.tactical_steps != null) updated.tactical_steps = sanitizeTacticalSteps(src.tactical_steps);
     if (src.elements != null) updated.elements = sanitizePitchElements(src.elements, 'el');
     if (src.arrows != null) updated.arrows = sanitizePitchArrows(src.arrows, 'ar');
+    if (data.delete === true) updated._deleted = true;
     updated.updated_at = now;
     await sbSet('custom_drills', mergeCustomDrills(list, [updated]));
     return { ok: true, drill_id: updated.id, title: updated.title,
