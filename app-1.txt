@@ -827,7 +827,7 @@ function who(done){
  var show=function(map){
   app.innerHTML='<img class="coachwho" src="coach.jpg" alt="Trainer Nader"><h2 style="text-align:center">Wer bist du? 👋</h2>'+
   '<p class="muted" style="text-align:center">Tippe auf deinen Namen!</p>'+
-  gameCardHtml('1.113 Aufgaben · Melde dich an und sammle Punkte! ⭐')+
+  gameCardHtml('661 Aufgaben · Melde dich an und sammle Punkte! ⭐')+
   '<div class="names">'+PLAYERS.map(function(n,i){
    var reg=!!(map&&map[n]);
    var cols=['linear-gradient(145deg,#4fd2ff,#1288C7)','linear-gradient(145deg,#2ee6a8,#0da678)',
@@ -1079,12 +1079,12 @@ function loadGamePointsHome(){
   if(days.indexOf(iso(d))<0)d.setDate(d.getDate()-1);
   while(days.indexOf(iso(d))>=0){streak++;d.setDate(d.getDate()-1)}
   var wk=wrows&&wrows.length?wrows[0].value:null;
-  var txt='⭐ Deine Punkte: '+total+' · '+answered+'/1.113 Aufgaben';
+  var txt='⭐ Deine Punkte: '+total+' · '+answered+'/661 Aufgaben';
   if(streak>0)txt+=' · 🔥 '+streak+(streak===1?' Tag':' Tage')+' Serie';
   if(wk&&typeof wk.round==='number')txt+=' · 🏆 Wochen-Challenge: Runde '+wk.round;
   txt+=' · Weiter spielen!';
   el.textContent=txt;
- }).catch(function(){el.textContent='1.113 Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.'});
+ }).catch(function(){el.textContent='661 Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.'});
 }
 
 /* Team der Woche: groesster Fortschritt der letzten 7 Tage
@@ -1162,14 +1162,14 @@ function home(){
    (next.frei?'<p><span class="badge">freiwilliges Ferientraining</span></p>':'')+'</div>';
  }
  app.innerHTML='<div class="coachcard"><img src="coach.jpg" alt="Trainer Nader"><div><h2>Hallo, '+esc(me)+'! ⚽</h2><p>Dein Trainer Nader ist da! Bereit fürs Training? 💪</p></div></div>'+
- (me===TEST_NAME?'<div class="testmode">🧪 Test-Modus</div>':'')+when+'<div id="events-home"></div>'+gameCardHtml('<span id="game-points">1.113 Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.</span>')+
+ (me===TEST_NAME?'<div class="testmode">🧪 Test-Modus</div>':'')+when+'<div id="events-home"></div>'+gameCardHtml('<span id="game-points">661 Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.</span>')+
  '<button class="bigbtn trainingbig" onclick="go(\'training\')">🏃 Training ansehen</button><div class="kidtiles">'+
  '<button class="kidtile" onclick="go(\'training\')"><span class="tileicon">🏃</span><span class="tilelabel">Unser Training</span><small>Die Übung von deinem Trainer</small></button>'+
  '<button class="kidtile" onclick="go(\'anmeldung\')"><span class="tileicon">✅</span><span class="tilelabel">Anmeldung</span><small>Bist du beim Training dabei?</small></button>'+
  '<button class="kidtile" onclick="go(\'plan\')"><span class="tileicon">🗓️</span><span class="tilelabel">Mein Plan</span><small>Was machen wir beim Training?</small></button>'+
  '<button class="kidtile" onclick="go(\'messages\')"><span class="tileicon">✉️</span><span class="tilelabel">Nachrichten</span><small>Nachrichten von deinem Trainer</small></button>'+
  '</div><div id="msg-home"></div><div id="fb-home"></div><div id="team-week-home"></div>'+pushCardHtml()+
-  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.25</p>';
+  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.26</p>';
  loadGamePointsHome();
  loadEventsHome();
  loadTeamWeekHome();
