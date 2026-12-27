@@ -950,6 +950,44 @@ async function handleDrillWorker(data, req) {
       skipped, library_size: next.filter((d) => d && !d._deleted).length,
       marked: await markedState() };
   }
+  /* Coach-approved session plan (2026-12-27): worker may upsert ONE
+     coach-only plan into u12_plans. It never writes training_sessions,
+     custom_next, or video_drills.is_next, so nothing is published to
+     boys/parents and the marked drill cannot change. */
+  if (action === 'drill-worker-plan-upsert') {
+    const p = data.plan || {};
+    if (!p.id || !isIsoDate(p.date) || CANCELLED_SESSIONS.has(p.date)) throw forbid('plan date');
+    if (!Array.isArray(p.blocks) || !p.blocks.length || p.blocks.length > 12) throw forbid('plan blocks');
+    const clean = (v, n) => String(v || '').slice(0, n || 2000);
+    const blocks = p.blocks.map((b) => ({
+      kind: clean(b && b.kind, 120), minutes: Math.max(1, Math.min(90, +((b && b.minutes) || 10))),
+      title: clean(b && b.title, 200), desc_ar: clean(b && b.desc_ar, 2000),
+      desc_de: clean(b && b.desc_de, 2000), equipment: clean(b && b.equipment, 500),
+      drillId: clean(b && b.drillId, 120), drillTitle: clean(b && b.drillTitle, 200)
+    }));
+    const total = blocks.reduce((s, b) => s + b.minutes, 0);
+    if (total !== (+p.minutes || 90)) throw forbid('plan total ' + total);
+    const now = new Date().toISOString();
+    const plan = {
+      id: clean(p.id, 120), date: p.date, focus: clean(p.focus, 120),
+      minutes: +p.minutes || 90, count: clean(p.count, 20), title: clean(p.title, 200),
+      equipment: clean(p.equipment, 1000), alternatives: clean(p.alternatives, 2000),
+      blocks, updated_at: now
+    };
+    const existing = await sbGet('u12_plans');
+    const list = Array.isArray(existing) ? existing : [];
+    const next = list.filter((x) => x && x.id !== plan.id);
+    next.push(plan);
+    await sbSet('u12_plans', next);
+    const custom = await sbGet('custom_next');
+    const video = await sbTable('video_drills?select=id,title,next_session_date&is_next=eq.true&limit=1');
+    return { ok: true, plan: { id: plan.id, date: plan.date, title: plan.title,
+      blocks: blocks.map((b) => ({ kind: b.kind, minutes: b.minutes, title: b.title })) },
+      plans_size: next.length,
+      custom_next: custom && custom.drill
+        ? { title: custom.drill.title || null, session_date: custom.session_date || null } : null,
+      video_next: video && video.length ? video[0] : null };
+  }
   const reqs = await drillRequests();
   const r = reqs.find((x) => x.id === data.id);
   if (!r) { const e = new Error('not found'); e.code = 404; throw e; }
