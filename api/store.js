@@ -16,7 +16,7 @@ const SB = process.env.STORE_SB_BASE || 'https://opomryumeppnrzeoopfc.supabase.c
    service_role JWT also needs Authorization: Bearer. */
 const SB_KEY = process.env.SUPABASE_SECRET_KEY || '';
 function sbHeaders(extra) {
-  const h = Object.assign({ apikey: SB_KEY }, extra || {});
+  const h = Object.assign({ apikey: SB_KEY, 'Accept-Encoding': 'gzip' }, extra || {});
   if (SB_KEY && !SB_KEY.startsWith('sb_')) h.Authorization = 'Bearer ' + SB_KEY;
   return h;
 }
@@ -87,6 +87,24 @@ async function sbGet(key) {
   const row = await sbGetRaw(key);
   return row ? decryptValue(row.value) : null;
 }
+/* Egress guard for large, rarely-changing rows: validate with a tiny
+   updated_at-only read, reuse this function instance's decrypted copy
+   when unchanged. Correctness is preserved because any write changes
+   updated_at; a cold instance simply fetches once. */
+const largeRowCache = new Map();
+async function sbGetLarge(key) {
+  const r = await fetch(SB + 'coach_store?select=updated_at&key=eq.' + encodeURIComponent(key),
+    { headers: sbHeaders() });
+  if (!r.ok) throw new Error('db ' + r.status);
+  const meta = await r.json();
+  const updatedAt = meta && meta.length ? meta[0].updated_at : null;
+  const hit = largeRowCache.get(key);
+  if (hit && hit.updatedAt === updatedAt) return hit.value;
+  const row = await sbGetRaw(key);
+  const value = row ? decryptValue(row.value) : null;
+  largeRowCache.set(key, { updatedAt: row ? row.updated_at : updatedAt, value });
+  return value;
+}
 async function sbSet(key, value) {
   const stored = ENCRYPTED_KEYS.has(key) ? encryptValue(value) : value;
   const r = await fetch(SB + 'coach_store?on_conflict=key', {
@@ -96,6 +114,7 @@ async function sbSet(key, value) {
     body: JSON.stringify([{ key, value: stored, updated_at: new Date().toISOString() }])
   });
   if (!r.ok) throw new Error('db write ' + r.status);
+  largeRowCache.delete(key);
 }
 async function sbLike(prefix) {
   const r = await fetch(SB + 'coach_store?select=key,value,updated_at&key=like.' + encodeURIComponent(prefix + '*'),
@@ -516,7 +535,7 @@ async function deleteObject(path) {
   return true;
 }
 async function analyzerJobs() {
-  const v = await sbGet('analyzer_jobs');
+  const v = await sbGetLarge('analyzer_jobs');
   return (v && Array.isArray(v.jobs)) ? v.jobs : [];
 }
 async function saveAnalyzerJobs(jobs) { await sbSet('analyzer_jobs', { jobs: jobs.slice(-20) }); }
@@ -765,7 +784,7 @@ function sanitizeWorkerDrill(d, now) {
   };
 }
 async function drillRequests() {
-  const v = await sbGet('drill_link_requests');
+  const v = await sbGetLarge('drill_link_requests');
   return (v && Array.isArray(v.requests)) ? v.requests : [];
 }
 async function handleDrillWorker(data, req) {
@@ -786,7 +805,7 @@ async function handleDrillWorker(data, req) {
      The custom library itself is never touched. */
   if (action === 'drill-worker-next-state' || action === 'drill-worker-mark-next') {
     const plansSummary = async () => {
-      const plans = await sbGet('u12_plans');
+      const plans = await sbGetLarge('u12_plans');
       const list = Array.isArray(plans) ? plans : (plans && Array.isArray(plans.plans) ? plans.plans : []);
       return list.slice(0, 10).map((p) => ({
         date: (p && (p.date || p.session_date)) || null,
@@ -798,7 +817,7 @@ async function handleDrillWorker(data, req) {
     const state = async () => {
       const custom = await sbGet('custom_next');
       const video = await sbTable('video_drills?select=id,title,next_session_date&is_next=eq.true&limit=1');
-      const library = (await sbGet('custom_drills')) || [];
+      const library = (await sbGetLarge('custom_drills')) || [];
       return {
         custom_next: custom && custom.drill
           ? { title: custom.drill.title || null, session_date: custom.session_date || null } : null,
@@ -842,7 +861,7 @@ async function handleDrillWorker(data, req) {
     if (title.length < 4) throw forbid('title');
     const tacticalSteps = sanitizeTacticalSteps(data.tactical_steps);
     if (!tacticalSteps.length) throw forbid('tactical_steps required');
-    const list = (await sbGet('custom_drills')) || [];
+    const list = (await sbGetLarge('custom_drills')) || [];
     const matches = (Array.isArray(list) ? list : []).filter((d) => d && d.title === title && !d._deleted);
     if (matches.length !== 1) {
       const e = new Error('drill title match ' + matches.length); e.code = 409; throw e;
@@ -871,7 +890,7 @@ async function handleDrillWorker(data, req) {
      source and created_at, and never writes custom_next or
      video_drills.is_next, so the marked drill cannot change. */
   if (action === 'drill-worker-library-full' || action === 'drill-worker-update-drill') {
-    const list = (await sbGet('custom_drills')) || [];
+    const list = (await sbGetLarge('custom_drills')) || [];
     const active = (Array.isArray(list) ? list : []).filter((d) => d && !d._deleted);
     if (action === 'drill-worker-library-full') {
       return { ok: true, library_size: active.length, drills: active };
@@ -959,7 +978,7 @@ async function handleDrillWorker(data, req) {
      drill id or exact title; touches custom_drills only and never writes
      custom_next or video_drills.is_next, so the marked drill is safe. */
   if (action === 'drill-worker-library-titles' || action === 'drill-worker-add-batch') {
-    const list = (await sbGet('custom_drills')) || [];
+    const list = (await sbGetLarge('custom_drills')) || [];
     const active = (Array.isArray(list) ? list : []).filter((d) => d && !d._deleted);
     const markedState = async () => {
       const custom = await sbGet('custom_next');
@@ -1016,7 +1035,7 @@ async function handleDrillWorker(data, req) {
       equipment: clean(p.equipment, 1000), alternatives: clean(p.alternatives, 2000),
       blocks, updated_at: now
     };
-    const existing = await sbGet('u12_plans');
+    const existing = await sbGetLarge('u12_plans');
     const list = Array.isArray(existing) ? existing : [];
     const next = list.filter((x) => x && x.id !== plan.id);
     next.push(plan);
@@ -1072,7 +1091,7 @@ async function handleDrillWorker(data, req) {
       arrows: sanitizePitchArrows(d.arrows, 'ar'),
       created_at: now, updated_at: now
     };
-    const list = (await sbGet('custom_drills')) || [];
+    const list = (await sbGetLarge('custom_drills')) || [];
     const next = mergeCustomDrills(list, [drill]);
     await sbSet('custom_drills', next);
     r.status = 'done'; r.drill_id = drill.id; r.title = drill.title; r.completed_at = now;
