@@ -921,3 +921,28 @@ html[data-theme=hafen] .webversion{text-align:center;font-size:13px;margin:10px 
 .deckcard.tactical .designer-legend{justify-content:center;margin:7px 0 0;font-size:12px}
 
 .eventcard{margin-top:12px}
+
+/* ===== A Matchday for kids (2.21): dark navy + pitch green, same as coach 4.58 ===== */
+html[data-theme=hafen]{--pagebg:#04101f;--g-bg:#04101f;--g-surface:#0a2440;--g-container:#0b2038;--g-container-high:#102c4a;--g-text:#f2f7f4;--g-muted:#a9c2b4;--g-outline:#1e4a3a;--g-primary:#16a34a;--g-focus:#2ee06f;--g-gold:#2ee06f;--sky:#2ee06f;--sky2:#16a34a;--grad:linear-gradient(135deg,#2ee06f,#16a34a);--grad-navy:#0a2440}
+html[data-theme=hafen] body{background:radial-gradient(120% 50% at 85% -5%,rgba(22,163,74,.28) 0%,rgba(4,16,31,0) 55%),linear-gradient(165deg,#071a30 0%,#04101f 55%,#03101c 100%)}
+html[data-theme=hafen] header{background:#05182e;border-bottom:2px solid rgba(46,224,111,.55)}
+html[data-theme=hafen] .card,html[data-theme=hafen] .datecard,html[data-theme=hafen] .msgcard,html[data-theme=hafen] .nextcard,html[data-theme=hafen] .hero,html[data-theme=hafen] .coachcard,html[data-theme=hafen] .kidtile,html[data-theme=hafen] .namebtn{border:1px solid rgba(46,224,111,.22);border-radius:18px}
+html[data-theme=hafen] .bigbtn,html[data-theme=hafen] .btn{background:linear-gradient(135deg,#2ee06f,#16a34a);color:#04150a;border:0;min-height:56px;font-weight:800}
+html[data-theme=hafen] .bigbtn.sky,html[data-theme=hafen] .bigbtn.navy{background:#102c4a;color:#eaf6ee;border:1px solid rgba(46,224,111,.35)}
+html[data-theme=hafen] .bigbtn.gamecard{background:linear-gradient(120deg,#0b5d3b 0%,#16a34a 55%,#2ee06f 130%);border:1px solid rgba(46,224,111,.6);color:#fff}
+html[data-theme=hafen] .nextcard .badge{background:rgba(46,224,111,.16);border:1px solid rgba(46,224,111,.45);color:#7bf0a8}
+html[data-theme=hafen] .chip.on,html[data-theme=hafen] .rate button.on,html[data-theme=hafen] .attbtns button.on{background:#16a34a;color:#fff}
+html[data-theme=hafen] .pindots span.on{background:#2ee06f}
+html[data-theme=hafen] .pad button.fn{color:#2ee06f}
+html[data-theme=hafen] .themeopt.on{border-color:#2ee06f;box-shadow:0 0 0 3px rgba(46,224,111,.35)}
+html[data-theme=hafen] .msgitem.unread{border-color:#2ee06f}
+html[data-theme=hafen] .testmode{border-color:rgba(46,224,111,.55);color:#7bf0a8}
+/* solid full-width bottom nav */
+html[data-theme=hafen] .bottomnav{left:0;right:0;bottom:0;border-radius:0;background:#04101f!important;border:0;border-top:1px solid rgba(46,224,111,.35);padding-bottom:env(safe-area-inset-bottom)}
+html[data-theme=hafen] .bottomnav button{min-height:60px;color:#a9c2b4}
+html[data-theme=hafen] .bottomnav button.on{background:linear-gradient(135deg,#2ee06f,#16a34a);color:#04150a;border-radius:0}
+/* one-hand touch targets 52px+ */
+html[data-theme=hafen] .back,html[data-theme=hafen] .logout,html[data-theme=hafen] .chip,html[data-theme=hafen] .themeopt{min-height:52px}
+html[data-theme=hafen] select,html[data-theme=hafen] input[type=text],html[data-theme=hafen] input[type=date],html[data-theme=hafen] input[type=number],html[data-theme=hafen] input[type=url],html[data-theme=hafen] textarea{min-height:52px;font-size:16px;background:#071c33;border:1px solid rgba(46,224,111,.35);color-scheme:dark}
+html[data-theme=hafen] .kidtile:active{border-color:#2ee06f;background:rgba(22,163,74,.18)}
+html,body{overflow-x:clip!important}
