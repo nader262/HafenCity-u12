@@ -289,10 +289,6 @@ body>p a{display:inline-block;background:#1c1c22;color:#0381fe;font-weight:700;t
 .tk-winbig{font-size:25px;font-weight:900;margin:4px 0;text-shadow:0 1px 0 rgba(255,255,255,.5)}
 .tk-winstars{font-size:44px;letter-spacing:8px;margin:2px 0;text-shadow:0 3px 4px rgba(0,0,0,.3)}
 .tk-win .tk-muted{color:inherit;font-weight:700}
-.tk-confetti{font-size:26px}
-.tk-confetti span{display:inline-block;animation:tkfall 1.2s ease-in-out infinite alternate;margin:0 3px}
-@keyframes tkfall{from{transform:translateY(-5px) rotate(-10deg) scale(1)}to{transform:translateY(6px) rotate(10deg) scale(1.15)}}
-@media (prefers-reduced-motion:reduce){.tk-st-current,.tk-herokid,.tk-stlabel,.tk-confetti span{animation:none}}
 
 /* ---- Sport-Stil (2026-12-24): Anzeigetafel, Rasen, Fußbälle ---- */
 .tk-candy{background:#0a2a5e;border-radius:28px}
@@ -393,7 +389,6 @@ body>p a{display:inline-block;background:#1c1c22;color:#0381fe;font-weight:700;t
 .tk-duptag,.tk-besttag{display:block;margin-top:6px;text-align:center;font-size:11.5px;font-weight:900;border-radius:999px;padding:3px 7px}
 .tk-duptag{background:#0a2a5e;color:#ffd166;border:2px solid #ffd166}
 .tk-besttag{background:#ffb703;color:#4a3200}
-.tk-packconfetti{text-align:center;font-size:26px;margin:6px 0}
 .tk-albumbar{height:18px;border-radius:999px;background:rgba(255,255,255,.9);overflow:hidden;margin:10px 0 12px}
 .tk-albumbar i{display:block;height:100%;background:linear-gradient(90deg,#40c057,#ffd43b);border-radius:999px;transition:width .4s ease}
 .tk-albumtabs{display:flex;gap:8px;margin-bottom:12px}
@@ -478,3 +473,82 @@ body>p a{display:inline-block;background:#1c1c22;color:#0381fe;font-weight:700;t
 .tk-modebtn-on{outline-color:#2ee06f;background:#0d3325}
 .tk-navbtn{min-height:56px}
 .tk-candyjump{min-height:52px}
+
+@keyframes tkFlood{0%,100%{background-position:0% 0%,100% 0%,0 0}50%{background-position:16% 5%,84% 3%,0 0}}
+@keyframes tkBounce{0%,100%{transform:translateY(0) rotate(0)}35%{transform:translateY(-10px) rotate(16deg)}60%{transform:translateY(0) scale(1.06,.92)}}
+@keyframes tkPulse{0%,100%{box-shadow:0 0 0 0 rgba(46,224,111,.45)}50%{box-shadow:0 0 0 9px rgba(46,224,111,0)}}
+@keyframes tkFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+html{background:#04101f}
+body{background:radial-gradient(70% 30% at 10% -3%,rgba(125,211,252,.28),rgba(4,16,31,0) 62%),radial-gradient(70% 30% at 94% -3%,rgba(46,224,111,.32),rgba(4,16,31,0) 62%),linear-gradient(165deg,#08203c,#04101f 58%,#03101c);background-size:140% 140%,140% 140%,100% 100%;animation:tkFlood 9s ease-in-out infinite;color:#f2f7f4}
+body>p a,.tk-shell a{color:#2ee06f}
+body>p a{display:inline-flex;align-items:center;min-height:52px;padding:12px 20px;background:#0b2038;border:1px solid rgba(46,224,111,.5);border-radius:999px;font-size:16px;box-sizing:border-box;white-space:nowrap}
+.tk-ball{display:inline-block;animation:tkBounce 2.2s ease-in-out infinite}
+.tk-head h1{font-size:36px}
+.tk-scorebar{background:#0b2038;border:1px solid rgba(46,224,111,.35);min-height:52px}
+.tk-namebtn,.tk-testbtn{min-height:64px;font-size:19px;border-radius:24px;border:1px solid rgba(46,224,111,.3);background:#0b2038;transition:transform .16s ease}
+.tk-namebtn:active,.tk-testbtn:active,.tk-option:active,.tk-navbtn:active,.tk-modebtn:active{transform:scale(.97)}
+.tk-namegrid .tk-namebtn:nth-child(4n+1){border-color:rgba(46,224,111,.65)}
+.tk-namegrid .tk-namebtn:nth-child(4n+2){border-color:rgba(125,211,252,.65)}
+.tk-namegrid .tk-namebtn:nth-child(4n+3){border-color:rgba(250,204,21,.6)}
+.tk-namegrid .tk-namebtn:nth-child(4n){border-color:rgba(244,114,182,.55)}
+.tk-back,.tk-logout,.tk-navbtn,.tk-tool{min-height:52px}
+.tk-option{min-height:60px;font-size:17px;border-radius:22px;background:#0b2038;border:1px solid rgba(125,211,252,.25);transition:transform .16s ease}
+.tk-next{min-height:60px;font-size:18px;font-weight:900;background:linear-gradient(120deg,#16a34a,#2ee06f);color:#04150a;animation:tkPulse 2.2s ease-in-out infinite}
+.tk-pitchwrap{border:2px solid rgba(46,224,111,.55);border-radius:28px;overflow:hidden;box-shadow:0 18px 44px rgba(0,0,0,.45),0 0 34px rgba(22,163,74,.28);animation:tkFloat 6s ease-in-out infinite;background:#063d2a}
+.tk-boardlabel{font-weight:900;color:#7bf0a8}
+.tk-legend{background:#052e22;font-size:13px}
+.tk-candy,.tk-extra,.tk-pinbox,.tk-startbox{background:#0b2038}
+@media (prefers-reduced-motion:reduce){body,.tk-ball,.tk-next,.tk-pitchwrap{animation:none!important}.tk-namebtn,.tk-option{transition:none}}
+
+/* ===== neumorphic-sky-224 (Spiel klug): dark navy, strong transparent
+   dual Neumorphic shadows, sky blue instead of orange/gold accents.
+   CSS-only: tactical board in every question stays, no confetti, no sound. ===== */
+:root{--neu-shadow:-9px -9px 20px rgba(147,213,253,.26),11px 13px 26px rgba(0,2,12,.68);--neu-shadow-sm:-6px -6px 14px rgba(147,213,253,.24),8px 9px 18px rgba(0,2,12,.62);--neu-inset:inset -5px -5px 12px rgba(147,213,253,.20),inset 7px 8px 16px rgba(0,2,12,.60);--neu-surface:linear-gradient(145deg,#0c2748,#081e38)}
+html{background:#06182e}
+body{background:radial-gradient(70% 30% at 10% -3%,rgba(56,189,248,.30),rgba(6,24,46,0) 62%),radial-gradient(70% 30% at 94% -3%,rgba(14,165,233,.24),rgba(6,24,46,0) 62%),linear-gradient(165deg,#08203c,#06182e 58%,#041222);color:#f2f8ff}
+body>p a,.tk-shell a{color:#38bdf8}
+body>p a{background:var(--neu-surface);border:1px solid rgba(56,189,248,.5);box-shadow:var(--neu-shadow-sm)}
+.tk-scorebar{background:var(--neu-surface);border:1px solid rgba(125,211,252,.30);box-shadow:var(--neu-shadow-sm);color:#f2f8ff}
+.tk-namebtn,.tk-testbtn{background:var(--neu-surface);border:1px solid rgba(125,211,252,.32);box-shadow:var(--neu-shadow-sm);color:#f2f8ff}
+.tk-namegrid .tk-namebtn:nth-child(4n+1){border-color:rgba(56,189,248,.75)}
+.tk-namegrid .tk-namebtn:nth-child(4n+2){border-color:rgba(125,211,252,.70)}
+.tk-namegrid .tk-namebtn:nth-child(4n+3){border-color:rgba(14,165,233,.75)}
+.tk-namegrid .tk-namebtn:nth-child(4n){border-color:rgba(186,230,253,.60)}
+.tk-option{background:var(--neu-surface);border:1px solid rgba(125,211,252,.32);box-shadow:var(--neu-shadow-sm);color:#f2f8ff}
+.tk-option:not([aria-disabled=true]):hover{border-color:#38bdf8;background:linear-gradient(145deg,#0e2c4f,#0a2340)}
+.tk-letter{background:#0284c7;color:#fff}
+.tk-option.tk-hit{background:#0d3325;color:#eafff2;border-color:#2ee06f;box-shadow:var(--neu-inset)}
+.tk-option.tk-hit .tk-letter{background:#16a34a;color:#fff}
+.tk-option.tk-miss{background:#3a2f10;color:#fff7e0;border-color:#d9a400;box-shadow:var(--neu-inset)}
+.tk-option.tk-miss .tk-letter{background:#d9a400;color:#1c1c22}
+.tk-next{background:linear-gradient(135deg,#38bdf8,#0284c7);color:#04263f;box-shadow:var(--neu-shadow-sm),0 10px 24px rgba(14,165,233,.35)}
+@keyframes tkPulse{0%,100%{box-shadow:var(--neu-shadow-sm),0 0 0 0 rgba(56,189,248,.45)}50%{box-shadow:var(--neu-shadow-sm),0 0 0 9px rgba(56,189,248,0)}}
+.tk-pitchwrap{border:2px solid rgba(56,189,248,.60);box-shadow:var(--neu-shadow),0 0 34px rgba(14,165,233,.30)}
+.tk-boardlabel{color:#7dd3fc}
+.tk-candy,.tk-extra,.tk-pinbox,.tk-startbox,.tk-summary,.tk-results{background:var(--neu-surface);border:1px solid rgba(125,211,252,.26);box-shadow:var(--neu-shadow);color:#f2f8ff}
+.tk-hcbig{background:linear-gradient(145deg,#0c2748,#075985);border:2px solid #38bdf8;box-shadow:var(--neu-shadow)}
+.tk-hccard,.tk-hcstory{background:var(--neu-surface);border:1px solid rgba(125,211,252,.26);box-shadow:var(--neu-shadow-sm);color:#f2f8ff}
+.tk-hcnew{background:#38bdf8;color:#04263f}
+.tk-hckicker{color:#7dd3fc}
+.tk-hctext{color:#b7cfe6}
+.tk-hcplay{background:linear-gradient(135deg,#38bdf8,#0284c7);color:#04263f;box-shadow:var(--neu-shadow-sm)}
+.tk-hcpts{color:#7dd3fc}
+.tk-hcbadge{background:#0e2c4f;color:#7dd3fc;box-shadow:var(--neu-inset)}
+.tk-hcbadge-blue{color:#38bdf8}
+.tk-hclion{border-color:#38bdf8;background:#0e2c4f;box-shadow:var(--neu-shadow-sm)}
+.tk-hcarrow{background:linear-gradient(135deg,#38bdf8,#0284c7);color:#04263f;box-shadow:var(--neu-shadow-sm)}
+.tk-live,.tk-herotag{background:#0284c7;color:#fff}
+.tk-candypills span:first-child{background:#0284c7;color:#fff;border-color:#38bdf8}
+.tk-candyhead{border-bottom-color:#38bdf8}
+.tk-stadhead>div,.tk-stadicon{border-color:#38bdf8}
+.tk-st-current{border-color:#38bdf8;box-shadow:0 0 0 5px rgba(56,189,248,.85),var(--neu-shadow-sm)}
+.tk-albumtab-on{background:#0284c7;color:#fff}
+.tk-modebtn{background:var(--neu-surface);border:1px solid rgba(125,211,252,.30);box-shadow:var(--neu-shadow-sm);color:#f2f8ff}
+.tk-modebtn-on{outline-color:#38bdf8;background:#0a2f4d}
+.tk-navbtn,.tk-back,.tk-logout,.tk-tool,.tk-secondary{background:var(--neu-surface);border:1px solid rgba(125,211,252,.30);box-shadow:var(--neu-shadow-sm);color:#f2f8ff}
+.tk-select{background:#081e38;border:2px solid rgba(125,211,252,.35);box-shadow:var(--neu-inset);color:#f2f8ff}
+.tk-badge-got{border-color:#38bdf8}
+@media (prefers-reduced-motion:reduce){body,.tk-ball,.tk-next,.tk-pitchwrap{animation:none!important}.tk-namebtn,.tk-option{transition:none}}
+.tk-names{grid-template-columns:repeat(2,minmax(0,1fr))}
+.tk-namebtn{min-width:0;flex-direction:column;align-items:center;text-align:center;justify-content:center}
+.tk-testbtn{min-width:0}

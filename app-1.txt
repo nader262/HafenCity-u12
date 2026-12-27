@@ -1061,7 +1061,7 @@ function disablePush(){
 }
 
 /* ================= Home ================= */
-function gameCardHtml(sub){return '<a class="bigbtn pulse gamecard" style="display:block;text-decoration:none" href="spiel-klug/">🧠 Spiel klug! Taktik-Spiel<small>'+sub+'</small></a>'}
+function gameCardHtml(sub){return '<a class="bigbtn pulse gamecard" style="display:block;text-decoration:none" href="spiel-klug/"><span class="playball" aria-hidden="true">⚽</span> Spielen! <span class="playname">Spiel klug!</span><small>'+sub+'</small></a>'}
 function loadGamePointsHome(){
  var el=document.getElementById('game-points');if(!el||!me)return;
  var key='spiel_klug_score_'+me.toLowerCase().replace(/[^a-z0-9]+/g,'_');
@@ -1163,13 +1163,13 @@ function home(){
  }
  app.innerHTML='<div class="coachcard"><img src="coach.jpg" alt="Trainer Nader"><div><h2>Hallo, '+esc(me)+'! ⚽</h2><p>Dein Trainer Nader ist da! Bereit fürs Training? 💪</p></div></div>'+
  (me===TEST_NAME?'<div class="testmode">🧪 Test-Modus</div>':'')+when+'<div id="events-home"></div>'+gameCardHtml('<span id="game-points">1.113 Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.</span>')+
- '<div class="kidtiles">'+
+ '<button class="bigbtn trainingbig" onclick="go(\'training\')">🏃 Training ansehen</button><div class="kidtiles">'+
  '<button class="kidtile" onclick="go(\'training\')"><span class="tileicon">🏃</span><span class="tilelabel">Unser Training</span><small>Die Übung von deinem Trainer</small></button>'+
  '<button class="kidtile" onclick="go(\'anmeldung\')"><span class="tileicon">✅</span><span class="tilelabel">Anmeldung</span><small>Bist du beim Training dabei?</small></button>'+
  '<button class="kidtile" onclick="go(\'plan\')"><span class="tileicon">🗓️</span><span class="tilelabel">Mein Plan</span><small>Was machen wir beim Training?</small></button>'+
  '<button class="kidtile" onclick="go(\'messages\')"><span class="tileicon">✉️</span><span class="tilelabel">Nachrichten</span><small>Nachrichten von deinem Trainer</small></button>'+
  '</div><div id="msg-home"></div><div id="fb-home"></div><div id="team-week-home"></div>'+pushCardHtml()+
-  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.22</p>';
+  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.24</p>';
  loadGamePointsHome();
  loadEventsHome();
  loadTeamWeekHome();

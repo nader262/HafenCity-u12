@@ -950,3 +950,74 @@ html,body{overflow-x:clip!important}
 /* ===== Review fixes kids (2.22): single active nav, bigger back ===== */
 html[data-theme=hafen] .bottomnav button{transition:none}
 html[data-theme=hafen] .back{min-height:56px;padding-inline:22px;font-size:17px;font-weight:800}
+
+/* ===== Live stadium motion kids (2.23): no confetti, no sound ===== */
+@keyframes hcFlood{0%,100%{background-position:0% 0%,100% 0%,0 0}50%{background-position:18% 6%,82% 4%,0 0}}
+@keyframes hcFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-5px)}}
+@keyframes hcBounce{0%,100%{transform:translateY(0) rotate(0)}35%{transform:translateY(-12px) rotate(18deg)}60%{transform:translateY(0) scale(1.06,.92)}}
+@keyframes hcPulse{0%,100%{box-shadow:0 0 0 0 rgba(46,224,111,.45),0 14px 34px rgba(22,163,74,.35);transform:scale(1)}50%{box-shadow:0 0 0 10px rgba(46,224,111,0),0 18px 40px rgba(22,163,74,.5);transform:scale(1.015)}}
+html[data-theme=hafen] body{background:radial-gradient(70% 34% at 12% -4%,rgba(125,211,252,.30),rgba(4,16,31,0) 62%),radial-gradient(70% 34% at 92% -4%,rgba(46,224,111,.34),rgba(4,16,31,0) 62%),linear-gradient(165deg,#08203c 0%,#04101f 55%,#03101c 100%);background-size:140% 140%,140% 140%,100% 100%;animation:hcFlood 9s ease-in-out infinite}
+html[data-theme=hafen] header{background:linear-gradient(120deg,rgba(10,36,64,.96),rgba(5,24,46,.96));box-shadow:0 10px 30px rgba(0,0,0,.35)}
+html[data-theme=hafen] .ball{display:inline-block;animation:hcBounce 2.4s ease-in-out infinite}
+html[data-theme=hafen] .coachcard{animation:hcFloat 5s ease-in-out infinite;border-radius:26px;background:linear-gradient(135deg,#0b2a4a,#0a3d2e)}
+html[data-theme=hafen] .coachcard h2{font-size:30px;line-height:1.08}
+html[data-theme=hafen] .bigbtn.gamecard{animation:hcPulse 2.2s ease-in-out infinite;font-size:30px;font-weight:900;min-height:96px;border-radius:28px;padding:24px 20px}
+html[data-theme=hafen] .bigbtn.gamecard small{font-size:16px;font-weight:700;margin-top:6px}
+html[data-theme=hafen] .playball{display:inline-block;animation:hcBounce 1.8s ease-in-out infinite}
+html[data-theme=hafen] .bigbtn.trainingbig{width:100%;min-height:68px;font-size:21px;font-weight:900;border-radius:24px;margin:12px 0 2px;background:linear-gradient(120deg,#102c4a,#0b5d3b);color:#fff;border:1px solid rgba(46,224,111,.55)}
+html[data-theme=hafen] .kidtile,html[data-theme=hafen] .namebtn,html[data-theme=hafen] .card{border-radius:24px;transition:transform .16s ease,border-color .16s ease,background .16s ease}
+html[data-theme=hafen] .kidtile:active,html[data-theme=hafen] .namebtn:active,html[data-theme=hafen] .bigbtn:active{transform:scale(.97)}
+html[data-theme=hafen] .kidtile .tilelabel{font-size:19px}
+html[data-theme=hafen] .namebtn{font-size:21px;font-weight:900;min-height:96px}
+html[data-theme=hafen] .namegrid .namebtn:nth-child(4n+1){border-color:rgba(46,224,111,.65)}
+html[data-theme=hafen] .namegrid .namebtn:nth-child(4n+2){border-color:rgba(125,211,252,.65)}
+html[data-theme=hafen] .namegrid .namebtn:nth-child(4n+3){border-color:rgba(250,204,21,.6)}
+html[data-theme=hafen] .namegrid .namebtn:nth-child(4n){border-color:rgba(244,114,182,.55)}
+html[data-theme=hafen] .back,html[data-theme=hafen] .logout,html[data-theme=hafen] .bottomnav button{min-height:56px}
+@media (prefers-reduced-motion:reduce){html[data-theme=hafen] body,html[data-theme=hafen] .ball,html[data-theme=hafen] .coachcard,html[data-theme=hafen] .bigbtn.gamecard,html[data-theme=hafen] .playball{animation:none!important}}
+
+/* ===== neumorphic-sky-224 (Kids 2.24): dark navy, strong transparent
+   dual Neumorphic shadows, sky blue instead of orange/green accents.
+   Approved preview applied CSS-only; functionality, data, PIN/security
+   and the tactical board are unchanged. ===== */
+html[data-theme=hafen]{--pagebg:#06182e;--g-bg:#06182e;--g-surface:#0a2340;--g-container:#0a2340;--g-container-high:#0e2c4f;--g-text:#f2f8ff;--g-muted:#b7cfe6;--g-outline:rgba(125,211,252,.28);--g-primary:#0ea5e9;--g-focus:#38bdf8;--g-gold:#38bdf8;--sky:#38bdf8;--sky2:#0284c7;--grad:linear-gradient(135deg,#38bdf8,#0284c7);--grad-navy:#0a2340;
+--neu-shadow:-9px -9px 20px rgba(147,213,253,.26),11px 13px 26px rgba(0,2,12,.68);
+--neu-shadow-sm:-6px -6px 14px rgba(147,213,253,.24),8px 9px 18px rgba(0,2,12,.62);
+--neu-inset:inset -5px -5px 12px rgba(147,213,253,.20),inset 7px 8px 16px rgba(0,2,12,.60)}
+html[data-theme=hafen] body{background:radial-gradient(70% 34% at 12% -4%,rgba(56,189,248,.30),rgba(6,24,46,0) 62%),radial-gradient(70% 34% at 92% -4%,rgba(14,165,233,.24),rgba(6,24,46,0) 62%),linear-gradient(165deg,#08203c 0%,#06182e 55%,#041222 100%);color:var(--g-text)}
+html[data-theme=hafen] header{background:linear-gradient(120deg,rgba(10,35,64,.97),rgba(6,24,46,.97));border-bottom:2px solid rgba(56,189,248,.55);box-shadow:0 14px 30px rgba(0,2,12,.55),0 2px 0 rgba(147,213,253,.18)!important}
+html[data-theme=hafen] header .club{color:#7dd3fc}
+html[data-theme=hafen] .card,html[data-theme=hafen] .datecard,html[data-theme=hafen] .msgcard,html[data-theme=hafen] .nextcard,html[data-theme=hafen] .hero,html[data-theme=hafen] .coachcard,html[data-theme=hafen] .kidtile,html[data-theme=hafen] .namebtn,html[data-theme=hafen] .avgbox,html[data-theme=hafen] .dateitem,html[data-theme=hafen] .msgitem,html[data-theme=hafen] .choice,html[data-theme=hafen] .deckcard,html[data-theme=hafen] .fbcard,html[data-theme=hafen] .msgbanner,html[data-theme=hafen] .eventcard,html[data-theme=hafen] ol.steps li{background:linear-gradient(145deg,#0c2748,#081e38);border:1px solid rgba(125,211,252,.24);border-radius:24px;box-shadow:var(--neu-shadow)!important;color:var(--g-text)}
+html[data-theme=hafen] .coachcard{background:linear-gradient(145deg,#0d2c50,#081e38)}
+html[data-theme=hafen] .nextcard .badge{background:rgba(56,189,248,.16);border:1px solid rgba(56,189,248,.55);color:#7dd3fc}
+html[data-theme=hafen] .bigbtn,html[data-theme=hafen] .btn{background:linear-gradient(135deg,#38bdf8,#0284c7);color:#04263f;border:1px solid rgba(186,230,253,.65);box-shadow:var(--neu-shadow-sm),0 10px 24px rgba(14,165,233,.35)!important;font-weight:900}
+html[data-theme=hafen] .bigbtn.sky,html[data-theme=hafen] .bigbtn.navy,html[data-theme=hafen] .bigbtn.trainingbig{background:linear-gradient(145deg,#0e2c4f,#081e38);color:#eaf6ff;border:1px solid rgba(56,189,248,.45);box-shadow:var(--neu-shadow-sm)!important}
+html[data-theme=hafen] .bigbtn.gamecard{background:linear-gradient(120deg,#075985 0%,#0284c7 55%,#38bdf8 130%);border:1px solid rgba(125,211,252,.7);color:#fff;box-shadow:var(--neu-shadow),0 14px 34px rgba(14,165,233,.40)!important}
+html[data-theme=hafen] .bigbtn.gamecard small{color:#e0f2fe}
+@keyframes hcPulse{0%,100%{box-shadow:var(--neu-shadow),0 0 0 0 rgba(56,189,248,.45)!important;transform:scale(1)}50%{box-shadow:var(--neu-shadow),0 0 0 10px rgba(56,189,248,0)!important;transform:scale(1.015)}}
+html[data-theme=hafen] .kidtile:active,html[data-theme=hafen] .namebtn:active{border-color:#38bdf8;background:linear-gradient(145deg,#0e2c4f,#0a2340);box-shadow:var(--neu-inset)!important}
+html[data-theme=hafen] .namegrid .namebtn:nth-child(4n+1){border-color:rgba(56,189,248,.75)}
+html[data-theme=hafen] .namegrid .namebtn:nth-child(4n+2){border-color:rgba(125,211,252,.70)}
+html[data-theme=hafen] .namegrid .namebtn:nth-child(4n+3){border-color:rgba(14,165,233,.75)}
+html[data-theme=hafen] .namegrid .namebtn:nth-child(4n){border-color:rgba(186,230,253,.60)}
+html[data-theme=hafen] .back,html[data-theme=hafen] .logout,html[data-theme=hafen] .testbtn,html[data-theme=hafen] .chip,html[data-theme=hafen] .themeopt{background:linear-gradient(145deg,#0c2748,#081e38);border:1px solid rgba(125,211,252,.30);color:var(--g-text);box-shadow:var(--neu-shadow-sm)!important}
+html[data-theme=hafen] .chip.on,html[data-theme=hafen] .rate button.on,html[data-theme=hafen] .attbtns button.on,html[data-theme=hafen] .rsvpbtns button.on{background:linear-gradient(135deg,#38bdf8,#0284c7);color:#04263f;border-color:transparent;box-shadow:var(--neu-shadow-sm)!important}
+html[data-theme=hafen] .rate button,html[data-theme=hafen] .attbtns button,html[data-theme=hafen] .rsvpbtns button{background:linear-gradient(145deg,#0c2748,#081e38);border:1px solid rgba(125,211,252,.30);color:var(--g-text);box-shadow:var(--neu-shadow-sm)!important}
+html[data-theme=hafen] .pad button{background:linear-gradient(145deg,#0c2748,#081e38);border:1px solid rgba(125,211,252,.30);color:var(--g-text);box-shadow:var(--neu-shadow-sm)!important}
+html[data-theme=hafen] .pad button:active{box-shadow:var(--neu-inset)!important}
+html[data-theme=hafen] .pad button.fn{color:#38bdf8}
+html[data-theme=hafen] .pindots span{background:#081e38;border:1px solid rgba(125,211,252,.35);box-shadow:var(--neu-inset)!important}
+html[data-theme=hafen] .pindots span.on{background:#38bdf8;border-color:transparent}
+html[data-theme=hafen] .themeopt.on{border-color:#38bdf8;box-shadow:var(--neu-shadow-sm),0 0 0 3px rgba(56,189,248,.35)!important}
+html[data-theme=hafen] .msgitem.unread{border-color:#38bdf8}
+html[data-theme=hafen] .testmode{border-color:rgba(56,189,248,.6);color:#7dd3fc}
+html[data-theme=hafen] .deckbtn{background:linear-gradient(135deg,#38bdf8,#0284c7);color:#04263f;box-shadow:var(--neu-shadow-sm)!important}
+html[data-theme=hafen] .deckbtn.grey{background:linear-gradient(145deg,#0c2748,#081e38);color:var(--g-text);border:1px solid rgba(125,211,252,.30)}
+html[data-theme=hafen] .deckdot.on{background:#38bdf8}
+html[data-theme=hafen] .deckstep{color:#38bdf8}
+html[data-theme=hafen] .stars button.on{color:#38bdf8;border-color:#38bdf8}
+html[data-theme=hafen] select,html[data-theme=hafen] input[type=text],html[data-theme=hafen] input[type=date],html[data-theme=hafen] input[type=number],html[data-theme=hafen] input[type=url],html[data-theme=hafen] textarea,html[data-theme=hafen] .fbtext,html[data-theme=hafen] .compose-text{background:#081e38;border:1px solid rgba(125,211,252,.32);color:var(--g-text);box-shadow:var(--neu-inset)!important;color-scheme:dark}
+html[data-theme=hafen] .bottomnav{background:linear-gradient(180deg,#0a2340,#06182e)!important;border-top:1px solid rgba(56,189,248,.45);box-shadow:0 -12px 30px rgba(0,2,12,.60),0 -2px 0 rgba(147,213,253,.16)!important}
+html[data-theme=hafen] .bottomnav button{color:#b7cfe6}
+html[data-theme=hafen] .bottomnav button.on{background:linear-gradient(135deg,#38bdf8,#0284c7);color:#04263f;box-shadow:inset -4px -4px 10px rgba(186,230,253,.35),inset 5px 6px 12px rgba(0,2,12,.35)!important}
+@media (prefers-reduced-motion:reduce){html[data-theme=hafen] body,html[data-theme=hafen] .ball,html[data-theme=hafen] .coachcard,html[data-theme=hafen] .bigbtn.gamecard,html[data-theme=hafen] .playball{animation:none!important}}
