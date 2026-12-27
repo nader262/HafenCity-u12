@@ -1169,7 +1169,7 @@ function home(){
  '<button class="kidtile" onclick="go(\'plan\')"><span class="tileicon">🗓️</span><span class="tilelabel">Mein Plan</span><small>Was machen wir beim Training?</small></button>'+
  '<button class="kidtile" onclick="go(\'messages\')"><span class="tileicon">✉️</span><span class="tilelabel">Nachrichten</span><small>Nachrichten von deinem Trainer</small></button>'+
  '</div><div id="msg-home"></div><div id="fb-home"></div><div id="team-week-home"></div>'+pushCardHtml()+
-  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.26</p>';
+  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.27</p>';
  loadGamePointsHome();
  loadEventsHome();
  loadTeamWeekHome();
