@@ -946,3 +946,7 @@ html[data-theme=hafen] .back,html[data-theme=hafen] .logout,html[data-theme=hafe
 html[data-theme=hafen] select,html[data-theme=hafen] input[type=text],html[data-theme=hafen] input[type=date],html[data-theme=hafen] input[type=number],html[data-theme=hafen] input[type=url],html[data-theme=hafen] textarea{min-height:52px;font-size:16px;background:#071c33;border:1px solid rgba(46,224,111,.35);color-scheme:dark}
 html[data-theme=hafen] .kidtile:active{border-color:#2ee06f;background:rgba(22,163,74,.18)}
 html,body{overflow-x:clip!important}
+
+/* ===== Review fixes kids (2.22): single active nav, bigger back ===== */
+html[data-theme=hafen] .bottomnav button{transition:none}
+html[data-theme=hafen] .back{min-height:56px;padding-inline:22px;font-size:17px;font-weight:800}

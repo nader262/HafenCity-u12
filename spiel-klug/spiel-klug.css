@@ -460,3 +460,21 @@ body>p a{display:inline-block;background:#1c1c22;color:#0381fe;font-weight:700;t
 .tk-hcstorytext{display:grid;gap:5px;flex:1;min-width:0}
 .tk-hcarrow{flex:0 0 52px;width:52px;height:52px;border-radius:50%;background:#0381fe;color:#fff;display:grid;place-items:center;font-size:30px;font-weight:900;line-height:1}
 @media(max-width:380px){.tk-hcball{font-size:56px;right:4px}.tk-hctitle{max-width:72%}}
+
+/* ===== Review fixes (2026-12-27): readable answer states + one pitch-green action colour ===== */
+.tk-option{min-height:56px}
+.tk-option.tk-hit{background:#0d3325;color:#eafff2;border-color:#2ee06f;box-shadow:0 4px 0 #0b6b3a}
+.tk-option.tk-hit .tk-letter{background:#16a34a;color:#fff}
+.tk-option.tk-miss{background:#3a2f10;color:#fff7e0;border-color:#d9a400;box-shadow:0 4px 0 #7a5c00}
+.tk-option.tk-miss .tk-letter{background:#d9a400;color:#1c1c22}
+.tk-option:not([aria-disabled=true]):hover{border-color:#16a34a;background:#e9f9ef}
+.tk-letter{background:#16a34a}
+.tk-live,.tk-herotag{background:#16a34a;color:#fff}
+.tk-candypills span:first-child{background:#16a34a;color:#fff;border-color:#2ee06f}
+.tk-candyhead{border-bottom-color:#2ee06f;padding:12px 16px 10px}
+.tk-stadhead>div,.tk-stadicon{border-color:#2ee06f}
+.tk-st-current{border-color:#2ee06f;box-shadow:0 0 0 5px rgba(46,224,111,.85),0 8px 18px rgba(0,0,0,.4)}
+.tk-albumtab-on{background:#16a34a;color:#fff}
+.tk-modebtn-on{outline-color:#2ee06f;background:#0d3325}
+.tk-navbtn{min-height:56px}
+.tk-candyjump{min-height:52px}
