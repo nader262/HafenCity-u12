@@ -552,3 +552,13 @@ body>p a{background:var(--neu-surface);border:1px solid rgba(56,189,248,.5);box-
 .tk-names{grid-template-columns:repeat(2,minmax(0,1fr))}
 .tk-namebtn{min-width:0;flex-direction:column;align-items:center;text-align:center;justify-content:center}
 .tk-testbtn{min-width:0}
+
+/* fixes-225: sky stadium banner + sticky back link (kids 2.25) */
+.tk-adboard{background:#38bdf8!important;color:#04263f!important}
+.tk-stadbanner{border-color:#38bdf8!important}
+.tk-candyhead{border-bottom:4px solid #38bdf8!important}
+.tk-stadhead>div,.tk-stadicon{border-color:#38bdf8!important}
+.tk-stadhead small{color:#7dd3fc!important}
+.tk-snow,.tk-win{border-color:#38bdf8!important}
+body>p{position:sticky!important;top:0;z-index:80;margin:0!important;padding:8px 10px;background:#04101f;box-shadow:0 10px 24px rgba(0,2,12,.45)}
+body>p a{display:flex!important;align-items:center;justify-content:center;min-height:56px;width:100%;max-width:520px;margin:0 auto;padding:12px 18px;box-sizing:border-box;font-size:17px;font-weight:800;color:#7dd3fc!important;background:linear-gradient(145deg,#0c2748,#081e38)!important;border:1px solid rgba(56,189,248,.65)!important;border-radius:999px;text-decoration:none;white-space:nowrap}

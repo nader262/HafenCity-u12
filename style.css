@@ -1021,3 +1021,10 @@ html[data-theme=hafen] .bottomnav{background:linear-gradient(180deg,#0a2340,#061
 html[data-theme=hafen] .bottomnav button{color:#b7cfe6}
 html[data-theme=hafen] .bottomnav button.on{background:linear-gradient(135deg,#38bdf8,#0284c7);color:#04263f;box-shadow:inset -4px -4px 10px rgba(186,230,253,.35),inset 5px 6px 12px rgba(0,2,12,.35)!important}
 @media (prefers-reduced-motion:reduce){html[data-theme=hafen] body,html[data-theme=hafen] .ball,html[data-theme=hafen] .coachcard,html[data-theme=hafen] .bigbtn.gamecard,html[data-theme=hafen] .playball{animation:none!important}}
+
+/* fixes-225: bottom nav fits 360px (kids 2.25) */
+@media (max-width:380px){
+  .bottomnav{gap:2px;padding-left:4px;padding-right:4px}
+  .bottomnav button,html[data-theme=hafen] .bottomnav button{font-size:10px;padding:6px 0 5px;letter-spacing:-.2px;min-width:0}
+  .bottomnav button span{font-size:20px}
+}
