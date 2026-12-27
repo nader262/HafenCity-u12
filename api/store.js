@@ -909,6 +909,10 @@ async function handleDrillWorker(data, req) {
     if (data.delete === true) updated._deleted = true;
     updated.updated_at = now;
     await sbSet('custom_drills', mergeCustomDrills(list, [updated]));
+    const marked = await sbGet('custom_next');
+    if (marked && marked.drill && String(marked.drill.id) === String(updated.id)) {
+      await sbSet('custom_next', Object.assign({}, marked, { drill: updated }));
+    }
     return { ok: true, drill_id: updated.id, title: updated.title,
       tactical_steps: (updated.tactical_steps || []).length };
   }
@@ -926,8 +930,8 @@ async function handleDrillWorker(data, req) {
     const keepId = String(data.keep_id || '');
     const deleteIds = Array.isArray(data.delete_ids)
       ? [...new Set(data.delete_ids.map(String))] : [];
-    if (!/^\d+$/.test(keepId) || !deleteIds.length || deleteIds.length > 20 ||
-        deleteIds.some((id) => !/^\d+$/.test(id) || id === keepId)) {
+    if (!/^[A-Za-z0-9-]+$/.test(keepId) || !deleteIds.length || deleteIds.length > 20 ||
+        deleteIds.some((id) => !/^[A-Za-z0-9-]+$/.test(id) || id === keepId)) {
       throw forbid('exact duplicate ids');
     }
     const canon = (row) => {
