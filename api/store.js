@@ -886,7 +886,7 @@ async function handleDrillWorker(data, req) {
     const src = data.drill || {};
     const now = new Date().toISOString();
     const updated = Object.assign({}, matches[0]);
-    const textFields = ['category','age','players','equipment','duration_min',
+    const textFields = ['title','category','age','players','equipment','duration_min',
       'description_ar','steps_ar','attention_ar','description_de','steps_de',
       'attention_de','coach_notes','source_language','source_title'];
     for (const f of textFields) {
@@ -911,6 +911,44 @@ async function handleDrillWorker(data, req) {
     await sbSet('custom_drills', mergeCustomDrills(list, [updated]));
     return { ok: true, drill_id: updated.id, title: updated.title,
       tactical_steps: (updated.tactical_steps || []).length };
+  }
+  /* Pachat audit (2026-12-27): worker-only full read of the 114 video
+     drills and deletion of exact-content duplicates only. Canonical
+     content excludes identity/timestamps/marking fields; the server
+     re-verifies equality and refuses to delete a marked drill. */
+  if (action === 'drill-worker-video-library-full' ||
+      action === 'drill-worker-video-delete-exact') {
+    const rows = await sbTable('video_drills?select=*&order=id.asc&limit=300');
+    const list = Array.isArray(rows) ? rows : [];
+    if (action === 'drill-worker-video-library-full') {
+      return { ok: true, library_size: list.length, drills: list };
+    }
+    const keepId = String(data.keep_id || '');
+    const deleteIds = Array.isArray(data.delete_ids)
+      ? [...new Set(data.delete_ids.map(String))] : [];
+    if (!/^\d+$/.test(keepId) || !deleteIds.length || deleteIds.length > 20 ||
+        deleteIds.some((id) => !/^\d+$/.test(id) || id === keepId)) {
+      throw forbid('exact duplicate ids');
+    }
+    const canon = (row) => {
+      const out = {};
+      Object.keys(row || {}).sort().forEach((k) => {
+        if (!['id','created_at','updated_at','is_next','next_session_date'].includes(k)) out[k] = row[k];
+      });
+      return JSON.stringify(out);
+    };
+    const keep = list.find((r) => String(r.id) === keepId);
+    if (!keep) throw forbid('keeper missing');
+    const targets = deleteIds.map((id) => list.find((r) => String(r.id) === id));
+    if (targets.some((r) => !r || r.is_next || canon(r) !== canon(keep))) {
+      throw forbid('not exact duplicates');
+    }
+    for (const id of deleteIds) {
+      await sbTable('video_drills?id=eq.' + id, { method: 'DELETE' });
+    }
+    const after = await sbTable('video_drills?select=id,title,next_session_date&is_next=eq.true&limit=1');
+    return { ok: true, kept: { id: keep.id, title: keep.title },
+      deleted_ids: deleteIds, video_next: after && after.length ? after[0] : null };
   }
   /* Curated batch import (2026-12-26): Nader asked for all useful ideas
      from a coach profile in the library. Worker-only and idempotent by
