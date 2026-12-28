@@ -25,10 +25,10 @@ const PUBLIC_KEYS = new Set(['team_roster','episode_visible','custom_next','u12_
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_tournament','spiel_klug_coach']);
 const ENCRYPTED_KEYS = new Set(['kid_accounts','kid_messages','kid_direct_messages','kid_feedback',
   'spiel_klug_parents','spiel_klug_trades','trainer_inbox_read','trainer_server_pin_v1','u12_profiles','analyzer_jobs',
-  'custom_drills','drill_link_requests','u12_events','coach_helper_v1','coach_notify_v1']);
+  'custom_drills','drill_link_requests','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests']);
 const COACH_ONLY = new Set(['trainer_inbox_read','trainer_server_pin_v1','push_subscriptions_v1','push_sent_v1',
   'drill_link_requests','custom_drills','u12_profiles','u12_tasks','u12_kasse','u12_lineup_current','u12_lineups',
-  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1']);
+  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests']);
 const SHARED_GAME = new Set(['spiel_klug_challenges','spiel_klug_trades','spiel_klug_star',
   'spiel_klug_secret','spiel_klug_race','spiel_klug_parents','spiel_klug_tournament',
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_coach']);
@@ -1101,6 +1101,104 @@ async function handleDrillWorker(data, req) {
   throw forbid('unknown drill worker action');
 }
 
+
+/* ---- Prompt-photo queue (Nader's prompts app, coach-only) ----
+   The Android app sends a prompt + adjustments + his reference photo
+   here with his coach session (same PIN login as the coach app, token
+   kept on his phone). Requests live AES-256-GCM encrypted in
+   coach_store 'prompt_photo_requests'. Muse's local worker (same
+   pinned worker key) claims, generates the image, and completes with
+   the result image; the app polls, saves the result locally, then
+   acks, which deletes result + reference from the server. Reference
+   photos are cleared on complete/fail. Anonymous/kid callers get
+   nothing. No sharing sheet, no publishing. */
+async function promptPhotoRequests() {
+  const v = await sbGetLarge('prompt_photo_requests');
+  return (v && Array.isArray(v.requests)) ? v.requests : [];
+}
+async function savePromptPhotoRequests(reqs) {
+  await sbSet('prompt_photo_requests', { requests: reqs.slice(-20) });
+}
+function validDataImage(v, max) {
+  return typeof v === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(v) && v.length <= max;
+}
+function publicPromptReq(r, withResult) {
+  const out = { id: r.id, title: r.title, status: r.status,
+    created_at: r.created_at, completed_at: r.completed_at || null,
+    error_ar: r.error_ar || null };
+  if (withResult && r.status === 'done' && r.result) out.result = r.result;
+  return out;
+}
+async function handlePromptPhoto(data, auth, req) {
+  const action = data.action;
+  const worker = action.startsWith('prompt-photo-worker-');
+  if (worker) { if (!isWorker(req)) throw forbid('worker only'); }
+  else if (!auth || auth.role !== 'coach') throw forbid('coach only');
+
+  if (action === 'prompt-photo-create') {
+    const prompt = String(data.prompt || '').trim().slice(0, 6000);
+    if (!prompt) { const e = new Error('bad prompt'); e.code = 400; throw e; }
+    if (!validDataImage(data.ref, 900000)) { const e = new Error('bad reference image'); e.code = 400; throw e; }
+    const reqs = await promptPhotoRequests();
+    const id = 'pp' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
+    const item = { id, title: String(data.title || 'برومبت').slice(0, 160),
+      prompt, mods: Array.isArray(data.mods) ? data.mods.map((x) => String(x).slice(0, 120)).slice(0, 12) : [],
+      ref: data.ref, ref_choice: Number(data.ref_choice) || 1,
+      status: 'pending', created_at: new Date().toISOString() };
+    reqs.push(item);
+    await savePromptPhotoRequests(reqs);
+    return { ok: true, request: publicPromptReq(item, false) };
+  }
+  if (action === 'prompt-photo-list') {
+    const reqs = await promptPhotoRequests();
+    return { ok: true, requests: reqs.slice().reverse().map((r) => publicPromptReq(r, true)) };
+  }
+  if (action === 'prompt-photo-ack' || action === 'prompt-photo-delete') {
+    const reqs = await promptPhotoRequests();
+    await savePromptPhotoRequests(reqs.filter((r) => r.id !== data.id));
+    return { ok: true };
+  }
+  if (action === 'prompt-photo-worker-pending') {
+    const reqs = await promptPhotoRequests();
+    const now = Date.now();
+    return { ok: true, requests: reqs.filter((r) =>
+      r.status === 'pending' ||
+      (r.status === 'processing' && now - (Date.parse(r.claimed_at || '') || 0) > 30 * 60 * 1000))
+      .map((r) => ({ id: r.id, title: r.title, status: r.status, created_at: r.created_at })) };
+  }
+  if (action === 'prompt-photo-worker-claim') {
+    const reqs = await promptPhotoRequests();
+    const r = reqs.find((x) => x.id === data.id);
+    if (!r) { const e = new Error('not found'); e.code = 404; throw e; }
+    r.status = 'processing'; r.claimed_at = new Date().toISOString();
+    r.attempts = (r.attempts || 0) + 1;
+    await savePromptPhotoRequests(reqs);
+    return { ok: true, request: { id: r.id, title: r.title, prompt: r.prompt,
+      mods: r.mods || [], ref: r.ref, ref_choice: r.ref_choice || 1 } };
+  }
+  if (action === 'prompt-photo-worker-complete') {
+    if (!validDataImage(data.result, 1600000)) { const e = new Error('bad result image'); e.code = 400; throw e; }
+    const reqs = await promptPhotoRequests();
+    const r = reqs.find((x) => x.id === data.id);
+    if (!r) { const e = new Error('not found'); e.code = 404; throw e; }
+    r.status = 'done'; r.completed_at = new Date().toISOString();
+    r.result = data.result; r.ref = null; r.error_ar = null;
+    await savePromptPhotoRequests(reqs);
+    return { ok: true };
+  }
+  if (action === 'prompt-photo-worker-fail') {
+    const reqs = await promptPhotoRequests();
+    const r = reqs.find((x) => x.id === data.id);
+    if (r) {
+      r.status = 'failed'; r.completed_at = new Date().toISOString();
+      r.error_ar = String(data.error_ar || 'تعذّرت التجربة').slice(0, 500); r.ref = null;
+      await savePromptPhotoRequests(reqs);
+    }
+    return { ok: true };
+  }
+  throw forbid('unknown prompt-photo action');
+}
+
 async function migrateEncrypted() {
   const done = [];
   for (const key of ENCRYPTED_KEYS) {
@@ -1185,6 +1283,9 @@ module.exports = async (req, res) => {
     }
     if (String(data.action||'').startsWith('drill-worker-')) {
       return json(res, 200, await handleDrillWorker(data, req));
+    }
+    if (String(data.action||'').startsWith('prompt-photo-')) {
+      return json(res, 200, await handlePromptPhoto(data, auth, req));
     }
     if (data.action === 'migrate') {
       if (!auth || auth.role !== 'coach') return json(res, 401, { error: 'coach only' });
