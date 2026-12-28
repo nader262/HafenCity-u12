@@ -1138,12 +1138,13 @@ async function handlePromptPhoto(data, auth, req) {
   if (action === 'prompt-photo-create') {
     const prompt = String(data.prompt || '').trim().slice(0, 6000);
     if (!prompt) { const e = new Error('bad prompt'); e.code = 400; throw e; }
-    if (!validDataImage(data.ref, 900000)) { const e = new Error('bad reference image'); e.code = 400; throw e; }
+    const kind = data.kind === 'link' ? 'link' : 'photo';
+    if (kind === 'photo' && !validDataImage(data.ref, 900000)) { const e = new Error('bad reference image'); e.code = 400; throw e; }
     const reqs = await promptPhotoRequests();
     const id = 'pp' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex');
-    const item = { id, title: String(data.title || 'برومبت').slice(0, 160),
+    const item = { id, kind, title: String(data.title || 'برومبت').slice(0, 160),
       prompt, mods: Array.isArray(data.mods) ? data.mods.map((x) => String(x).slice(0, 120)).slice(0, 12) : [],
-      ref: data.ref, ref_choice: Number(data.ref_choice) || 1,
+      ref: kind === 'photo' ? data.ref : null, ref_choice: Number(data.ref_choice) || 1,
       status: 'pending', created_at: new Date().toISOString() };
     reqs.push(item);
     await savePromptPhotoRequests(reqs);
@@ -1164,7 +1165,7 @@ async function handlePromptPhoto(data, auth, req) {
     return { ok: true, requests: reqs.filter((r) =>
       r.status === 'pending' ||
       (r.status === 'processing' && now - (Date.parse(r.claimed_at || '') || 0) > 30 * 60 * 1000))
-      .map((r) => ({ id: r.id, title: r.title, status: r.status, created_at: r.created_at })) };
+      .map((r) => ({ id: r.id, kind: r.kind || 'photo', title: r.title, status: r.status, created_at: r.created_at })) };
   }
   if (action === 'prompt-photo-worker-claim') {
     const reqs = await promptPhotoRequests();
@@ -1173,7 +1174,7 @@ async function handlePromptPhoto(data, auth, req) {
     r.status = 'processing'; r.claimed_at = new Date().toISOString();
     r.attempts = (r.attempts || 0) + 1;
     await savePromptPhotoRequests(reqs);
-    return { ok: true, request: { id: r.id, title: r.title, prompt: r.prompt,
+    return { ok: true, request: { id: r.id, kind: r.kind || 'photo', title: r.title, prompt: r.prompt,
       mods: r.mods || [], ref: r.ref, ref_choice: r.ref_choice || 1 } };
   }
   if (action === 'prompt-photo-worker-complete') {
