@@ -1473,6 +1473,19 @@ module.exports = async (req, res) => {
         await sbSet('trainer_server_pin_v1', { hash, claimed_at: new Date().toISOString() });
       } else if (stored.hash !== hash) return json(res, 401, { error: 'wrong coach pin' });
       await migrateEncrypted();
+      /* Phase-1 dual-run: first coach login registers the first team in
+         teams/team_members (idempotent, invisible to kids/parents). */
+      try {
+        const teams = await sbTable('teams?select=id,name&limit=50');
+        if (!(teams || []).some((t) => t.name === '1./2. D-Jugend (U12)')) {
+          const made = await sbTable('teams', { method: 'POST', prefer: 'return=representation',
+            body: [{ name: '1./2. D-Jugend (U12)', age_group: 'U12', is_test: false, active: true }] });
+          const teamId = made && made[0] && made[0].id;
+          if (teamId) await sbTable('team_members', { method: 'POST', prefer: 'return=minimal',
+            body: [{ team_id: teamId, person_name: 'Nader Alsrraj', role: 'club_admin' },
+                   { team_id: teamId, person_name: 'Nader Alsrraj', role: 'head_coach' }] });
+        }
+      } catch (e) { /* registry must never block coach login */ }
       return json(res, 200, { ok: true,
         token: sign({ role: 'coach', name: 'Trainer', team: DEFAULT_TEAM, teams: [DEFAULT_TEAM], roles: ['head_coach','club_admin'], exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
     }
