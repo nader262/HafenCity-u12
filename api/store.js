@@ -152,7 +152,7 @@ async function sbGetLarge(key) {
   return value;
 }
 async function sbSet(key, value) {
-  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' ? encryptValue(value) : value;
+  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' ? encryptValue(value) : value;
   const r = await fetch(SB + 'coach_store?on_conflict=key', {
     method: 'POST',
     headers: sbHeaders({ 'Content-Type': 'application/json',
@@ -1538,7 +1538,7 @@ module.exports = async (req, res) => {
       return json(res, 200, await handlePromptPhoto(data, auth, req));
     }
     if (data.action === 'team-bootstrap' || data.action === 'team-list') {
-      if (!auth || (auth.role !== 'coach' && !isClubAdmin(auth))) return json(res, 403, { error: 'coach only' });
+      if (!isClubAdmin(auth)) return json(res, 403, { error: 'club admin only' });
       let teams = await sbTable('teams?select=id,name,age_group,is_test,active&order=created_at.asc');
       if (data.action === 'team-bootstrap' && !(teams || []).some((t) => t.name === '1./2. D-Jugend (U12)')) {
         const made = await sbTable('teams', { method: 'POST', prefer: 'return=representation',
@@ -1555,9 +1555,11 @@ module.exports = async (req, res) => {
       return json(res, 200, { ok: true, teams: teams || [], members: members || [] });
     }
     if (data.action === 'team-invite-create' || data.action === 'team-invite-revoke') {
-      if (!auth || (auth.role !== 'coach' && !isClubAdmin(auth))) return json(res, 403, { error: 'coach only' });
+      if (!auth || auth.role === 'assistant_coach' || (auth.role !== 'coach' && !isClubAdmin(auth))) return json(res, 403, { error: 'coach only' });
       const invites = (await sbGet('club_invites_v1')) || [];
       if (data.action === 'team-invite-revoke') {
+        const target = invites.find((i) => i.id === data.id);
+        if (!target || (!isClubAdmin(auth) && !authTeams(auth).includes(target.team))) return json(res, 403, { error: 'team forbidden' });
         const next = invites.map((i) => i.id === data.id ? Object.assign({}, i, { revoked: true }) : i);
         await sbSet('club_invites_v1', next);
         return json(res, 200, { ok: true });
@@ -1603,11 +1605,45 @@ module.exports = async (req, res) => {
       const hash = String(data.pinHash || '');
       const coaches = (await sbGet('club_coaches_v1')) || {};
       const acc = coaches[name];
-      if (!acc || acc.pin_hash !== hash) return json(res, 401, { error: 'wrong pin' });
+      if (!acc || acc.pin_hash !== hash || acc.active === false) return json(res, 401, { error: 'wrong pin' });
       return json(res, 200, { ok: true, name, team: acc.team, role: acc.role,
         token: sign({ role: acc.role === 'assistant_coach' ? 'assistant_coach' : 'coach',
           name, team: acc.team, teams: [acc.team], roles: [acc.role],
           exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+    }
+
+    if (String(data.action||'').startsWith('club-') || data.action === 'team-create' || data.action === 'team-set-active' || data.action === 'coach-set-active') {
+      if (!isClubAdmin(auth)) return json(res, 403, { error: 'club admin only' });
+      const registry = (await sbGet('club_teams_v1')) || [];
+      if (!registry.some((t) => t.slug === DEFAULT_TEAM)) registry.unshift({ slug: DEFAULT_TEAM, name: '1./2. D-Jugend (U12)', age_group: 'U12', active: true, is_test: false });
+      if (data.action === 'team-create') {
+        const name = String(data.name || '').trim().slice(0, 80);
+        const slug = String(data.slug || '').trim().toLowerCase();
+        if (!name || !/^[a-z0-9][a-z0-9-]{1,39}$/.test(slug) || slug === DEFAULT_TEAM) return json(res, 400, { error: 'bad team' });
+        if (registry.some((t) => t.slug === slug)) return json(res, 409, { error: 'exists' });
+        const team = { slug, name, age_group: String(data.age_group || '').trim().slice(0, 30), active: true, is_test: false, created_at: new Date().toISOString() };
+        registry.push(team); await sbSet('club_teams_v1', registry);
+        try { await sbTable('teams', { method: 'POST', prefer: 'return=minimal', body: [{ name, age_group: team.age_group || null, is_test: false, active: true }] }); } catch (e) {}
+        return json(res, 200, { ok: true, team });
+      }
+      if (data.action === 'team-set-active') {
+        const team = registry.find((t) => t.slug === String(data.team || ''));
+        if (!team || team.slug === DEFAULT_TEAM) return json(res, 404, { error: 'team not found' });
+        team.active = data.active !== false; await sbSet('club_teams_v1', registry);
+        return json(res, 200, { ok: true, team });
+      }
+      if (data.action === 'coach-set-active') {
+        const coaches = (await sbGet('club_coaches_v1')) || {};
+        const acc = coaches[String(data.name || '')];
+        if (!acc) return json(res, 404, { error: 'coach not found' });
+        acc.active = data.active !== false; await sbSet('club_coaches_v1', coaches);
+        return json(res, 200, { ok: true, name: data.name, active: acc.active });
+      }
+      const coachesRaw = (await sbGet('club_coaches_v1')) || {};
+      const coaches = Object.entries(coachesRaw).map(([name, a]) => ({ name, team: a.team, role: a.role, active: a.active !== false, created_at: a.created_at || null }));
+      const invites = ((await sbGet('club_invites_v1')) || []).map((i) => ({ id: i.id, team: i.team, role: i.role, expires_at: i.expires_at, used_at: i.used_at, used_by: i.used_by || null, revoked: !!i.revoked }));
+      let tableTeams = []; try { tableTeams = await sbTable('teams?select=id,name,age_group,is_test,active&order=created_at.asc') || []; } catch (e) {}
+      return json(res, 200, { ok: true, teams: registry, table_teams: tableTeams, coaches, invites });
     }
     if (data.action === 'migrate') {
       if (!auth || auth.role !== 'coach') return json(res, 401, { error: 'coach only' });
