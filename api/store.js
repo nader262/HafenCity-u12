@@ -63,6 +63,10 @@ function isClubAdmin(auth) {
 function isOwner(auth) {
   return !!(auth && Array.isArray(auth.roles) && auth.roles.includes('owner'));
 }
+/* Owner coach-preview session: short-lived, one coach/team, read-only.
+   Issued only by owner-coach-preview below; never carries owner/admin
+   roles, so every owner/admin action answers it a plain 403. */
+function isPreview(auth) { return !!(auth && auth.preview === true); }
 /* Nader's own session: new tokens carry owner; his pre-owner saved
    session (coach + club_admin on the first team) keeps working for his
    personal keys until he re-logs in. A standalone club_admin (role
@@ -1654,6 +1658,9 @@ module.exports = async (req, res) => {
     const data = JSON.parse(body || '{}');
     const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0] || 'unknown';
     const auth = verify(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
+    if (isPreview(auth) && !['get','coach-rsvps','coach-drills','coach-game-dashboard','team-players'].includes(data.action)) {
+      return json(res, 403, { error: 'preview read-only' });
+    }
 
     if (data.action === 'login' || data.action === 'register' ||
         data.action === 'kid-login' || data.action === 'kid-register') {
@@ -1936,6 +1943,22 @@ module.exports = async (req, res) => {
             open_invites: invites.filter((i) => !i.used_at && !i.revoked && Date.parse(i.expires_at) > Date.now()).length,
             pending_signups: signups.length,
             audit_entries: log.length } });
+      }
+      if (data.action === 'owner-coach-preview') {
+        const name = String(data.name || '').trim();
+        const coaches = (await sbGet('club_coaches_v1')) || {};
+        const acc = coaches[name];
+        if (!acc) return json(res, 404, { error: 'coach not found' });
+        if (acc.active === false) return json(res, 403, { error: 'forbidden' });
+        const registry = (await sbGet('club_teams_v1')) || [];
+        const teamRow = registry.find((t) => t.slug === acc.team);
+        if (teamRow && teamRow.active === false) return json(res, 403, { error: 'forbidden' });
+        await audit(auth, 'owner-coach-preview', name + ':' + acc.team);
+        return json(res, 200, { ok: true, name, team: acc.team, role: acc.role,
+          team_name: teamRow ? teamRow.name : acc.team,
+          token: sign({ role: acc.role === 'assistant_coach' ? 'assistant_coach' : 'coach',
+            name, team: acc.team, teams: [acc.team], roles: [acc.role],
+            preview: true, exp: Date.now() + 30 * 60 * 1000 }) });
       }
       if (data.action === 'owner-admin-invite-create') {
         const invites = (await sbGet('club_invites_v1')) || [];

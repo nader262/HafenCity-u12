@@ -133,7 +133,7 @@ let state=null,lastAdminInviteId=null;
 const ACTION_AR={'team-create':'إنشاء فريق','team-set-active':'تفعيل/إيقاف فريق','coach-set-active':'تفعيل/إيقاف مدرب',
 'invite-create':'إنشاء دعوة مدرب','invite-revoke':'إلغاء دعوة','coach-account-created':'حساب مدرب جديد',
 'admin-invite-create':'إنشاء دعوة إدارة','admin-account-created':'حساب إدارة جديد','admin-set-active':'تفعيل/إيقاف إدارة',
-'signup-approve':'قبول طلب تسجيل','signup-reject':'رفض طلب تسجيل','admin-edit-write':'تعديل إدارة على فريق','owner-fix':'أداة إصلاح'};
+'owner-coach-preview':'معاينة صفحة مدرب','signup-approve':'قبول طلب تسجيل','signup-reject':'رفض طلب تسجيل','admin-edit-write':'تعديل إدارة على فريق','owner-fix':'أداة إصلاح'};
 function teamName(slug){const t=(state.teams||[]).find(t=>t.slug===slug);return t?t.name:(slug||'إدارة النادي')}
 async function load(){
   err('mainErr','');ok('mainOk','');
@@ -161,7 +161,8 @@ function render(){
     +((state.coaches||[]).map(c=>
     `<div class="card"><div class="row"><div><div class="name">${esc(c.name)}</div>
      <div class="muted">${c.role==='assistant_coach'?'مساعد مدرب':'مدرب رئيسي'} · ${esc(teamName(c.team))}</div></div>
-     <span class="pill${c.active===false?' off':''}">${c.active===false?'موقوف':'فعّال'}</span></div></div>`).join('')
+     <span class="pill${c.active===false?' off':''}">${c.active===false?'موقوف':'فعّال'}</span></div>
+     ${c.active===false?'':`<button class="ghost" data-coach-preview="${esc(c.name)}">👁 معاينة كمدرب — متل ما بتطلع عندو</button>`}</div>`).join('')
     ||'<div class="card"><div class="muted">لا مدربون آخرون بعد.</div></div>');
   $('admins').innerHTML=(state.admins||[]).length?(state.admins||[]).map(a=>
     `<div class="card"><div class="row"><div><div class="name">${esc(a.name)}</div>
@@ -183,6 +184,14 @@ function render(){
   $('audit').innerHTML=(state.audit||[]).length?(state.audit||[]).map(a=>
     `<div><span class="when">${esc(new Date(a.at).toLocaleString('ar'))}</span> — ${esc(ACTION_AR[a.action]||a.action)} · ${esc(a.actor)}${a.detail?' · '+esc(a.detail):''}</div>`).join('')
     :'<div class="muted">السجل فارغ بعد. كل تغيير بالنادي بينكتب هنا من هلق.</div>';
+  document.querySelectorAll('[data-coach-preview]').forEach(b=>b.onclick=async()=>{
+    b.disabled=true;err('mainErr','');
+    try{
+      const d=await api('owner-coach-preview',{name:b.dataset.coachPreview});
+      const meta=encodeURIComponent(JSON.stringify({name:d.name,team:d.team,team_name:d.team_name,role:d.role}));
+      location.href='/trainer-team.html#preview='+encodeURIComponent(d.token)+'&meta='+meta;
+    }catch(e){err('mainErr','تعذّرت المعاينة: '+e.message);b.disabled=false}
+  });
   document.querySelectorAll('[data-admin-toggle]').forEach(b=>b.onclick=async()=>{
     b.disabled=true;
     try{await api('owner-admin-set-active',{name:b.dataset.adminToggle,active:b.dataset.active==='1'});await load()}

@@ -66,6 +66,7 @@ textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1
 <span class="tag" id="roleTag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg>Trainer</span>
 <h1 id="teamTitle">Mein Team</h1>
 <p class="sub" id="coachLine"></p>
+<div class="note" id="previewBanner" style="display:none">👁 معاينة مالك — قراءة فقط. هيك بتطلع الصفحة عند المدرب، وبلا أي تعديل.</div>
 <div class="err" id="mainErr"></div>
 <div class="ok" id="mainOk"></div>
 
@@ -129,8 +130,20 @@ function ok(id,msg){const e=$(id);e.textContent=msg||'';e.style.display=msg?'blo
 async function sha256(text){const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('')}
 const pinHash=pin=>sha256('u12team:'+pin);
-function token(){return localStorage.getItem('club_coach_token')||''}
-function meta(){try{return JSON.parse(localStorage.getItem('club_coach_meta')||'{}')}catch(e){return{}}}
+/* Owner preview: token arrives in the URL fragment (never sent to the
+   server as a URL), lives in sessionStorage only, and never touches the
+   coach's own saved login on this device. */
+(function(){
+  const h=new URLSearchParams(location.hash.replace(/^#/,''));
+  if(h.get('preview')){
+    sessionStorage.setItem('club_coach_preview_token',h.get('preview'));
+    if(h.get('meta'))sessionStorage.setItem('club_coach_preview_meta',h.get('meta'));
+    history.replaceState(null,'',location.pathname);
+  }
+})();
+function isPreview(){return !!sessionStorage.getItem('club_coach_preview_token')}
+function token(){return sessionStorage.getItem('club_coach_preview_token')||localStorage.getItem('club_coach_token')||''}
+function meta(){try{return JSON.parse(sessionStorage.getItem('club_coach_preview_meta')||localStorage.getItem('club_coach_meta')||'{}')}catch(e){return{}}}
 async function api(action,extra){
   const r=await fetch('/api/store',{method:'POST',headers:{'Content-Type':'application/json',
     ...(token()?{Authorization:'Bearer '+token()}:{})},
@@ -162,7 +175,9 @@ async function load(){
   $('teamTitle').textContent=m.team_name||'Mein Team';
   $('coachLine').textContent=(m.name||'')+(m.role==='assistant_coach'?' · Assistenztrainer (nur lesen)':' · Trainer');
   $('roleTag').textContent=m.role==='assistant_coach'?'Assistenztrainer':'Trainer';
-  document.querySelectorAll('.write-only').forEach(e=>e.style.display=m.role==='assistant_coach'?'none':'');
+  document.querySelectorAll('.write-only').forEach(e=>e.style.display=(m.role==='assistant_coach'||isPreview())?'none':'');
+  $('previewBanner').style.display=isPreview()?'block':'none';
+  if(isPreview())$('logoutBtn').textContent='إنهاء المعاينة والرجوع لصفحتي';
   render();loadRsvps();loadDrills();loadGame();
 }
 function render(){
@@ -295,7 +310,11 @@ $('kasseSave').onclick=()=>{
   save('u12_kasse',{eur,note:$('kasseNote').value.trim(),updated_at:new Date().toISOString()},'Kasse gespeichert.');
 };
 $('refreshBtn').onclick=load;
-$('logoutBtn').onclick=()=>{localStorage.removeItem('club_coach_token');localStorage.removeItem('club_coach_meta');show('login')};
+$('logoutBtn').onclick=()=>{
+  if(isPreview()){sessionStorage.removeItem('club_coach_preview_token');
+    sessionStorage.removeItem('club_coach_preview_meta');
+    location.href='/trainer-2e871dd2/control.html';return}
+  localStorage.removeItem('club_coach_token');localStorage.removeItem('club_coach_meta');show('login')};
 $('loginBtn').onclick=async()=>{
   const name=$('loginName').value.trim(),pin=$('loginPin').value.trim();
   if(!name||!pin){err('loginErr','Name und PIN ausfüllen.');return}
