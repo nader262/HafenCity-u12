@@ -8,7 +8,10 @@ self.addEventListener('push', function (event) {
   var title = data.title || 'HafenCity U12 — Nachricht von Trainer Nader';
   event.waitUntil(self.registration.showNotification(title, {
     body: data.body || 'Öffne die Team-App und tippe auf Nachrichten.',
-    icon: '/icon-192.png',
+    /* Coach's own alerts carry his avatar (icon + large image);
+       kids' notifications keep the club icon. */
+    icon: data.icon || '/icon-192.png',
+    image: data.image || undefined,
     badge: '/icon-192.png',
     tag: data.tag || 'trainer-nachricht',
     /* renotify+vibrate: a same-tag update must alert again, otherwise

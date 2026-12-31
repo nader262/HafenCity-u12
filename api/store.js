@@ -28,7 +28,7 @@ const ENCRYPTED_KEYS = new Set(['kid_accounts','kid_messages','kid_direct_messag
   'custom_drills','drill_link_requests','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests']);
 const COACH_ONLY = new Set(['trainer_inbox_read','trainer_server_pin_v1','push_subscriptions_v1','push_sent_v1',
   'drill_link_requests','custom_drills','u12_profiles','u12_tasks','u12_kasse','u12_lineup_current','u12_lineups',
-  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests']);
+  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests','u12_cancelled_sessions','kid_notify_v1']);
 const SHARED_GAME = new Set(['spiel_klug_challenges','spiel_klug_trades','spiel_klug_star',
   'spiel_klug_secret','spiel_klug_race','spiel_klug_parents','spiel_klug_tournament',
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_coach']);
@@ -245,6 +245,11 @@ async function handleGet(keys, auth, parentId) {
    the fixed training time, at the coach's explicit request, and is sent
    solely to his enrolled coach devices / paired watch helper. */
 const coachEvents = [];
+const kidEvents = [];
+function queueKidEvent(type, eventId, detail) {
+  kidEvents.push({ type, eventId: String(eventId).replace(/[^A-Za-z0-9:_-]/g, '-').slice(0, 120),
+    detail: detail || null });
+}
 function queueCoachEvent(type, eventId, kidName, detail) {
   coachEvents.push({ type, eventId: String(eventId).replace(/[^A-Za-z0-9:_-]/g, '-').slice(0, 120),
     kidHash: crypto.createHash('sha256').update('kid:' + kidName).digest('hex').slice(0, 16),
@@ -252,7 +257,8 @@ function queueCoachEvent(type, eventId, kidName, detail) {
 }
 async function flushCoachEvents(req) {
   const events = coachEvents.splice(0, coachEvents.length);
-  if (!events.length || !secret()) return;
+  const kids = kidEvents.splice(0, kidEvents.length);
+  if ((!events.length && !kids.length) || !secret()) return;
   const host = String((req && req.headers && req.headers.host) || '');
   if (!/^[a-z0-9.-]+(?::\d+)?$/i.test(host)) return;
   for (const ev of events.slice(0, 3)) {
@@ -264,6 +270,16 @@ async function flushCoachEvents(req) {
         body: JSON.stringify({ action: 'coach-event', type: ev.type, eventId: ev.eventId,
           kidHash: ev.kidHash, detail: ev.detail || null, proof }) });
     } catch (e) { /* push failure must never break the kid's write */ }
+  }
+  for (const ev of kids.slice(0, 3)) {
+    try {
+      const proof = crypto.createHmac('sha256', secret())
+        .update('kid-event:' + ev.type + ':' + ev.eventId + ':' + JSON.stringify(ev.detail || null)).digest('hex');
+      await fetch('https://' + host + '/api/push', { method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'kid-event', type: ev.type, eventId: ev.eventId,
+          detail: ev.detail || null, proof }) });
+    } catch (e) { /* push failure must never break the write */ }
   }
 }
 async function handleSet(rowsIn, auth, parentId) {
@@ -287,7 +303,17 @@ async function handleSet(rowsIn, auth, parentId) {
         /* A stale coach device must not erase drills appended server-side
            by the extraction worker. Merge by id; newer tombstones win. */
         await sbSet(key, mergeCustomDrills(await sbGet(key), row.value));
-      } else await sbSet(key, row.value);
+      } else {
+        if (key === 'spiel_klug_coach' && row.value && typeof row.value === 'object') {
+          const prev = await sbGet(key);
+          const at = String(row.value.at || '');
+          if (at && (!prev || String(prev.at || '') !== at)) {
+            queueKidEvent('challenge', 'coach-challenge-' + at,
+              { from: 'coach', round: Number(row.value.round) || null });
+          }
+        }
+        await sbSet(key, row.value);
+      }
       continue;
     }
     if (key === 'spiel_klug_parents' && parentId) {
@@ -338,7 +364,13 @@ async function handleSet(rowsIn, auth, parentId) {
         await sbSet(key, mergeArrays(existing, row.value, () => true).slice(-120));
         if (key === 'spiel_klug_challenges') {
           const known = new Set(existing.map((e) => e && e.id));
-          for (const e of row.value) if (e && e.id && !known.has(e.id)) queueCoachEvent('game', 'challenge-' + e.id, name);
+          for (const e of row.value) if (e && e.id && !known.has(e.id)) {
+            queueCoachEvent('game', 'challenge-' + e.id, name);
+            /* Other boys get the challenge push; sender excluded server-side.
+               Only the authenticated writer's name is trusted as sender. */
+            queueKidEvent('challenge', 'challenge-' + e.id,
+              { from: name, round: Number(e.round) || null });
+          }
         }
       } else if (['spiel_klug_race','spiel_klug_secret','spiel_klug_star','spiel_klug_tournament'].includes(key)) {
         /* shared state objects: kid writes allowed (votes/race), coach keys stay coach-only below */
@@ -416,6 +448,9 @@ async function handleTable(data, auth, ip) {
     if (rateLimited(ip, 'rsvp', 30)) { const e = new Error('rate'); e.code = 429; throw e; }
     const row = data.row || {};
     if (!isIsoDate(row.session_date) || CANCELLED_SESSIONS.has(row.session_date) || !['zusage', 'absage'].includes(row.status)) throw forbid('bad rsvp');
+    const cancelledDyn = (await sbGet('u12_cancelled_sessions')) || [];
+    if ((Array.isArray(cancelledDyn) ? cancelledDyn : [])
+      .some((e) => (typeof e === 'string' ? e : (e && e.date)) === row.session_date)) throw forbid('session cancelled');
     const days = (Date.parse(row.session_date) - Date.now()) / 86400000;
     if (days < -7 || days > 180) throw forbid('rsvp date range');
     await sbTable('rsvps', { method: 'POST', body: [{

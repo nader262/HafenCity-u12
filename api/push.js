@@ -89,7 +89,7 @@ async function sbGet(key) {
   }
   return value;
 }
-const ENCRYPTED_KEYS = new Set([HELPER_KEY, 'coach_notify_v1']);
+const ENCRYPTED_KEYS = new Set([HELPER_KEY, 'coach_notify_v1', 'kid_notify_v1']);
 function encryptValue(value) {
   const secret = crypto.createHash('sha256')
     .update('u12-store-v1:' + (process.env.STORE_SECRET || process.env.VAPID_PRIVATE_KEY || '') +
@@ -264,6 +264,7 @@ async function sendCoachPush(type, eventId, kidHash, detail) {
     /* Unique tag per event: a same-tag update can be treated as silent
        by phone/watch mirroring even with renotify. */
     tag: 'coach-' + type + '-' + sha256hex(eventId).slice(0, 10),
+    icon: '/coach-avatar.jpg', image: '/coach-avatar.jpg',
     lang: 'ar', dir: 'rtl', actionLabel: 'فتح المدرب'
   });
   const topic = b64u(crypto.createHash('sha256').update(eventId).digest().subarray(0, 16));
@@ -284,6 +285,92 @@ async function sendCoachPush(type, eventId, kidHash, detail) {
   return { sent: ok, failed, devices: targets.length };
 }
 
+
+/* ---- Kid notifications: training reminder, cancellation, Spiel klug
+   challenge. German, generic-but-specific text built here on the server;
+   no message bodies, no scores beyond the challenge round. Once per
+   event id (kid_notify_v1), kids' devices only, sender excluded. ---- */
+const KID_NOTIFY_KEY = 'kid_notify_v1';
+const CANCELLED_KEY = 'u12_cancelled_sessions';
+const WINTER_CANCELLED = new Set(['2026-12-22','2026-12-24','2026-12-29','2026-12-31']);
+function isIsoDate(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.parse(s)); }
+async function cancelledDates() {
+  const v = (await sbGet(CANCELLED_KEY)) || [];
+  const set = new Set(WINTER_CANCELLED);
+  (Array.isArray(v) ? v : []).forEach((e) => {
+    const d = typeof e === 'string' ? e : (e && e.date);
+    if (isIsoDate(d)) set.add(d);
+  });
+  return set;
+}
+function kidNotification(type, detail) {
+  const d = detail && isIsoDate(detail.date) ? new Date(detail.date + 'T12:00:00Z') : null;
+  const weekdayDe = d ? new Intl.DateTimeFormat('de-DE', { weekday: 'long', timeZone: 'UTC' }).format(d) : '';
+  const ddmm = d ? String(d.getUTCDate()).padStart(2, '0') + '.' + String(d.getUTCMonth() + 1).padStart(2, '0') + '.' : '';
+  if (type === 'reminder' && d) {
+    const place = d.getUTCDay() === 2 ? 'Marckmannstraße 61' : 'Traglufthalle';
+    return { title: 'HafenCity U12 — Heute Training um 18:30',
+      body: 'Heute (' + weekdayDe + ', ' + ddmm + ') Training 18:30–20:00, ' + place + '. Bitte Zu- oder Absage in der Team-App!',
+      url: '/?anmeldung=1' };
+  }
+  if (type === 'cancel' && d) {
+    return { title: 'HafenCity U12 — Training fällt aus',
+      body: 'Das Training am ' + weekdayDe + ', ' + ddmm + ' um 18:30 fällt aus. Trainer Nader meldet sich mit dem nächsten Termin.',
+      url: '/' };
+  }
+  if (type === 'challenge' && detail) {
+    const from = detail.from === 'coach' ? 'Trainer Nader' :
+      (PLAYERS.includes(detail.from) ? detail.from : null);
+    if (!from) return null;
+    const round = Number(detail.round);
+    return { title: 'HafenCity U12 — Neue Herausforderung in Spiel klug!',
+      body: 'Neue Herausforderung von ' + from +
+        (Number.isInteger(round) && round >= 1 && round <= 200 ? ' (Runde ' + round + ')' : '') +
+        '. Schaffst du mehr? Öffne Spiel klug!',
+      url: '/spiel-klug/' };
+  }
+  return null;
+}
+async function sendKidPush(type, eventId, detail) {
+  const note = kidNotification(type, detail);
+  if (!note) return { sent: 0, failed: 0, devices: 0, invalid: true };
+  const state = (await sbGet(KID_NOTIFY_KEY)) || {};
+  state.seen = Array.isArray(state.seen) ? state.seen : [];
+  if (state.seen.includes(eventId)) return { duplicate: true, sent: 0 };
+  const exclude = detail && PLAYERS.includes(detail.from) ? detail.from : null;
+  const list = (await sbGet(SUBS_KEY)) || [];
+  const targets = (Array.isArray(list) ? list : []).filter((r) =>
+    r && r.player !== COACH_ID && PLAYERS.includes(r.player) && r.player !== exclude);
+  const payload = JSON.stringify({
+    title: note.title, body: note.body, url: note.url,
+    tag: 'kid-' + type + '-' + sha256hex(eventId).slice(0, 10),
+    lang: 'de', dir: 'ltr', actionLabel: 'Team-App öffnen'
+  });
+  const topic = b64u(crypto.createHash('sha256').update(eventId).digest().subarray(0, 16));
+  let ok = 0, failed = 0; const dead = new Set();
+  for (const rec of targets) {
+    try {
+      const sub = decryptRecord(rec);
+      if (!validSubscription(sub, rec.player)) { dead.add(rec.id); failed++; continue; }
+      const status = await sendOne(sub, payload, topic, type === 'challenge' ? 'normal' : 'high');
+      if (status >= 200 && status < 300) ok++;
+      else { if (status === 404 || status === 410) dead.add(rec.id); failed++; }
+    } catch (e) { failed++; }
+  }
+  if (dead.size) await sbSet(SUBS_KEY, list.filter((r) => !dead.has(r.id)));
+  state.seen = state.seen.concat([eventId]).slice(-300);
+  await sbSet(KID_NOTIFY_KEY, state);
+  return { sent: ok, failed, devices: targets.length };
+}
+function berlinNow() {
+  const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin',
+    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
+    minute: '2-digit', hourCycle: 'h23', weekday: 'short' }).formatToParts(new Date());
+  const m = {}; parts.forEach((p) => { m[p.type] = p.value; });
+  return { date: m.year + '-' + m.month + '-' + m.day,
+    minutes: Number(m.hour) * 60 + Number(m.minute), weekday: m.weekday };
+}
+
 module.exports = async (req, res) => {
   try {
     if (!SB_KEY || !process.env.VAPID_PUBLIC_KEY || !process.env.VAPID_PRIVATE_KEY ||
@@ -296,6 +383,20 @@ module.exports = async (req, res) => {
         vapidPublicKey: process.env.VAPID_PUBLIC_KEY,
         encryptPublicJwk: JSON.parse(process.env.PUSH_ENCRYPT_PUBLIC_JWK)
       });
+    }
+    if (req.method === 'GET' && url.searchParams.get('action') === 'training-reminder') {
+      /* Fired by the coach's scheduler Tue/Thu ~17:30 Berlin. The window
+         + per-date dedupe make stray or repeated calls harmless: no
+         reminder outside 17:20–18:15 Berlin on a training day, and
+         never for a cancelled session. */
+      const now = berlinNow();
+      if (!['Tue', 'Thu'].includes(now.weekday)) return json(res, 200, { ok: true, skipped: 'no training day' });
+      if (now.minutes < 17 * 60 + 20 || now.minutes > 18 * 60 + 15) {
+        return json(res, 200, { ok: true, skipped: 'outside reminder window' });
+      }
+      if ((await cancelledDates()).has(now.date)) return json(res, 200, { ok: true, skipped: 'session cancelled' });
+      const r = await sendKidPush('reminder', 'reminder-' + now.date, { date: now.date });
+      return json(res, 200, Object.assign({ ok: true, date: now.date }, r));
     }
     if (req.method !== 'POST') return json(res, 405, { error: 'method' });
     let body = '';
@@ -404,6 +505,41 @@ module.exports = async (req, res) => {
       }
       const r = await sendCoachPush(type, eventId, String(data.kidHash || ''), detail);
       return json(res, 200, Object.assign({ ok: true }, r));
+    }
+    if (data.action === 'kid-event') {
+      const type = String(data.type || '');
+      const eventId = String(data.eventId || '');
+      if (!['reminder', 'cancel', 'challenge'].includes(type) || !/^[A-Za-z0-9:_-]{4,120}$/.test(eventId)) {
+        return json(res, 400, { error: 'bad event' });
+      }
+      const detail = data.detail || null;
+      const sec = storeSecret();
+      const expect = sec ? crypto.createHmac('sha256', sec)
+        .update('kid-event:' + type + ':' + eventId + ':' + JSON.stringify(detail)).digest('hex') : '';
+      const given = String(data.proof || '');
+      if (!expect || given.length !== expect.length ||
+          !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(expect))) {
+        return json(res, 403, { error: 'proof' });
+      }
+      const r = await sendKidPush(type, eventId, detail);
+      return json(res, 200, Object.assign({ ok: true }, r));
+    }
+    if (data.action === 'cancel-session') {
+      if (!verifyCoachToken(data.coachToken)) return json(res, 403, { error: 'coach session required' });
+      if (rateLimited(ip, 'cancel-session', 10)) return json(res, 429, { error: 'rate' });
+      const date = String(data.date || '');
+      if (!isIsoDate(date)) return json(res, 400, { error: 'bad date' });
+      const day = new Date(date + 'T12:00:00Z').getUTCDay();
+      if (day !== 2 && day !== 4) return json(res, 400, { error: 'not a training day' });
+      const existing = (await sbGet(CANCELLED_KEY)) || [];
+      const list = (Array.isArray(existing) ? existing : [])
+        .filter((e) => isIsoDate(typeof e === 'string' ? e : (e && e.date)));
+      if (!list.some((e) => (typeof e === 'string' ? e : e.date) === date)) {
+        list.push({ date, at: new Date().toISOString() });
+        await sbSet(CANCELLED_KEY, list.slice(-60));
+      }
+      const r = await sendKidPush('cancel', 'cancel-' + date, { date });
+      return json(res, 200, Object.assign({ ok: true, date }, r));
     }
     if (data.action === 'helper-pair-create') {
       if (!verifyCoachToken(data.coachToken)) return json(res, 403, { error: 'coach session required' });
