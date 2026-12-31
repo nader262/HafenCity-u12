@@ -93,7 +93,15 @@
     setBanner(praise,'Geschaut, entschieden, gespielt. Weiter geht es!',false);
     setProgress(1,Math.min(1,secs*1000/pressureMs)); setClock(Math.max(0,pressureMs-secs*1000));
   }
+  var lastTick=Date.now();
   function tick(){
+    /* Schritt 2 offen: Timer pausiert, damit die Wiederholung und die
+       Folgelage keine Entscheidungszeit fressen. Keine Strafe. */
+    var now=Date.now();
+    if(document.body&&document.body.getAttribute('data-sk2open')==='1'&&(phase==='decide'||phase==='late')){
+      decideStart+=now-lastTick; scanHintUntil+=now-lastTick;
+    }
+    lastTick=now;
     strengthenTapHint();
     var s=signature();
     if(!s){
