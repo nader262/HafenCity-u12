@@ -152,7 +152,7 @@ async function sbGetLarge(key) {
   return value;
 }
 async function sbSet(key, value) {
-  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' ? encryptValue(value) : value;
+  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' || baseKey(key) === 'club_signup_requests_v1' ? encryptValue(value) : value;
   const r = await fetch(SB + 'coach_store?on_conflict=key', {
     method: 'POST',
     headers: sbHeaders({ 'Content-Type': 'application/json',
@@ -1612,6 +1612,30 @@ module.exports = async (req, res) => {
           exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
     }
 
+    if (data.action === 'team-signup-request') {
+      /* Public WhatsApp link: creates a PENDING request only. No session,
+         no team, no data access until club admin approves. */
+      if (rateLimited(ip, 'signup', 5)) return json(res, 429, { error: 'rate' });
+      if (String(data.website || '')) return json(res, 200, { ok: true, pending: true }); /* honeypot */
+      const coachName = String(data.coach_name || '').trim().slice(0, 80);
+      const teamName = String(data.team_name || '').trim().slice(0, 80);
+      const ageGroup = String(data.age_group || '').trim().slice(0, 30);
+      const hash = String(data.pinHash || '');
+      if (coachName.length < 2 || teamName.length < 2 || !ageGroup || !/^[a-f0-9]{64}$/.test(hash))
+        return json(res, 400, { error: 'bad signup' });
+      const requests = (await sbGet('club_signup_requests_v1')) || [];
+      const pending = requests.filter((r) => r.status === 'pending');
+      if (pending.length >= 50) return json(res, 429, { error: 'too many pending' });
+      const coaches = (await sbGet('club_coaches_v1')) || {};
+      if (coaches[coachName] || pending.some((r) => r.coach_name.toLowerCase() === coachName.toLowerCase()))
+        return json(res, 409, { error: 'exists' });
+      const req = { id: 'req' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
+        coach_name: coachName, team_name: teamName, age_group: ageGroup, pin_hash: hash,
+        status: 'pending', created_at: new Date().toISOString() };
+      requests.push(req);
+      await sbSet('club_signup_requests_v1', requests.slice(-200));
+      return json(res, 200, { ok: true, pending: true });
+    }
     if (String(data.action||'').startsWith('club-') || data.action === 'team-create' || data.action === 'team-set-active' || data.action === 'coach-set-active') {
       if (!isClubAdmin(auth)) return json(res, 403, { error: 'club admin only' });
       const registry = (await sbGet('club_teams_v1')) || [];
@@ -1639,11 +1663,45 @@ module.exports = async (req, res) => {
         acc.active = data.active !== false; await sbSet('club_coaches_v1', coaches);
         return json(res, 200, { ok: true, name: data.name, active: acc.active });
       }
+      if (data.action === 'club-signup-approve' || data.action === 'club-signup-reject') {
+        const requests = (await sbGet('club_signup_requests_v1')) || [];
+        const req = requests.find((r) => r.id === String(data.id || '') && r.status === 'pending');
+        if (!req) return json(res, 404, { error: 'request not found' });
+        if (data.action === 'club-signup-reject') {
+          req.status = 'rejected'; req.pin_hash = null; req.decided_at = new Date().toISOString();
+          await sbSet('club_signup_requests_v1', requests);
+          return json(res, 200, { ok: true, rejected: true });
+        }
+        const coaches = (await sbGet('club_coaches_v1')) || {};
+        if (coaches[req.coach_name]) return json(res, 409, { error: 'exists' });
+        let slug = (req.age_group + '-' + req.team_name).toLowerCase()
+          .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40);
+        if (!/^[a-z0-9][a-z0-9-]{1,39}$/.test(slug) || slug === DEFAULT_TEAM) slug = 'team-' + req.id.slice(3);
+        let base = slug, n = 2;
+        while (registry.some((t) => t.slug === slug)) slug = (base.slice(0, 36) + '-' + (n++)).slice(0, 40);
+        const team = { slug, name: req.team_name, age_group: req.age_group, active: true,
+          is_test: false, created_at: new Date().toISOString() };
+        registry.push(team); await sbSet('club_teams_v1', registry);
+        coaches[req.coach_name] = { pin_hash: req.pin_hash, team: slug, role: 'head_coach',
+          created_at: new Date().toISOString() };
+        await sbSet('club_coaches_v1', coaches);
+        req.status = 'approved'; req.pin_hash = null; req.team_slug = slug;
+        req.decided_at = new Date().toISOString();
+        await sbSet('club_signup_requests_v1', requests);
+        try { await sbTable('teams', { method: 'POST', prefer: 'return=minimal',
+          body: [{ name: team.name, age_group: team.age_group || null, is_test: false, active: true }] }); } catch (e) {}
+        return json(res, 200, { ok: true, team, coach: req.coach_name });
+      }
       const coachesRaw = (await sbGet('club_coaches_v1')) || {};
       const coaches = Object.entries(coachesRaw).map(([name, a]) => ({ name, team: a.team, role: a.role, active: a.active !== false, created_at: a.created_at || null }));
       const invites = ((await sbGet('club_invites_v1')) || []).map((i) => ({ id: i.id, team: i.team, role: i.role, expires_at: i.expires_at, used_at: i.used_at, used_by: i.used_by || null, revoked: !!i.revoked }));
       let tableTeams = []; try { tableTeams = await sbTable('teams?select=id,name,age_group,is_test,active&order=created_at.asc') || []; } catch (e) {}
-      return json(res, 200, { ok: true, teams: registry, table_teams: tableTeams, coaches, invites });
+      const signupRequests = ((await sbGet('club_signup_requests_v1')) || [])
+        .filter((r) => r.status === 'pending')
+        .map((r) => ({ id: r.id, coach_name: r.coach_name, team_name: r.team_name,
+          age_group: r.age_group, created_at: r.created_at }));
+      return json(res, 200, { ok: true, teams: registry, table_teams: tableTeams, coaches, invites, signup_requests: signupRequests });
     }
     if (data.action === 'migrate') {
       if (!auth || auth.role !== 'coach') return json(res, 401, { error: 'coach only' });

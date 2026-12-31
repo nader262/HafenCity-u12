@@ -49,6 +49,15 @@ label{font-size:13px;color:#9db4cc;display:block;margin-top:12px}
 <div class="ok" id="adminOk"></div>
 <div id="teams"></div>
 
+<h2>طلبات بانتظار الموافقة</h2>
+<div id="signupRequests"></div>
+<div class="card">
+<div class="name">رابط تسجيل المدربين (واتساب)</div>
+<div class="muted">رابط واحد لكل المدربين. كل مدرب يعمل حساب فريقه، والطلب ينتظر موافقتك هنا قبل التفعيل.</div>
+<div class="link" id="signupLink"></div>
+<button class="ghost" id="copySignupBtn">نسخ رابط التسجيل</button>
+</div>
+
 <h2>إنشاء فريق</h2>
 <div class="card">
 <label>اسم الفريق</label><input id="newTeamName" placeholder="مثال: 1. E-Jugend (U11)">
@@ -162,6 +171,27 @@ function render(){
      <span class="pill">مفتوحة</span></div>
      <button class="danger" data-invite-revoke="${esc(i.id)}">إلغاء الدعوة فوراً</button></div>`).join('')
     :'<div class="card"><div class="muted">لا دعوات مفتوحة.</div></div>';
+  const reqs=state.signup_requests||[];
+  $('signupRequests').innerHTML=reqs.length?reqs.map(r=>
+    `<div class="card"><div class="row"><div><div class="name">${esc(r.coach_name)}</div>
+     <div class="muted">الفريق: ${esc(r.team_name)} · ${esc(r.age_group)} · ${esc(new Date(r.created_at).toLocaleDateString('ar'))}</div></div>
+     <span class="pill off">بانتظار الموافقة</span></div>
+     <div class="grid" style="margin-top:12px">
+     <button data-signup-approve="${esc(r.id)}">قبول وتفعيل</button>
+     <button class="danger" data-signup-reject="${esc(r.id)}">رفض</button></div></div>`).join('')
+    :'<div class="card"><div class="muted">لا طلبات معلّقة. ابعت رابط التسجيل للمدربين على الواتس.</div></div>';
+  $('signupLink').textContent=location.origin+'/trainer-signup.html';
+  document.querySelectorAll('[data-signup-approve]').forEach(b=>b.onclick=async()=>{
+    b.disabled=true;
+    try{const d=await api('club-signup-approve',{id:b.dataset.signupApprove});
+      await loadAdmin();ok('adminOk','انقبل الطلب وتفعّل فريق «'+d.team.name+'» والمدرب '+d.coach+'.');}
+    catch(e){err('adminErr','تعذّر القبول: '+e.message);b.disabled=false}
+  });
+  document.querySelectorAll('[data-signup-reject]').forEach(b=>b.onclick=async()=>{
+    b.disabled=true;
+    try{await api('club-signup-reject',{id:b.dataset.signupReject});await loadAdmin()}
+    catch(e){err('adminErr','تعذّر الرفض: '+e.message);b.disabled=false}
+  });
   document.querySelectorAll('[data-invite]').forEach(b=>b.onclick=()=>{
     inviteTeam=b.dataset.invite;lastInviteId=null;
     $('inviteTeamName').textContent=teamName(inviteTeam);
@@ -184,6 +214,10 @@ function render(){
   });
 }
 $('refreshBtn').onclick=loadAdmin;
+$('copySignupBtn').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('signupLink').textContent);$('copySignupBtn').textContent='اننسخ ✓'}
+  catch(e){err('adminErr','انسخ رابط التسجيل يدوياً من الصندوق.')}
+};
 $('createTeamBtn').onclick=async()=>{
   const name=$('newTeamName').value.trim(),age=$('newTeamAge').value.trim();
   let slug=$('newTeamSlug').value.trim().toLowerCase();
