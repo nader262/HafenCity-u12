@@ -71,6 +71,7 @@ textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1
 
 <h2>Spieler</h2>
 <div class="card"><div id="roster"></div>
+<div class="muted">Jeder Spieler bekommt automatisch einen eigenen Benutzernamen (z. B. ali.u12) für die Anmeldung mit PIN. Gleicher Name zweimal ist okay – der Benutzername macht den Unterschied.</div>
 <div class="write-only"><label>Spieler (ein Name pro Zeile)</label>
 <textarea id="rosterEdit" placeholder="Name 1&#10;Name 2"></textarea>
 <button id="rosterSave">Spieler speichern</button></div></div>
@@ -141,12 +142,11 @@ async function api(action,extra){
 const getKeys=async keys=>{const d=await api('get',{keys});const o={};(d.rows||[]).forEach(r=>o[r.key]=r.value);return o};
 const setKey=(key,value)=>api('set',{rows:[{key,value}]});
 let data={},drills=[];
-function rosterNames(v){
-  if(Array.isArray(v))return v.map(x=>typeof x==='string'?x:(x&&x.name)||'').filter(Boolean);
-  if(v&&Array.isArray(v.players))return rosterNames(v.players);
-  if(v&&typeof v==='object')return Object.keys(v);
-  return [];
+function rosterEntries(v){
+  const raw=Array.isArray(v)?v:(v&&Array.isArray(v.players)?v.players:[]);
+  return raw.map(x=>typeof x==='string'?{name:x}:(x&&x.name?x:null)).filter(Boolean);
 }
+function rosterNames(v){return rosterEntries(v).map(x=>x.name)}
 async function load(){
   err('mainErr','');ok('mainOk','');
   const m=meta();
@@ -166,9 +166,15 @@ async function load(){
   render();loadRsvps();loadDrills();loadGame();
 }
 function render(){
-  const names=rosterNames(data.team_roster);
-  $('roster').innerHTML=names.length?'<ul>'+names.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul>'
-    :'<div class="muted">Noch keine Spieler eingetragen.</div>';
+  const entries=rosterEntries(data.team_roster);
+  const names=entries.map(x=>x.name);
+  const dupes=names.filter((n,i)=>names.indexOf(n)!==i);
+  $('roster').innerHTML=(entries.length?entries.map(x=>
+    '<div class="row"><div><div class="name">'+esc(x.name)+'</div>'+
+    (x.login?'<div class="muted">Benutzername: <b>'+esc(x.login)+'</b></div>':'')+
+    '</div>'+(dupes.includes(x.name)?'<span class="pill warn">Name doppelt</span>':'')+'</div>').join('')
+    :'<div class="muted">Noch keine Spieler eingetragen.</div>')+
+    (dupes.length?'<div class="note">⚠ Gleicher Name mehrmals: Bitte die Benutzernamen an die Spieler/Eltern weitergeben, damit sich jeder richtig anmeldet.</div>':'');
   $('rosterEdit').value=names.join('\n');
   const plans=Array.isArray(data.u12_plans)?data.u12_plans:[];
   $('plans').innerHTML=plans.length?plans.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)))
@@ -241,9 +247,17 @@ async function save(key,value,msg){
   try{await setKey(key,value);data[key]=value;render();ok('mainOk',msg)}
   catch(e){err('mainErr','Speichern fehlgeschlagen: '+e.message)}
 }
-$('rosterSave').onclick=()=>{
+$('rosterSave').onclick=async()=>{
   const names=$('rosterEdit').value.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,60);
-  save('team_roster',{players:names},'Spieler gespeichert.');
+  const old=rosterEntries(data.team_roster);const used=new Set();
+  const players=names.map(name=>{
+    const hit=old.find(x=>x.name===name&&x.id&&!used.has(x.id));
+    if(hit){used.add(hit.id);return{id:hit.id,name}}
+    return{name};
+  });
+  await save('team_roster',{players},'Spieler gespeichert – Benutzernamen werden vergeben.');
+  try{const fresh=await getKeys(['team_roster']);data.team_roster=fresh.team_roster;render();
+    ok('mainOk','Spieler gespeichert. Benutzernamen stehen unter den Namen.');}catch(e){}
 };
 $('planAdd').onclick=async()=>{
   const date=$('planDate').value,title=$('planTitle').value.trim();

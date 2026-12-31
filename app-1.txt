@@ -823,6 +823,7 @@ function saveAccounts(map){
 }
 
 /* ================= Who are you? ================= */
+var playerLogins={};
 function who(done){
  var show=function(map){
   app.innerHTML='<img class="coachwho" src="coach.jpg" alt="Trainer Nader"><h2 style="text-align:center">Wer bist du? 👋</h2>'+
@@ -835,12 +836,19 @@ function who(done){
     'linear-gradient(145deg,#ff8fb2,#e84393)','linear-gradient(145deg,#ffd166,#f5a301)',
     'linear-gradient(145deg,#6ee7e0,#0ea5a4)','linear-gradient(145deg,#8fd14f,#4c9a2a)',
     'linear-gradient(145deg,#7aa8ff,#3b5bdb)','linear-gradient(145deg,#ff9a7a,#e4572e)'];
+   var lg=playerLogins[n]||'';
    return '<button class="namebtn" onclick="pickName(decodeURIComponent(\''+encodeURIComponent(n)+'\'))">'+
     '<span class="avatar" style="background:'+cols[i%cols.length]+'">'+esc(n.charAt(0))+'</span>'+esc(n)+
-    '<small>'+(reg?'🔑 PIN eingeben':'✨ Neu anmelden')+'</small></button>';
+    '<small>'+(reg?'🔑 PIN eingeben':'✨ Neu anmelden')+(lg?' · '+esc(lg):'')+'</small></button>';
   }).join('')+'</div>'+
   '<button class="testbtn" onclick="pickName(\''+TEST_NAME+'\')">👨‍🏫 Trainer-Test'+
-  '<small>Nur für den Trainer zum Testen</small></button>';
+  '<small>Nur für den Trainer zum Testen</small></button>'+
+  '<div class="card" style="text-align:center"><h3>🔑 Mit Benutzername anmelden</h3>'+
+  '<p class="muted">Zum Beispiel ali.u12 – dann deine PIN.</p>'+
+  '<input id="loginname" autocomplete="username" autocapitalize="none" placeholder="benutzername.u12" '+
+  'style="width:100%;padding:13px;min-height:44px;border-radius:12px;font-size:16px;text-align:center">'+
+  '<div id="loginname-msg"></div>'+
+  '<button class="bigbtn" onclick="pickLogin()">Weiter</button></div>';
   if(done)done();
  };
  var shown=false;
@@ -848,6 +856,11 @@ function who(done){
  else{loading('Einen Moment …');if(done)done()}
  var rosterP=fetchRoster().catch(function(){return PLAYERS});
  var accountsP=fetchAccounts();
+ storeCall({action:'player-logins'}).then(function(j){
+  (j.players||[]).forEach(function(x){playerLogins[x.name]=x.login;
+   if(accountsCache&&x.registered)accountsCache[x.name]={registered:true}});
+  if(cur().name==='who'&&accountsCache)show(accountsCache);
+ }).catch(function(){});
  Promise.all([rosterP,accountsP]).then(function(result){
   if(cur().name==='who')show(result[1]);
  }).catch(function(){
@@ -861,13 +874,24 @@ function pickName(name){
  if(map[name])go('pin',{name:name,mode:'login'});
  else go('pin',{name:name,mode:'setup'});
 }
+function pickLogin(){
+ var el=document.getElementById('loginname');
+ var login=String(el?el.value:'').trim().toLowerCase();
+ var msg=document.getElementById('loginname-msg');
+ if(!/^[a-z0-9]+(\.[a-z0-9]+)+$/.test(login)){
+  if(msg)msg.innerHTML='<div class="err">Bitte Benutzername eingeben, z. B. ali.u12</div>';return;
+ }
+ var name=null;
+ Object.keys(playerLogins).forEach(function(n){if(playerLogins[n]===login)name=n});
+ go('pin',{name:name||login,login:login,mode:'login'});
+}
 
 /* ================= PIN pad ================= */
 var pinEntry='';
 function pinScreen(p){
  pinEntry='';
  var title,sub;
- if(p.mode==='login'){title='Hallo, '+p.name+'! 👋';sub='Gib deine PIN ein 🔑'}
+ if(p.mode==='login'){title='Hallo, '+p.name+'! 👋';sub='Gib deine PIN ein 🔑'+(p.login?' ('+p.login+')':'')}
  else if(p.mode==='setup'){title='Hallo, '+p.name+'! 🎉';sub='Wähle deine geheime PIN (4 Zahlen)'}
  else{title='Nochmal, '+p.name+'!';sub='Gib deine PIN nochmal ein'}
  app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
@@ -919,9 +943,10 @@ function pinSubmit(p,pin){
   return;
  }
  /* login */
- storeCall({action:'login',name:p.name,pin:pin}).then(function(j){
+ var payload=p.login?{action:'kid-login',login:p.login,pin:pin}:{action:'login',name:p.name,pin:pin};
+ storeCall(payload).then(function(j){
   try{localStorage.setItem('u12_store_token',j.token)}catch(e){}
-  loginOk(p.name);
+  loginOk(j.name||p.name);
  }).catch(function(){pinError('Falsche PIN. Frag deinen Trainer!')});
 }
 function resetPinToSetup(name){

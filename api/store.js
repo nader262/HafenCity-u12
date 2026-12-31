@@ -176,7 +176,7 @@ async function sbGetLarge(key) {
   return value;
 }
 async function sbSet(key, value) {
-  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' || baseKey(key) === 'club_signup_requests_v1' || baseKey(key) === 'club_audit_v1' || baseKey(key) === 'club_admins_v1' ? encryptValue(value) : value;
+  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' || baseKey(key) === 'club_signup_requests_v1' || baseKey(key) === 'club_audit_v1' || baseKey(key) === 'club_admins_v1' || baseKey(key) === 'club_players_v1' ? encryptValue(value) : value;
   const r = await fetch(SB + 'coach_store?on_conflict=key', {
     method: 'POST',
     headers: sbHeaders({ 'Content-Type': 'application/json',
@@ -264,12 +264,17 @@ function publicEvents(events) {
     .filter((e) => e.visible && !e.deleted)
     .map((e) => ({ id: e.id, type: e.type, title: e.title, date: e.date, time: e.time, place: e.place }));
 }
-function filterForKid(key, value, name) {
-  if (key === 'kid_messages') return (Array.isArray(value) ? value : []).filter((m) => m && (m.target === 'all' || m.target === name));
-  if (key === 'kid_direct_messages') return (Array.isArray(value) ? value : []).filter((m) => m && m.from === name);
+function filterForKid(key, value, name, auth) {
+  const mine = (v) => v === name || (auth && (v === auth.login || v === auth.player_id));
+  if (key === 'kid_messages') return (Array.isArray(value) ? value : []).filter((m) => m && (m.target === 'all' || mine(m.target)));
+  if (key === 'kid_direct_messages') return (Array.isArray(value) ? value : []).filter((m) => m && mine(m.from));
   if (key === 'kid_feedback') {
     const out = {};
-    for (const iso of Object.keys(value || {})) if (value[iso] && value[iso][name]) out[iso] = { [name]: value[iso][name] };
+    for (const iso of Object.keys(value || {})) {
+      const day = value[iso] || {};
+      const k = [name, auth && auth.login, auth && auth.player_id].find((x) => x && day[x]);
+      if (k) out[iso] = { [name]: day[k] };
+    }
     return out;
   }
   if (key === 'kid_accounts') {
@@ -298,13 +303,28 @@ async function handleGet(keys, auth, parentId, team) {
       const e = new Error('forbidden'); e.code = 403; throw e;
     }
     const row = await sbGetRaw(teamKey(key, team));
-    if (!row) continue;
+    if (!row) {
+      if (key === 'team_roster' && team === DEFAULT_TEAM) {
+        const reg = await ensureU12Players();
+        rows.push({ key, value: { players: reg.players
+          .filter((x) => x.team === DEFAULT_TEAM && x.active !== false && x.name !== 'Trainer (Test)')
+          .map((x) => ({ id: x.id, name: x.name, login: x.login })) }, updated_at: null });
+      }
+      continue;
+    }
     let value = decryptValue(row.value);
+    if (key === 'team_roster') {
+      const raw = value && Array.isArray(value.players) ? value.players
+        : (Array.isArray(value) ? value : []);
+      if (raw.some((e) => !e || typeof e !== 'object' || !e.login)) {
+        value = { players: await syncRosterPlayers(team, raw) };
+      }
+    }
     if (key === 'spiel_klug_parents' && parentId && (!auth || auth.role !== 'coach')) {
       value = (Array.isArray(value) ? value : []).filter((e) => e && e.id === parentId &&
         Date.now() - (Date.parse(e.at) || 0) < PARENT_TTL_MS);
     } else if (auth && auth.role === 'kid') {
-      value = filterForKid(key, value, auth.name);
+      value = filterForKid(key, value, auth.name, auth);
     } else if (!auth && key === 'kid_accounts') {
       value = filterForKid(key, value, null);
     }
@@ -354,6 +374,131 @@ async function flushCoachEvents(req) {
     } catch (e) { /* push failure must never break the write */ }
   }
 }
+
+/* ---- Unique player login names (2027-01-01) ----
+   Display names may repeat (two Alis in one team, same name in other
+   teams). Every player gets a club-wide unique readable login name
+   generated server-side: <firstname>.<agegroup>, then .2/.3 on clash.
+   Registry lives encrypted in club_players_v1; a removed player's login
+   stays reserved so an old account can never be inherited. Attendance,
+   scores and messages bind to the player id / login in the session,
+   never to the display name alone. U12 legacy accounts keep their
+   name key + PIN hash; name-pick login stays as a transition. */
+let playerQueue = Promise.resolve();
+function withPlayerLock(fn) {
+  const run = playerQueue.then(fn, fn);
+  playerQueue = run.then(() => {}, () => {});
+  return run;
+}
+function loginPart(text) {
+  return String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '');
+}
+function agePart(ageGroup, team) {
+  const m = String(ageGroup || '').toLowerCase().match(/u\s?(\d{1,2})/);
+  if (m) return 'u' + m[1];
+  const a = loginPart(ageGroup);
+  if (a) return a.slice(0, 12);
+  return loginPart(team) || 'team';
+}
+function makeLogin(reg, name, ageGroup, team) {
+  if (name === 'Trainer (Test)') return 'trainer.test';
+  const first = loginPart(String(name).trim().split(/\s+/)[0]) || 'spieler';
+  const base = first + '.' + agePart(ageGroup, team);
+  const taken = new Set((reg.players || []).map((x) => x.login).concat(reg.reserved || []));
+  if (!taken.has(base)) return base;
+  for (let n = 2; n < 1000; n++) if (!taken.has(base + '.' + n)) return base + '.' + n;
+  return base + '.' + Date.now().toString(36);
+}
+async function loadPlayerRegistry() {
+  const reg = (await sbGet('club_players_v1')) || {};
+  if (!Array.isArray(reg.players)) reg.players = [];
+  if (!Array.isArray(reg.reserved)) reg.reserved = [];
+  return reg;
+}
+async function teamAgeGroup(team) {
+  if (team === DEFAULT_TEAM) return 'U12';
+  const registry = (await sbGet('club_teams_v1')) || [];
+  const row = registry.find((t) => t.slug === team);
+  return row ? (row.age_group || '') : '';
+}
+function addPlayer(reg, name, team, ageGroup) {
+  const player = { id: 'pl' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'),
+    login: makeLogin(reg, name, ageGroup, team), name, team,
+    age_group: ageGroup || '', active: true, created_at: new Date().toISOString() };
+  reg.players.push(player);
+  return player;
+}
+/* Seed Nader's current boys (incl. Trainer (Test)) exactly once each;
+   PINs and legacy account keys are untouched. */
+async function ensureU12Players() {
+  return withPlayerLock(async () => {
+    const reg = await loadPlayerRegistry();
+    let changed = false;
+    for (const name of PLAYERS) {
+      if (!reg.players.some((x) => x.team === DEFAULT_TEAM && x.name === name)) {
+        addPlayer(reg, name, DEFAULT_TEAM, 'U12'); changed = true;
+      }
+    }
+    if (changed) await sbSet('club_players_v1', reg);
+    return reg;
+  });
+}
+/* Coach saves a roster (names or {id,name} entries): match by id first,
+   then by unmatched same-name entries of this team, create the rest
+   (duplicates get .2 logins), deactivate removed ones (login reserved).
+   Returns enriched entries the coach UI shows with the login name. */
+async function syncRosterPlayers(team, entries) {
+  return withPlayerLock(async () => {
+    const reg = await loadPlayerRegistry();
+    if (team === DEFAULT_TEAM) {
+      for (const name of PLAYERS) {
+        if (!reg.players.some((x) => x.team === DEFAULT_TEAM && x.name === name)) {
+          addPlayer(reg, name, DEFAULT_TEAM, 'U12');
+        }
+      }
+    }
+    const ageGroup = await teamAgeGroup(team);
+    const mine = reg.players.filter((x) => x.team === team);
+    const used = new Set();
+    const out = [];
+    for (const entry of entries.slice(0, 60)) {
+      const name = String((entry && typeof entry === 'object' ? entry.name : entry) || '')
+        .trim().replace(/\s+/g, ' ').slice(0, 60);
+      if (!name) continue;
+      let player = null;
+      if (entry && entry.id) player = mine.find((x) => x.id === entry.id && !used.has(x.id));
+      if (!player) player = mine.find((x) => x.name === name && x.active !== false && !used.has(x.id));
+      if (!player) { player = addPlayer(reg, name, team, ageGroup); mine.push(player); }
+      player.name = name; player.active = true; used.add(player.id);
+      out.push({ id: player.id, name: player.name, login: player.login });
+    }
+    for (const x of mine) {
+      if (!used.has(x.id) && x.active && x.name !== 'Trainer (Test)') {
+        x.active = false;
+        if (!reg.reserved.includes(x.login)) reg.reserved.push(x.login);
+      }
+    }
+    await sbSet('club_players_v1', reg);
+    return out;
+  });
+}
+function accountKeyFor(player) {
+  return player.team === DEFAULT_TEAM ? player.name : player.id;
+}
+async function playerByLogin(login) {
+  const wanted = String(login || '').trim().toLowerCase();
+  if (!/^[a-z0-9]+(\.[a-z0-9]+)+$/.test(wanted)) return null;
+  let reg = await loadPlayerRegistry();
+  let player = reg.players.find((x) => x.login === wanted && x.active !== false);
+  if (!player) { reg = await ensureU12Players(); player = reg.players.find((x) => x.login === wanted && x.active !== false); }
+  return player || null;
+}
+function kidToken(player) {
+  return sign({ role: 'kid', name: player.name, player_id: player.id, login: player.login,
+    team: player.team, teams: [player.team], exp: Date.now() + 180 * 24 * 3600 * 1000 });
+}
+
 async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
   for (const row of rowsIn) {
     const key = String(row.key || '');
@@ -370,7 +515,12 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
         const e = new Error('admin edit needs explicit flag'); e.code = 403; throw e;
       }
       const skey = teamKey(key, team);
-      if (key === 'u12_events') {
+      if (key === 'team_roster') {
+        const raw = row.value && Array.isArray(row.value.players) ? row.value.players
+          : (Array.isArray(row.value) ? row.value : []);
+        const players = await syncRosterPlayers(team, raw);
+        await sbSet(skey, { players });
+      } else if (key === 'u12_events') {
         /* Merge by id (newer tombstone wins) so a stale coach device cannot
            erase a newer event, then re-derive the public list server-side. */
         const merged = mergeEvents(await sbGet(skey), row.value);
@@ -407,7 +557,8 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
     }
     if (!auth || auth.role !== 'kid') { const e = new Error('auth'); e.code = 401; throw e; }
     const name = auth.name;
-    if (key === 'spiel_klug_score_' + slug(name) || key === 'spiel_klug_score_' + slug(name) + '_') {
+    if (key === 'spiel_klug_score_' + slug(name) || key === 'spiel_klug_score_' + slug(name) + '_' ||
+        (auth.login && key === 'spiel_klug_score_' + slug(auth.login))) {
       const v = row.value || {};
       if (v.name && v.name !== name) { const e = new Error('score name'); e.code = 403; throw e; }
       const prev = await sbGet(skey);
@@ -422,18 +573,20 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
     }
     if (key === 'kid_direct_messages') {
       const existing = (await sbGet(skey)) || [];
-      const mine = (Array.isArray(row.value) ? row.value : []).filter((m) => m && m.from === name);
+      const mine = (Array.isArray(row.value) ? row.value : []).filter((m) => m && (m.from === name || m.from === auth.login || m.from === auth.player_id));
       const known = new Set(existing.map((m) => m && m.id));
-      await sbSet(skey, mergeArrays(existing, mine, (old) => old.from === name).slice(-300));
+      await sbSet(skey, mergeArrays(existing, mine, (old) => old.from === name || old.from === auth.login).slice(-300));
       for (const m of mine) if (m.id && !known.has(m.id)) queueCoachEvent('message', 'dm-' + m.id, name);
       continue;
     }
     if (key === 'kid_feedback') {
       const existing = (await sbGet(skey)) || {};
       for (const iso of Object.keys(row.value || {})) {
-        if (row.value[iso] && row.value[iso][name]) {
+        const src = row.value[iso] || {};
+        const fk = [name, auth.login, auth.player_id].find((x) => x && src[x]);
+        if (fk) {
           existing[iso] = existing[iso] || {};
-          existing[iso][name] = row.value[iso][name];
+          existing[iso][auth.login || name] = src[fk];
         }
       }
       await sbSet(skey, existing);
@@ -463,7 +616,7 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
     }
     if (key === 'spiel_klug_parents') {
       const existing = (await sbGet(skey)) || [];
-      const mine = (Array.isArray(row.value) ? row.value : []).filter((e) => e && e.kid === name);
+      const mine = (Array.isArray(row.value) ? row.value : []).filter((e) => e && (e.kid === name || e.kid === auth.login || e.kid === auth.player_id));
       await sbSet(skey, mergeArrays(existing, mine, (old) => old.kid === name).slice(-60)); continue;
     }
     const e = new Error('forbidden'); e.code = 403; throw e;
@@ -553,8 +706,9 @@ async function handleTable(data, auth, ip, team) {
   }
   if (action === 'my-rsvps') {
     if (!auth || auth.role !== 'kid') throw forbid('kid only');
+    const rsvpName = auth.rsvp_name || auth.name;
     return sbTable('rsvps?select=session_date,status,created_at&player_name=eq.' +
-      encodeURIComponent(auth.name) + tf + '&order=created_at.asc&limit=1000');
+      encodeURIComponent(rsvpName) + tf + '&order=created_at.asc&limit=1000');
   }
   if (action === 'rsvp-insert') {
     if (!auth || auth.role !== 'kid') throw forbid('kid only');
@@ -567,7 +721,7 @@ async function handleTable(data, auth, ip, team) {
     const days = (Date.parse(row.session_date) - Date.now()) / 86400000;
     if (days < -7 || days > 180) throw forbid('rsvp date range');
     await sbTable('rsvps', { method: 'POST', body: [Object.assign(hasCol ? { team_id: team } : {}, {
-      player_name: auth.name, session_date: row.session_date,
+      player_name: auth.rsvp_name || auth.name, session_date: row.session_date,
       session_label: String(row.session_label || '').slice(0, 200),
       status: row.status, note: row.note ? String(row.note).slice(0, 500) : null })] });
     queueCoachEvent('rsvp',
@@ -1501,23 +1655,69 @@ module.exports = async (req, res) => {
     const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0] || 'unknown';
     const auth = verify(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
 
-    if (data.action === 'login' || data.action === 'register') {
+    if (data.action === 'login' || data.action === 'register' ||
+        data.action === 'kid-login' || data.action === 'kid-register') {
       if (rateLimited(ip, data.action, 20)) return json(res, 429, { error: 'rate' });
-      const name = String(data.name || ''), pin = String(data.pin || '');
-      if (PLAYERS.indexOf(name) < 0 || !/^\d{4}$/.test(pin)) return json(res, 400, { error: 'bad login' });
-      const accounts = (await sbGet('kid_accounts')) || {};
-      if (data.action === 'login') {
-        const acc = accounts[name];
-        if (!acc || acc.pin_hash !== pinHash(name, pin)) return json(res, 401, { error: 'wrong pin' });
+      const pin = String(data.pin || '');
+      if (!/^\d{4}$/.test(pin)) return json(res, 400, { error: 'bad login' });
+      let player = null;
+      if (data.action === 'kid-login' || data.action === 'kid-register') {
+        player = await playerByLogin(data.login);
+        if (!player) return json(res, 401, { error: 'wrong pin' });
       } else {
-        if (accounts[name]) return json(res, 409, { error: 'exists' });
-        accounts[name] = { pin_hash: pinHash(name, pin), created_at: new Date().toISOString() };
-        await sbSet('kid_accounts', accounts);
+        const name = String(data.name || '');
+        if (PLAYERS.indexOf(name) < 0) return json(res, 400, { error: 'bad login' });
+        const reg = await ensureU12Players();
+        player = reg.players.find((x) => x.team === DEFAULT_TEAM && x.name === name);
       }
-      const accRow = await sbGetRaw('kid_accounts');
-      if (accRow && !(accRow.value && accRow.value.__enc === 1)) await sbSet('kid_accounts', accounts);
-      return json(res, 200, { ok: true, name,
-        token: sign({ role: 'kid', name, team: DEFAULT_TEAM, teams: [DEFAULT_TEAM], exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+      const accKey = teamKey('kid_accounts', player.team);
+      const accounts = (await sbGet(accKey)) || {};
+      const key = accountKeyFor(player);
+      const isRegister = data.action === 'register' || data.action === 'kid-register';
+      if (!isRegister) {
+        const acc = accounts[key];
+        if (!acc || acc.pin_hash !== pinHash(player.name, pin)) return json(res, 401, { error: 'wrong pin' });
+      } else {
+        if (accounts[key]) return json(res, 409, { error: 'exists' });
+        accounts[key] = { pin_hash: pinHash(player.name, pin), login: player.login,
+          player_id: player.id, created_at: new Date().toISOString() };
+        await sbSet(accKey, accounts);
+      }
+      if (player.team === DEFAULT_TEAM) {
+        const accRow = await sbGetRaw('kid_accounts');
+        if (accRow && !(accRow.value && accRow.value.__enc === 1)) await sbSet('kid_accounts', accounts);
+      }
+      /* Duplicate display name in this team: RSVPs carry the login so
+         the two boys never merge in attendance. */
+      const regNow = await loadPlayerRegistry();
+      const dup = regNow.players.some((x) => x.team === player.team && x.name === player.name && x.id !== player.id && x.active !== false);
+      const tokenPayload = { role: 'kid', name: player.name, player_id: player.id,
+        login: player.login, team: player.team, teams: [player.team],
+        rsvp_name: dup ? player.name + ' (' + player.login + ')' : player.name,
+        exp: Date.now() + 180 * 24 * 3600 * 1000 };
+      return json(res, 200, { ok: true, name: player.name, login: player.login,
+        player_id: player.id, team: player.team, token: sign(tokenPayload) });
+    }
+    if (data.action === 'player-logins') {
+      /* Public U12 name picker enrichment: display name + login name +
+         registered flag only, never hashes. */
+      const reg = await ensureU12Players();
+      const accounts = (await sbGet('kid_accounts')) || {};
+      return json(res, 200, { ok: true, players: reg.players
+        .filter((x) => x.team === DEFAULT_TEAM && x.active !== false)
+        .map((x) => ({ id: x.id, name: x.name, login: x.login, registered: !!accounts[x.name] })) });
+    }
+    if (data.action === 'team-players') {
+      if (!auth || (auth.role !== 'coach' && auth.role !== 'assistant_coach' && !isClubAdmin(auth)))
+        return json(res, 403, { error: 'coach only' });
+      const team = resolveTeam(auth, data.team);
+      if (team === DEFAULT_TEAM) await ensureU12Players();
+      const reg = await loadPlayerRegistry();
+      const accounts = (await sbGet(teamKey('kid_accounts', team))) || {};
+      return json(res, 200, { ok: true, players: reg.players
+        .filter((x) => x.team === team && x.active !== false)
+        .map((x) => ({ id: x.id, name: x.name, login: x.login,
+          registered: !!accounts[accountKeyFor(x)] })) });
     }
     if (data.action === 'coach') {
       if (rateLimited(ip, 'coach', 20)) return json(res, 429, { error: 'rate' });
