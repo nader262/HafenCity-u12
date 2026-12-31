@@ -97,3 +97,139 @@
     obs.observe(document.documentElement, { childList: true, subtree: true });
   }
 })();
+
+/* Spiel klug coach dashboard (step 3, 2026-12-31). Coach-only card:
+   the server computes everything and refuses without a coach session,
+   so kids/parents never see another kid's data here. The suggested
+   drill is only marked for the next session after the coach taps. */
+(function () {
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function token() {
+    try { return localStorage.getItem('u12_coach_store_token') || ''; } catch (e) { return ''; }
+  }
+  function bar(rate) {
+    var v = rate == null ? 0 : rate;
+    var color = v >= 70 ? '#2e9e5b' : v >= 45 ? '#d99a16' : '#c0392b';
+    return '<span style="display:inline-block;width:90px;height:8px;background:#26334d;border-radius:4px;vertical-align:middle">' +
+      '<span style="display:block;height:8px;border-radius:4px;background:' + color + ';width:' + v + '%"></span></span>';
+  }
+  function render(box, d) {
+    var h = '<h3 style="margin-top:0">🎮 لوحة Spiel klug — المدرب فقط</h3>';
+    if (!d || !d.kids || !d.kids.length) {
+      box.innerHTML = h + '<p>لسا ما في بيانات لعب محفوظة للأولاد.</p>';
+      return;
+    }
+    h += '<p>' + (d.period === 'week'
+      ? 'أضعف موضوع بآخر ٧ أيام'
+      : 'بيانات آخر ٧ أيام قليلة، فهاد أضعف موضوع بالمجمل') + ': <b>' +
+      (d.weakestTeam ? esc(d.weakestTeam.label) + ' (' + d.weakestTeam.rate + '٪ صح من ' +
+        d.weakestTeam.total + ' إجابة)' : 'بيانات قليلة') + '</b></p>';
+    h += '<div>';
+    (d.topics || []).forEach(function (t) {
+      h += '<div style="display:flex;justify-content:space-between;gap:8px;padding:3px 0">' +
+        '<span>' + esc(t.label) + (t.lowData ? ' <small>(بيانات قليلة)</small>' : '') + '</span>' +
+        '<span>' + bar(t.rate) + ' ' + (t.rate == null ? '—' : t.rate + '٪') +
+        ' <small>(' + t.total + ')</small></span></div>';
+    });
+    h += '</div>';
+    if (d.drill) {
+      h += '<p style="margin-top:12px">تمرين مقترح من المكتبة لموضوع <b>' + esc(d.drill.label) +
+        '</b>:<br><b>' + esc(d.drill.title) + '</b>' +
+        (d.drill.category ? ' <small>(' + esc(d.drill.category) + ')</small>' : '') + '</p>' +
+        (d.drill.isNext
+          ? '<p>✅ هاد التمرين معلّم أصلاً للجلسة الجاية' +
+            (d.drill.nextSessionDate ? ' (' + esc(d.drill.nextSessionDate) + ')' : '') + '.</p>'
+          : '<button class="btn" id="sk-add-drill" style="width:100%">أضفه للجلسة الجاية</button>' +
+            '<div id="sk-add-msg"></div>');
+    } else {
+      h += '<p style="margin-top:12px">ما لقيت تمريناً بالمكتبة بيطابق أضعف موضوع.</p>';
+    }
+    if (d.groups && d.groups.length) {
+      h += '<h4>مجموعات بنفس الضعف</h4>';
+      d.groups.forEach(function (g) {
+        h += '<p><b>' + esc(g.label) + ':</b> ' + g.names.map(esc).join('، ') + '</p>';
+      });
+    }
+    h += '<h4>كل ولد لحالو</h4>';
+    d.kids.forEach(function (k) {
+      h += '<div style="padding:8px 0;border-top:1px solid #26334d"><b>' + esc(k.name) + '</b>' +
+        ' <small>(' + k.answered + ' سؤال مجاب، ' + k.weekAnswers + ' هالأسبوع)</small><br>' +
+        (k.lowData
+          ? '<small>بيانات قليلة لسا — ما في حكم موثوق على القوة والضعف.</small>'
+          : 'قوة: <b>' + esc(k.strongest.label) + '</b> ' + k.strongest.rate + '٪ · ' +
+            'ضعف: <b>' + esc(k.weakest.label) + '</b> ' + k.weakest.rate + '٪') +
+        '</div>';
+    });
+    h += '<p><small>هاللوحة للمدرب فقط ومحمية من الخادم؛ كل ولد وأهله بيشوفوا بياناته هو بس.</small></p>';
+    box.innerHTML = h;
+    var btn = box.querySelector('#sk-add-drill');
+    if (btn && d.drill) {
+      var armed = false;
+      btn.addEventListener('click', function () {
+        var msg = box.querySelector('#sk-add-msg');
+        if (!armed) {
+          armed = true;
+          btn.textContent = 'متأكد؟ كبس مرة تانية لتعليم هالتمرين للجلسة الجاية';
+          setTimeout(function () { armed = false; btn.textContent = 'أضفه للجلسة الجاية'; }, 8000);
+          return;
+        }
+        armed = false; btn.disabled = true; btn.textContent = 'عم نضيف…';
+        fetch('/api/store', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() },
+          body: JSON.stringify({ action: 'coach-game-add-drill', drillId: d.drill.id })
+        }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+          .then(function (res) {
+            if (res.ok && res.j && res.j.ok) {
+              btn.textContent = '✅ انضاف للجلسة الجاية' + (res.j.date ? ' (' + res.j.date + ')' : '');
+              if (msg) msg.innerHTML = '<p>صار التمرين المعلّم للجلسة الجاية.</p>';
+            } else {
+              btn.disabled = false; btn.textContent = 'أضفه للجلسة الجاية';
+              if (msg) msg.innerHTML = '<div class="err">ما زبطت الإضافة. سجّل دخولك من جديد وجرّب.</div>';
+            }
+          }).catch(function () {
+            btn.disabled = false; btn.textContent = 'أضفه للجلسة الجاية';
+            if (msg) msg.innerHTML = '<div class="err">ما زبطت الإضافة. تحقق من الإنترنت.</div>';
+          });
+      });
+    }
+  }
+  function inject() {
+    if (document.getElementById('sk-dashboard-card')) return true;
+    var anchor = document.getElementById('cancel-session-card');
+    if (!anchor || !anchor.parentElement) return false;
+    var box = document.createElement('div');
+    box.className = 'card';
+    box.id = 'sk-dashboard-card';
+    box.setAttribute('dir', 'rtl');
+    box.innerHTML = '<h3 style="margin-top:0">🎮 لوحة Spiel klug — المدرب فقط</h3><p>عم نحمّل…</p>';
+    anchor.parentElement.insertBefore(box, anchor.nextSibling);
+    fetch('/api/store', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() },
+      body: JSON.stringify({ action: 'coach-game-dashboard' })
+    }).then(function (r) { return r.json().then(function (j) { return { ok: r.ok, j: j }; }); })
+      .then(function (res) {
+        if (res.ok && res.j && res.j.dashboard) render(box, res.j.dashboard);
+        else box.innerHTML = '<h3 style="margin-top:0">🎮 لوحة Spiel klug — المدرب فقط</h3>' +
+          '<p>ما قدرت أحمّل اللوحة. سجّل دخولك كمدرب من جديد وجرّب.</p>';
+      }).catch(function () {
+        box.innerHTML = '<h3 style="margin-top:0">🎮 لوحة Spiel klug — المدرب فقط</h3>' +
+          '<p>ما قدرت أحمّل اللوحة. تحقق من الإنترنت.</p>';
+      });
+    return true;
+  }
+  var tries = 0;
+  var timer = setInterval(function () {
+    tries++;
+    if (inject() || tries > 600) clearInterval(timer);
+  }, 1000);
+  if (window.MutationObserver) {
+    var obs = new MutationObserver(function () { inject(); });
+    obs.observe(document.documentElement, { childList: true, subtree: true });
+  }
+})();

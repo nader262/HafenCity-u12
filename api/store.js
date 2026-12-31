@@ -1243,6 +1243,140 @@ async function migrateEncrypted() {
   }
   return done;
 }
+/* ---- Spiel klug coach dashboard (step 3, 2026-12-31) ----
+   Coach-only, computed on the server from the per-kid score rows:
+   answers are stored per kid with timestamps, topicCorrect/topicWrong
+   are cumulative counters per topic. Weekly weakness uses answers from
+   the last 7 days (first=false = needed a retry) mapped to topics via
+   the compact map below (1000 questions, topic index per question,
+   generated from the live question set with the game's own topicOf
+   rules). If weekly data is too thin, it falls back to the cumulative
+   counters and says so (period field) instead of inventing a week.
+   Kids/parents never receive this payload: no coach session, no data. */
+const GAME_TOPICS = ['Standards','Kontern','Pressing','Aufbau','Verteidigen','Passen','Raum','Training'];
+const GAME_TOPIC_DE = { Standards:'Standards', Kontern:'Kontern', Pressing:'Pressing',
+  Aufbau:'Spielaufbau', Verteidigen:'Verteidigen', Passen:'Passen', Raum:'Raum finden', Training:'Training' };
+const GAME_TOPIC_MAP = '5536624341550563535556551551566551551565551561565551565565511333333313333333333353555355535553555355333333333333333333335355535553555355535533333333333333333333535553555355535553553333333333333333333363615260565565555635555555555555555555555555333355656555555650565215216665215215655565556555655565556555655565555555555555555555556565655565556555654444444444566516515656515515566515615565515665665113333333134545454545454545454544444444444545454545655550555552521521522521521525421421424221525525211525225215665566556655665566555555555555556655665555756577417776665270555556667674466656252656606566330666666646664444444044444444044442444401111111011100011111111330332133333333333133333333333333303013313333323333330333444444443404344444444444434444444444444444443444144440044056506600050066563656566660664664556665655056505556665555101111111111111111111111111011111111111111110111111111111000000000000000000000000000000000000000000000000000000000465645454230645455500556565645105455505605255502256532';
+const DRILL_WORDS = {
+  Standards: ['ecke','eckball','freistoß','freistoss','einwurf','standard','elfmeter','abstoß'],
+  Kontern: ['konter','umschalten','gegenstoß','schnell','tempo','ballgewinn','transition'],
+  Pressing: ['pressing','pressen','druck','anlaufen','jagen','attackieren'],
+  Aufbau: ['aufbau','spielaufbau','herausspielen','von hinten','eröffnung','rückpass','fünfeck','pentagon'],
+  Verteidigen: ['verteidig','decken','absichern','zweikampf','mitte dicht','schieben'],
+  Passen: ['pass','passen','doppelpass','kombination','anspielbar','rondo'],
+  Raum: ['raum','freie','lücke','breite','tiefe','flügel','platz','offene seite'],
+  Training: ['training','übung','koordination','ballgefühl','jonglieren','slalom'],
+};
+function topicStats() {
+  const o = {};
+  for (const t of GAME_TOPICS) o[t] = { topic: t, label: GAME_TOPIC_DE[t], correct: 0, wrong: 0, total: 0, rate: null };
+  return o;
+}
+function finishStats(o) {
+  return GAME_TOPICS.map((t) => {
+    const s = o[t]; s.total = s.correct + s.wrong;
+    s.rate = s.total ? Math.round((s.correct / s.total) * 100) : null;
+    s.lowData = s.total < 5;
+    return s;
+  });
+}
+async function coachGameDashboard(auth) {
+  if (!auth || auth.role !== 'coach') throw forbid('coach only');
+  const rows = await sbLike('spiel_klug_score_');
+  const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
+  const teamCum = topicStats(), teamWeek = topicStats();
+  const kids = [];
+  for (const row of rows || []) {
+    const v = row && row.value;
+    if (!v || typeof v !== 'object' || typeof v.name !== 'string' || v.name === 'Trainer (Test)') continue;
+    const cum = topicStats();
+    for (const t of GAME_TOPICS) {
+      cum[t].correct = Number((v.topicCorrect || {})[t]) || 0;
+      cum[t].wrong = Number((v.topicWrong || {})[t]) || 0;
+      teamCum[t].correct += cum[t].correct; teamCum[t].wrong += cum[t].wrong;
+    }
+    let weekAnswers = 0;
+    for (const [qid, a] of Object.entries(v.answers || {})) {
+      const at = Date.parse(a && a.at);
+      if (!at || at < weekAgo) continue;
+      const m = /^v2-(\d+)$/.exec(qid);
+      if (!m) continue;
+      const ti = Number(GAME_TOPIC_MAP[Number(m[1])]);
+      if (!GAME_TOPICS[ti]) continue;
+      weekAnswers++;
+      if (a.first) teamWeek[GAME_TOPICS[ti]].correct++;
+      else teamWeek[GAME_TOPICS[ti]].wrong++;
+    }
+    const topics = finishStats(cum);
+    const played = topics.filter((s) => s.total >= 5);
+    const weakest = played.length ? played.slice().sort((a, b) => a.rate - b.rate)[0] : null;
+    const strongest = played.length ? played.slice().sort((a, b) => b.rate - a.rate)[0] : null;
+    kids.push({ name: v.name, total: Number(v.total) || 0,
+      answered: Object.keys(v.answers || {}).length, weekAnswers,
+      lastAt: typeof v.lastAt === 'string' ? v.lastAt : '',
+      topics, weakest, strongest, lowData: !played.length });
+  }
+  kids.sort((a, b) => a.name.localeCompare(b.name));
+  const weekTopics = finishStats(teamWeek);
+  const weekPlayed = weekTopics.filter((s) => s.total >= 5);
+  const cumTopics = finishStats(teamCum);
+  const cumPlayed = cumTopics.filter((s) => s.total >= 5);
+  const useWeek = weekPlayed.length > 0;
+  const basis = useWeek ? weekTopics : cumTopics;
+  const weakestTeam = (useWeek ? weekPlayed : cumPlayed).slice().sort((a, b) => a.rate - b.rate)[0] || null;
+  /* Group kids sharing the same weakest topic (no public ranking). */
+  const groups = {};
+  for (const k of kids) {
+    if (!k.weakest) continue;
+    (groups[k.weakest.topic] = groups[k.weakest.topic] || []).push(k.name);
+  }
+  const groupList = Object.entries(groups).filter(([, n]) => n.length >= 2)
+    .map(([topic, names]) => ({ topic, label: GAME_TOPIC_DE[topic], names }));
+  /* Drill suggestion from the library for the weakest topic. */
+  let drill = null;
+  if (weakestTeam) {
+    const words = DRILL_WORDS[weakestTeam.topic] || [];
+    const lib = await sbTable('video_drills?select=id,title,category,duration_min,is_next,next_session_date&limit=300');
+    let best = null, bestScore = 0;
+    for (const d of lib || []) {
+      const text = ((d.title || '') + ' ' + (d.category || '')).toLowerCase();
+      const score = words.filter((w) => text.includes(w)).length;
+      if (score > bestScore) { bestScore = score; best = d; }
+    }
+    if (best) drill = { id: best.id, title: best.title, category: best.category || '',
+      durationMin: best.duration_min || null, isNext: !!best.is_next,
+      nextSessionDate: best.next_session_date || null, topic: weakestTeam.topic,
+      label: weakestTeam.label };
+  }
+  return { period: useWeek ? 'week' : 'all', weakestTeam, topics: basis,
+    kids, groups: groupList, drill, generatedAt: new Date().toISOString() };
+}
+async function coachGameAddDrill(data, auth) {
+  if (!auth || auth.role !== 'coach') throw forbid('coach only');
+  const id = String(data.drillId || '');
+  if (!/^\d+$/.test(id)) throw forbid('bad id');
+  const found = await sbTable('video_drills?select=id,title&id=eq.' + id + '&limit=1');
+  if (!found || !found.length) throw forbid('drill not found');
+  /* Next real training day (Tue/Thu, Berlin), skipping cancelled dates. */
+  const cancelled = (await sbGet('u12_cancelled_sessions')) || [];
+  const cancelledSet = new Set((Array.isArray(cancelled) ? cancelled : [])
+    .map((e) => (typeof e === 'string' ? e : e && e.date)).filter(Boolean));
+  let date = null;
+  for (let i = 0; i < 21 && !date; i++) {
+    const d = new Date(Date.now() + i * 86400000);
+    const berlin = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin',
+      year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' }).formatToParts(d);
+    const get = (t) => (berlin.find((p) => p.type === t) || {}).value;
+    const iso = get('year') + '-' + get('month') + '-' + get('day');
+    if (['Tue', 'Thu'].includes(get('weekday')) && !CANCELLED_SESSIONS.has(iso) && !cancelledSet.has(iso)) date = iso;
+  }
+  await sbTable('video_drills?is_next=eq.true', { method: 'PATCH',
+    body: { is_next: false, next_session_date: null } });
+  await sbTable('video_drills?id=eq.' + id, { method: 'PATCH',
+    body: { is_next: true, next_session_date: date } });
+  return { ok: true, drillId: Number(id), title: found[0].title, date };
+}
+
 module.exports = async (req, res) => {
   try {
     if (!SB_KEY || !secret()) return json(res, 503, { error: 'store not configured' });
@@ -1307,6 +1441,12 @@ module.exports = async (req, res) => {
       await handleSet(rows, auth, data.parentId ? String(data.parentId) : null);
       await flushCoachEvents(req);
       return json(res, 200, { ok: true });
+    }
+    if (data.action === 'coach-game-dashboard') {
+      return json(res, 200, { ok: true, dashboard: await coachGameDashboard(auth) });
+    }
+    if (data.action === 'coach-game-add-drill') {
+      return json(res, 200, await coachGameAddDrill(data, auth));
     }
     if (['next-drill','next-plan','my-rsvps','rsvp-insert','coach-rsvps','coach-drills',
          'coach-drill-next','coach-plan-publish'].includes(data.action)) {
