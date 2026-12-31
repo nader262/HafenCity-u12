@@ -257,7 +257,9 @@ async function sendCoachPush(type, eventId, kidHash, detail) {
     await sbSet(HELPER_KEY, hs);
   } catch (e) { /* web push below must not depend on the helper feed */ }
   const list = (await sbGet(SUBS_KEY)) || [];
-  const targets = (Array.isArray(list) ? list : []).filter((r) => r && r.player === COACH_ID);
+  const eventTeam = (detail && detail.team) || 'u12';
+  const targets = (Array.isArray(list) ? list : []).filter((r) =>
+    r && r.player === COACH_ID && (r.team || 'u12') === eventTeam);
   const payload = JSON.stringify({
     title: note.title, body: note.body,
     url: '/trainer-2e871dd2/',
@@ -339,8 +341,10 @@ async function sendKidPush(type, eventId, detail) {
   if (state.seen.includes(eventId)) return { duplicate: true, sent: 0 };
   const exclude = detail && PLAYERS.includes(detail.from) ? detail.from : null;
   const list = (await sbGet(SUBS_KEY)) || [];
+  const eventTeam = (detail && detail.team) || 'u12';
   const targets = (Array.isArray(list) ? list : []).filter((r) =>
-    r && r.player !== COACH_ID && PLAYERS.includes(r.player) && r.player !== exclude);
+    r && r.player !== COACH_ID && PLAYERS.includes(r.player) && r.player !== exclude &&
+    (r.team || 'u12') === eventTeam);
   const payload = JSON.stringify({
     title: note.title, body: note.body, url: note.url,
     tag: 'kid-' + type + '-' + sha256hex(eventId).slice(0, 10),
