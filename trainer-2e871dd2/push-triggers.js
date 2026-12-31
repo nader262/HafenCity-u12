@@ -40,6 +40,18 @@
       'إلغاء هالتمرين وإشعار الأولاد</button>' +
       '<div id="cancel-session-msg"></div>';
     card.parentElement.insertBefore(box, card.nextSibling);
+    if (!document.getElementById('club-admin-card')) {
+      var club = document.createElement('div');
+      club.className = 'card';
+      club.id = 'club-admin-card';
+      club.setAttribute('dir', 'rtl');
+      club.innerHTML =
+        '<h3 style="margin-top:0">🏟️ إدارة النادي</h3>' +
+        '<p>الفرق والمدربون والدعوات لكل النادي.</p>' +
+        '<a class="btn" href="club.html" style="display:block;text-align:center;' +
+        'text-decoration:none;width:100%">فتح إدارة النادي</a>';
+      box.parentElement.insertBefore(club, box.nextSibling);
+    }
     var btn = box.querySelector('#cancel-session-btn');
     var msg = box.querySelector('#cancel-session-msg');
     var armed = false;
