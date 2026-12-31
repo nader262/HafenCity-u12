@@ -3,46 +3,69 @@
 <meta name="robots" content="noindex,nofollow">
 <title>إدارة النادي — HafenCity</title>
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
-<meta name="theme-color" content="#07111f">
+<meta name="theme-color" content="#0B1220">
 <style>
-*{box-sizing:border-box}body{margin:0;font-family:system-ui;background:#07111f;color:#eef6ff}
-.wrap{max-width:430px;margin:auto;padding:18px 16px 40px}
-.tag{display:inline-block;background:#12365e;color:#8fd0ff;padding:5px 10px;border-radius:99px;font-size:12px}
-h1{font-size:28px;margin:12px 0 4px}.sub{color:#9db4cc;margin:0 0 18px;line-height:1.7}
-.card{background:#0d1d33;border:1px solid #1d3a5f;border-radius:20px;padding:16px;margin:12px 0}
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;color:#E2E8F0;min-height:100vh;
+background:radial-gradient(1000px 500px at 80% -10%,#164E63,transparent),#0B1220}
+.wrap{max-width:430px;margin-inline:auto;padding:28px 18px 50px}
+.tag{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);
+color:#7DD3FC;padding:5px 12px;border-radius:99px;font-size:12px;backdrop-filter:blur(14px)}
+.tag svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+h1{font-size:clamp(28px,5vw,44px);margin:12px 0 6px}
+.sub{color:#94A3B8;opacity:.7;margin:0 0 22px;line-height:1.7}
+.card{background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);border-radius:22px;
+padding:20px;margin:12px 0;backdrop-filter:blur(14px);box-shadow:0 18px 45px rgba(0,0,0,0.35);
+animation:rise 400ms ease-out both;transition:transform 200ms ease,box-shadow 200ms ease}
+.card:nth-of-type(2){animation-delay:60ms}.card:nth-of-type(3){animation-delay:120ms}
+.card:nth-of-type(4){animation-delay:180ms}.card:nth-of-type(5){animation-delay:240ms}
+.card:hover{transform:translateY(-2px);box-shadow:0 22px 50px rgba(0,0,0,0.45)}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
-.name{font-weight:800;font-size:18px}.muted{color:#9db4cc;font-size:13px;margin-top:4px;line-height:1.6}
-.pill{background:#123d2b;color:#7ee2ae;padding:4px 9px;border-radius:99px;font-size:12px;white-space:nowrap}
-.pill.off{background:#3d1d24;color:#ff9aa8}
-button{border:0;border-radius:14px;padding:12px 14px;font-weight:800;font-size:15px;background:#1683ff;color:white;width:100%;margin-top:12px;cursor:pointer}
-button.ghost{background:#132a47;color:#cfe7ff}button.danger{background:#3d1d24;color:#ff9aa8}
-button:disabled{opacity:.5}.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.grid button{margin-top:0}
-input,select{width:100%;padding:13px;border-radius:14px;border:1px solid #24466e;background:#08172a;color:white;margin-top:10px;font-size:16px}
-h2{font-size:20px;margin:24px 0 4px}
-.link{background:#08172a;border:1px dashed #2b5b8f;border-radius:14px;padding:12px;direction:ltr;text-align:left;color:#8fd0ff;word-break:break-all;font-size:13px;margin-top:12px}
-.note{background:#2a2110;border:1px solid #6b5518;color:#ffd98a;border-radius:16px;padding:12px;line-height:1.7;margin:12px 0}
-.err{background:#3d1d24;border:1px solid #7a2b3a;color:#ffb3bc;border-radius:16px;padding:12px;line-height:1.7;margin:12px 0;display:none}
-.ok{background:#123d2b;border:1px solid #1f6b45;color:#a9f0c6;border-radius:16px;padding:12px;line-height:1.7;margin:12px 0;display:none}
+.name{font-weight:800;font-size:17px}
+.muted{color:#94A3B8;font-size:13px;margin-top:4px;line-height:1.6}
+.pill{background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.4);color:#34D399;padding:4px 10px;border-radius:99px;font-size:12px;white-space:nowrap}
+.pill.off{background:rgba(244,114,182,0.12);border-color:rgba(244,114,182,0.4);color:#F472B6}
+.pill.warn{background:rgba(251,191,36,0.12);border-color:rgba(251,191,36,0.4);color:#FBBF24}
+button{border:0;border-radius:12px;padding:12px 14px;min-height:44px;font-weight:800;font-size:15px;
+background:#38BDF8;color:#0B1220;width:100%;margin-top:12px;cursor:pointer;font-family:inherit}
+button.ghost{background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);color:#7DD3FC;backdrop-filter:blur(14px)}
+button.danger{background:rgba(244,114,182,0.12);border:1px solid rgba(244,114,182,0.4);color:#F472B6}
+button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid #38BDF8;outline-offset:2px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grid button{margin-top:0}
+input,select,textarea{width:100%;padding:13px;min-height:44px;border-radius:12px;
+border:1px solid rgba(125,211,252,0.22);background:rgba(255,255,255,0.055);color:#E2E8F0;
+margin-top:10px;font-size:16px;font-family:inherit}
+input:focus,select:focus,textarea:focus{border-color:#38BDF8;outline:none}
+h2{font-size:19px;margin:24px 0 14px}
+label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
+.err{background:rgba(244,114,182,0.12);border:1px solid rgba(244,114,182,0.4);color:#F472B6;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0;display:none}
+.ok{background:rgba(52,211,153,0.12);border:1px solid rgba(52,211,153,0.4);color:#34D399;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0;display:none}
 .screen{display:none}.screen.on{display:block}
-label{font-size:13px;color:#9db4cc;display:block;margin-top:12px}
-.back{display:inline-block;background:#132a47;color:#cfe7ff;text-decoration:none;font-weight:800;padding:11px 16px;border-radius:14px;margin-bottom:14px}
+.link{background:rgba(255,255,255,0.055);border:1px dashed rgba(125,211,252,0.4);border-radius:12px;padding:12px;direction:ltr;text-align:left;color:#7DD3FC;word-break:break-all;font-size:13px;margin-top:12px}
+.note{background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.4);color:#FBBF24;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0}
+.back{display:inline-flex;align-items:center;min-height:44px;background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);color:#7DD3FC;text-decoration:none;font-weight:800;padding:11px 16px;border-radius:12px;margin-bottom:14px;backdrop-filter:blur(14px)}
 </style></head><body><div class="wrap">
 <a class="back" href="./">← رجوع لتطبيق المدرب</a>
 
 <section class="screen" id="login">
-<span class="tag">إدارة النادي</span>
+<span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg>إدارة النادي</span>
 <h1>دخول المدرب</h1>
-<p class="sub">نفس PIN تطبيق المدرب. إذا كنت داخلاً أصلاً من نفس الجهاز تفتح الإدارة مباشرة.</p>
+<p class="sub">إذا كنت داخلاً أصلاً من نفس الجهاز تفتح الإدارة مباشرة. إدارة النادي: اكتب الاسم وPINك. المدرب: PIN فقط.</p>
 <div class="err" id="loginErr"></div>
 <div class="card">
-<label>PIN المدرب</label>
+<label>الاسم (لإدارة النادي فقط)</label>
+<input id="loginName" autocomplete="username" placeholder="الاسم">
+<label>PIN</label>
 <input id="loginPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••">
 <button id="loginBtn">دخول</button>
 </div>
 </section>
 
 <section class="screen" id="admin">
-<span class="tag">إدارة النادي</span>
+<span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg>إدارة النادي</span>
 <h1>إدارة النادي</h1>
 <p class="sub">الفرق والمدربون والدعوات. ترى تفاصيل كل فريق.</p>
 <div class="err" id="adminErr"></div>
@@ -76,7 +99,7 @@ label{font-size:13px;color:#9db4cc;display:block;margin-top:12px}
 </section>
 
 <section class="screen" id="invite">
-<span class="tag">دعوة مدرب</span>
+<span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg>دعوة مدرب</span>
 <h1>دعوة مدرب</h1>
 <p class="sub">رابط واحد الاستعمال، صالح 7 أيام، ويربط المدرب بفريقه فقط.</p>
 <div class="err" id="inviteErr"></div>
@@ -96,7 +119,7 @@ label{font-size:13px;color:#9db4cc;display:block;margin-top:12px}
 </section>
 
 <section class="screen" id="accept">
-<span class="tag">دعوة مدرب</span>
+<span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg>دعوة مدرب</span>
 <h1>أهلاً بك في النادي</h1>
 <p class="sub">دعوتك لفريق واحد فقط. أنشئ حسابك وPINك.</p>
 <div class="err" id="acceptErr"></div>
@@ -119,13 +142,13 @@ function ok(id,msg){const e=$(id);e.textContent=msg||'';e.style.display=msg?'blo
 async function sha256(text){const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('')}
 const pinHash=pin=>sha256('u12team:'+pin);
-function token(){return localStorage.getItem('u12_coach_store_token')||''}
+function token(){return localStorage.getItem('club_admin_token')||localStorage.getItem('u12_coach_store_token')||''}
 async function api(action,extra){
   const r=await fetch('/api/store',{method:'POST',headers:{'Content-Type':'application/json',
     ...(token()?{Authorization:'Bearer '+token()}:{})},
     body:JSON.stringify(Object.assign({action},extra||{}))});
   let d={};try{d=await r.json()}catch(e){}
-  if(!r.ok)throw new Error(d.error||('HTTP '+r.status));
+  if(!r.ok){const e=new Error(d.error||('HTTP '+r.status));e.status=r.status;throw e}
   return d;
 }
 let state=null,inviteTeam=null,lastInviteId=null;
@@ -135,7 +158,7 @@ async function loadAdmin(){
   try{
     state=await api('club-admin-state');
   }catch(e){
-    if(/403|401|club admin/.test(e.message)){show('login');return}
+    if(e.status===403||e.status===401){show('login');return}
     show('admin');err('adminErr','تعذّر تحميل بيانات النادي: '+e.message);return;
   }
   show('admin');render();
@@ -157,7 +180,7 @@ function render(){
      <div class="muted">فريق تجريبي فارغ، لا يظهر لأحد</div></div><span class="pill off">تجريبي</span></div></div>`).join('');
   $('coaches').innerHTML=
     `<div class="card"><div class="row"><div><div class="name">نادر السراج</div>
-     <div class="muted">مدرب رئيسي + إدارة النادي · ${esc(teamName('u12'))}</div></div><span class="pill">فعّال</span></div></div>`
+     <div class="muted">مدرب رئيسي · ${esc(teamName('u12'))}</div></div><span class="pill">فعّال</span></div></div>`
     +(coaches.length?coaches.map(c=>
     `<div class="card"><div class="row"><div><div class="name">${esc(c.name)}</div>
      <div class="muted">${c.role==='assistant_coach'?'مساعد مدرب':'مدرب رئيسي'} · ${esc(teamName(c.team))}</div></div>
@@ -253,14 +276,20 @@ $('revokeInviteBtn').onclick=async()=>{
   catch(e){err('inviteErr','تعذّر إلغاء الدعوة: '+e.message)}
 };
 $('loginBtn').onclick=async()=>{
-  const pin=$('loginPin').value.trim();
-  if(!pin){err('loginErr','اكتب PIN المدرب.');return}
+  const pin=$('loginPin').value.trim(),name=$('loginName').value.trim();
+  if(!pin){err('loginErr','اكتب PIN.');return}
   $('loginBtn').disabled=true;err('loginErr','');
   try{
-    const d=await api('coach',{pinHash:await pinHash(pin)});
-    localStorage.setItem('u12_coach_store_token',d.token);
+    if(name){
+      const d=await api('admin2',{name,pinHash:await pinHash(pin)});
+      localStorage.setItem('club_admin_token',d.token);
+    }else{
+      const d=await api('coach',{pinHash:await pinHash(pin)});
+      localStorage.removeItem('club_admin_token');
+      localStorage.setItem('u12_coach_store_token',d.token);
+    }
     await loadAdmin();
-  }catch(e){err('loginErr',e.message==='wrong coach pin'?'PIN غلط.':'تعذّر الدخول: '+e.message)}
+  }catch(e){err('loginErr',/wrong/.test(e.message)?'الاسم أو PIN غلط.':'تعذّر الدخول: '+e.message)}
   $('loginBtn').disabled=false;
 };
 $('acceptBtn').onclick=async()=>{
@@ -275,7 +304,11 @@ $('acceptBtn').onclick=async()=>{
     const d=await api('team-invite-redeem',{token:inviteToken,name,pinHash:await pinHash(pin)});
     localStorage.setItem('club_coach_token',d.token);
     $('acceptCard').style.display='none';
-    ok('acceptOk','انشأ حسابك يا '+name+'. فريقك: '+d.team+' ودورك: '+(d.role==='assistant_coach'?'مساعد مدرب':'مدرب رئيسي')+'. واجهة مدرب فريقك تُفتح بالمرحلة الجاية، وحسابك محفوظ.');
+    if(d.role==='club_admin'){
+      ok('acceptOk','انشأ حسابك يا '+name+'. أعد تحميل هذه الصفحة وادخل باسمك وPINك لإدارة النادي.');
+    }else{
+      ok('acceptOk','انشأ حسابك يا '+name+'. فريقك: '+(d.team_name||d.team)+' ودورك: '+(d.role==='assistant_coach'?'مساعد مدرب':'مدرب رئيسي')+'. صفحة فريقك: '+location.origin+'/trainer-team.html — ادخل باسمك وPINك.');
+    }
   }catch(e){
     err('acceptErr',e.message==='invite invalid'?'رابط الدعوة منتهي أو مستعمل أو ملغي. اطلب دعوة جديدة من إدارة النادي.'
       :e.message==='exists'?'في حساب بنفس الاسم أصلاً.':'تعذّر إنشاء الحساب: '+e.message);

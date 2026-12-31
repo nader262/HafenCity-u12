@@ -1,0 +1,236 @@
+<!doctype html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>صفحتي — HafenCity</title>
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<meta name="theme-color" content="#0B1220">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;color:#E2E8F0;min-height:100vh;
+background:radial-gradient(1000px 500px at 80% -10%,#164E63,transparent),#0B1220}
+.wrap{max-width:430px;margin-inline:auto;padding:28px 18px 50px}
+.tag{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);
+color:#7DD3FC;padding:5px 12px;border-radius:99px;font-size:12px;backdrop-filter:blur(14px)}
+.tag svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+h1{font-size:clamp(28px,5vw,44px);margin:12px 0 6px}
+.sub{color:#94A3B8;opacity:.7;margin:0 0 22px;line-height:1.7}
+.card{background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);border-radius:22px;
+padding:20px;margin:12px 0;backdrop-filter:blur(14px);box-shadow:0 18px 45px rgba(0,0,0,0.35);
+animation:rise 400ms ease-out both;transition:transform 200ms ease,box-shadow 200ms ease}
+.card:nth-of-type(2){animation-delay:60ms}.card:nth-of-type(3){animation-delay:120ms}
+.card:nth-of-type(4){animation-delay:180ms}.card:nth-of-type(5){animation-delay:240ms}
+.card:hover{transform:translateY(-2px);box-shadow:0 22px 50px rgba(0,0,0,0.45)}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.name{font-weight:800;font-size:17px}
+.muted{color:#94A3B8;font-size:13px;margin-top:4px;line-height:1.6}
+.pill{background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.4);color:#34D399;padding:4px 10px;border-radius:99px;font-size:12px;white-space:nowrap}
+.pill.off{background:rgba(244,114,182,0.12);border-color:rgba(244,114,182,0.4);color:#F472B6}
+.pill.warn{background:rgba(251,191,36,0.12);border-color:rgba(251,191,36,0.4);color:#FBBF24}
+button{border:0;border-radius:12px;padding:12px 14px;min-height:44px;font-weight:800;font-size:15px;
+background:#38BDF8;color:#0B1220;width:100%;margin-top:12px;cursor:pointer;font-family:inherit}
+button.ghost{background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);color:#7DD3FC;backdrop-filter:blur(14px)}
+button.danger{background:rgba(244,114,182,0.12);border:1px solid rgba(244,114,182,0.4);color:#F472B6}
+button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid #38BDF8;outline-offset:2px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grid button{margin-top:0}
+input,select,textarea{width:100%;padding:13px;min-height:44px;border-radius:12px;
+border:1px solid rgba(125,211,252,0.22);background:rgba(255,255,255,0.055);color:#E2E8F0;
+margin-top:10px;font-size:16px;font-family:inherit}
+input:focus,select:focus,textarea:focus{border-color:#38BDF8;outline:none}
+h2{font-size:19px;margin:24px 0 14px}
+label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
+.err{background:rgba(244,114,182,0.12);border:1px solid rgba(244,114,182,0.4);color:#F472B6;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0;display:none}
+.ok{background:rgba(52,211,153,0.12);border:1px solid rgba(52,211,153,0.4);color:#34D399;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0;display:none}
+.screen{display:none}.screen.on{display:block}
+.link{background:rgba(255,255,255,0.055);border:1px dashed rgba(125,211,252,0.4);border-radius:12px;padding:12px;direction:ltr;text-align:left;color:#7DD3FC;word-break:break-all;font-size:13px;margin-top:12px}
+.note{background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.4);color:#FBBF24;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0}
+.stat{background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);border-radius:18px;padding:16px;text-align:center;backdrop-filter:blur(14px);box-shadow:0 18px 45px rgba(0,0,0,0.35)}
+.stat b{font-size:30px;display:block;color:#7DD3FC}.stat span{color:#94A3B8;font-size:13px;opacity:.7}
+.nav{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+.nav a{display:flex;align-items:center;justify-content:center;min-height:44px;background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);color:#7DD3FC;text-decoration:none;font-weight:800;padding:13px;border-radius:12px;backdrop-filter:blur(14px)}
+.audit{font-size:13px;line-height:1.9}.audit .when{color:#94A3B8}
+</style></head><body><div class="wrap">
+
+<section class="screen" id="login">
+<span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg>خاص</span>
+<h1>صفحتي</h1>
+<p class="sub">ادخل بـPIN المدرب نفسه مرة واحدة على هذا الجهاز.</p>
+<div class="err" id="loginErr"></div>
+<div class="card">
+<label>PIN</label>
+<input id="loginPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••">
+<button id="loginBtn">دخول</button>
+</div>
+</section>
+
+<section class="screen" id="main">
+<span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg>خاص — نادر فقط</span>
+<h1>صفحتي</h1>
+<p class="sub">كل الفرق والأعضاء، سجل التغييرات، وأدوات حل المشاكل. لا أحد غيرك يرى هذه الصفحة أو سجلها.</p>
+<div class="err" id="mainErr"></div>
+<div class="ok" id="mainOk"></div>
+<div class="nav">
+<a href="./">تطبيق المدرب</a>
+<a href="club.html">إدارة النادي</a>
+</div>
+<div class="grid" id="stats"></div>
+<div id="healthNotes"></div>
+
+<h2>الفرق</h2>
+<div id="teams"></div>
+<h2>المدربون</h2>
+<div id="coaches"></div>
+<h2>إدارة النادي</h2>
+<div id="admins"></div>
+<div class="card">
+<div class="name">دعوة إدارة نادٍ</div>
+<div class="muted">رابط واحد الاستعمال، صالح 7 أيام. الإدارة ترى الفرق والأعضاء والطلبات، ولا ترى صفحتك ولا سجل التغييرات.</div>
+<button id="adminInviteBtn">إنشاء رابط دعوة إدارة</button>
+<div id="adminInviteBox" style="display:none">
+<div class="link" id="adminInviteLink"></div>
+<button class="ghost" id="copyAdminInviteBtn">نسخ الرابط</button>
+<button class="danger" id="revokeAdminInviteBtn">إلغاء الدعوة فوراً</button>
+</div>
+</div>
+<h2>طلبات بانتظار الموافقة</h2>
+<div id="signups"></div>
+<h2>الدعوات المفتوحة</h2>
+<div id="invites"></div>
+
+<h2>أدوات حل المشاكل</h2>
+<div class="card">
+<button class="ghost" data-fix="cleanup-invites">تنظيف الدعوات المستعملة/الملغية/المنتهية</button>
+<button class="ghost" data-fix="cleanup-signups">تنظيف طلبات التسجيل المحسومة</button>
+<button class="ghost" data-fix="ensure-registry">التأكد من سجل الفرق</button>
+</div>
+
+<h2>سجل التغييرات</h2>
+<div class="card audit" id="audit"></div>
+<button class="ghost" id="refreshBtn">تحديث</button>
+</section>
+
+</div><script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function show(id){document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));scrollTo(0,0)}
+function err(id,msg){const e=$(id);e.textContent=msg||'';e.style.display=msg?'block':'none'}
+function ok(id,msg){const e=$(id);e.textContent=msg||'';e.style.display=msg?'block':'none'}
+async function sha256(text){const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('')}
+const pinHash=pin=>sha256('u12team:'+pin);
+function token(){return localStorage.getItem('u12_coach_store_token')||''}
+async function api(action,extra){
+  const r=await fetch('/api/store',{method:'POST',headers:{'Content-Type':'application/json',
+    ...(token()?{Authorization:'Bearer '+token()}:{})},
+    body:JSON.stringify(Object.assign({action},extra||{}))});
+  let d={};try{d=await r.json()}catch(e){}
+  if(!r.ok){const e=new Error(d.error||('HTTP '+r.status));e.status=r.status;throw e}
+  return d;
+}
+let state=null,lastAdminInviteId=null;
+const ACTION_AR={'team-create':'إنشاء فريق','team-set-active':'تفعيل/إيقاف فريق','coach-set-active':'تفعيل/إيقاف مدرب',
+'invite-create':'إنشاء دعوة مدرب','invite-revoke':'إلغاء دعوة','coach-account-created':'حساب مدرب جديد',
+'admin-invite-create':'إنشاء دعوة إدارة','admin-account-created':'حساب إدارة جديد','admin-set-active':'تفعيل/إيقاف إدارة',
+'signup-approve':'قبول طلب تسجيل','signup-reject':'رفض طلب تسجيل','admin-edit-write':'تعديل إدارة على فريق','owner-fix':'أداة إصلاح'};
+function teamName(slug){const t=(state.teams||[]).find(t=>t.slug===slug);return t?t.name:(slug||'إدارة النادي')}
+async function load(){
+  err('mainErr','');ok('mainOk','');
+  try{state=await api('owner-state')}
+  catch(e){if(e.status===403||e.status===401){show('login');return}
+    show('main');err('mainErr','تعذّر التحميل: '+e.message);return}
+  show('main');render();
+}
+function render(){
+  const h=state.health||{};
+  $('stats').innerHTML=[[h.teams,'فرق'],[h.coaches,'مدربون'],[h.admins,'إدارة'],[h.pending_signups,'طلبات معلّقة'],
+    [h.open_invites,'دعوات مفتوحة'],[h.audit_entries,'سجل تغييرات']]
+    .map(x=>`<div class="stat"><b>${esc(x[0]==null?'—':x[0])}</b><span>${x[1]}</span></div>`).join('');
+  const notes=[];
+  (h.teams_without_coach||[]).forEach(s=>notes.push('فريق بلا مدرب فعّال: '+teamName(s)));
+  (h.suspended_coaches||[]).forEach(n=>notes.push('مدرب موقوف: '+n));
+  $('healthNotes').innerHTML=notes.length?`<div class="card"><div class="name">ملاحظات</div>${notes.map(n=>`<div class="muted">${esc(n)}</div>`).join('')}</div>`:'';
+  $('teams').innerHTML=(state.teams||[]).map(t=>
+    `<div class="card"><div class="row"><div><div class="name">${esc(t.name)}</div>
+     <div class="muted">${esc(t.age_group||'')} · ${esc(t.slug)}</div></div>
+     <span class="pill${t.active===false?' off':''}">${t.active===false?'موقوف':'فعّال'}</span></div></div>`).join('');
+  $('coaches').innerHTML=
+    `<div class="card"><div class="row"><div><div class="name">نادر السراج</div>
+     <div class="muted">مدرب رئيسي · ${esc(teamName('u12'))}</div></div><span class="pill">فعّال</span></div></div>`
+    +((state.coaches||[]).map(c=>
+    `<div class="card"><div class="row"><div><div class="name">${esc(c.name)}</div>
+     <div class="muted">${c.role==='assistant_coach'?'مساعد مدرب':'مدرب رئيسي'} · ${esc(teamName(c.team))}</div></div>
+     <span class="pill${c.active===false?' off':''}">${c.active===false?'موقوف':'فعّال'}</span></div></div>`).join('')
+    ||'<div class="card"><div class="muted">لا مدربون آخرون بعد.</div></div>');
+  $('admins').innerHTML=(state.admins||[]).length?(state.admins||[]).map(a=>
+    `<div class="card"><div class="row"><div><div class="name">${esc(a.name)}</div>
+     <div class="muted">إدارة النادي</div></div>
+     <span class="pill${a.active===false?' off':''}">${a.active===false?'موقوف':'فعّال'}</span></div>
+     <button class="${a.active===false?'ghost':'danger'}" data-admin-toggle="${esc(a.name)}" data-active="${a.active===false?'1':'0'}">${a.active===false?'تفعيل':'إيقاف'}</button></div>`).join('')
+    :'<div class="card"><div class="muted">لا إدارة مستقلة بعد. ادعُ إدارة من الزر تحت عند الحاجة.</div></div>';
+  $('signups').innerHTML=(state.signup_requests||[]).length?(state.signup_requests||[]).map(r=>
+    `<div class="card"><div class="row"><div><div class="name">${esc(r.coach_name)}</div>
+     <div class="muted">${esc(r.team_name)} · ${esc(r.age_group)}</div></div><span class="pill warn">بانتظار الموافقة</span></div></div>`).join('')
+    :'<div class="card"><div class="muted">لا طلبات معلّقة. القبول والرفض من صفحة إدارة النادي.</div></div>';
+  const open=(state.invites||[]).filter(i=>!i.used_at&&!i.revoked&&Date.parse(i.expires_at)>Date.now());
+  $('invites').innerHTML=open.length?open.map(i=>
+    `<div class="card"><div class="row"><div><div class="name">${esc(i.role==='club_admin'?'إدارة النادي':teamName(i.team))}</div>
+     <div class="muted">${i.role==='club_admin'?'دعوة إدارة':i.role==='assistant_coach'?'مساعد مدرب':'مدرب رئيسي'} · تنتهي ${esc(new Date(i.expires_at).toLocaleDateString('ar'))}</div></div>
+     <span class="pill">مفتوحة</span></div>
+     <button class="danger" data-invite-revoke="${esc(i.id)}">إلغاء الدعوة فوراً</button></div>`).join('')
+    :'<div class="card"><div class="muted">لا دعوات مفتوحة.</div></div>';
+  $('audit').innerHTML=(state.audit||[]).length?(state.audit||[]).map(a=>
+    `<div><span class="when">${esc(new Date(a.at).toLocaleString('ar'))}</span> — ${esc(ACTION_AR[a.action]||a.action)} · ${esc(a.actor)}${a.detail?' · '+esc(a.detail):''}</div>`).join('')
+    :'<div class="muted">السجل فارغ بعد. كل تغيير بالنادي بينكتب هنا من هلق.</div>';
+  document.querySelectorAll('[data-admin-toggle]').forEach(b=>b.onclick=async()=>{
+    b.disabled=true;
+    try{await api('owner-admin-set-active',{name:b.dataset.adminToggle,active:b.dataset.active==='1'});await load()}
+    catch(e){err('mainErr','تعذّر: '+e.message);b.disabled=false}
+  });
+  document.querySelectorAll('[data-invite-revoke]').forEach(b=>b.onclick=async()=>{
+    b.disabled=true;
+    try{await api('team-invite-revoke',{id:b.dataset.inviteRevoke});await load()}
+    catch(e){err('mainErr','تعذّر الإلغاء: '+e.message);b.disabled=false}
+  });
+}
+$('refreshBtn').onclick=load;
+document.querySelectorAll('[data-fix]').forEach(b=>b.onclick=async()=>{
+  b.disabled=true;err('mainErr','');ok('mainOk','');
+  try{const d=await api('owner-fix',{fix:b.dataset.fix});await load();
+    ok('mainOk','تم: '+JSON.stringify(d.result));}
+  catch(e){err('mainErr','تعذّر الإصلاح: '+e.message)}
+  b.disabled=false;
+});
+$('adminInviteBtn').onclick=async()=>{
+  $('adminInviteBtn').disabled=true;err('mainErr','');
+  try{
+    const d=await api('owner-admin-invite-create');
+    lastAdminInviteId=d.invite.id;
+    $('adminInviteLink').textContent=location.origin+'/trainer-2e871dd2/club.html?invite='+encodeURIComponent(d.token);
+    $('adminInviteBox').style.display='block';
+  }catch(e){err('mainErr','تعذّر إنشاء الدعوة: '+e.message)}
+  $('adminInviteBtn').disabled=false;
+};
+$('copyAdminInviteBtn').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('adminInviteLink').textContent);$('copyAdminInviteBtn').textContent='اننسخ ✓'}
+  catch(e){err('mainErr','انسخ الرابط يدوياً من الصندوق.')}
+};
+$('revokeAdminInviteBtn').onclick=async()=>{
+  if(!lastAdminInviteId)return;
+  try{await api('team-invite-revoke',{id:lastAdminInviteId});$('adminInviteBox').style.display='none';lastAdminInviteId=null;await load()}
+  catch(e){err('mainErr','تعذّر الإلغاء: '+e.message)}
+};
+$('loginBtn').onclick=async()=>{
+  const pin=$('loginPin').value.trim();
+  if(!pin){err('loginErr','اكتب PIN.');return}
+  $('loginBtn').disabled=true;err('loginErr','');
+  try{
+    const d=await api('coach',{pinHash:await pinHash(pin)});
+    localStorage.setItem('u12_coach_store_token',d.token);
+    await load();
+  }catch(e){err('loginErr',/wrong/.test(e.message)?'PIN غلط.':'تعذّر الدخول: '+e.message)}
+  $('loginBtn').disabled=false;
+};
+if(token())load();else show('login');
+</script></body></html>

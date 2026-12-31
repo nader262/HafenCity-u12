@@ -60,9 +60,33 @@ function isClubAdmin(auth) {
   return !!(auth && (auth.role === 'club_admin' ||
     (Array.isArray(auth.roles) && auth.roles.includes('club_admin'))));
 }
+function isOwner(auth) {
+  return !!(auth && Array.isArray(auth.roles) && auth.roles.includes('owner'));
+}
+/* Nader's own session: new tokens carry owner; his pre-owner saved
+   session (coach + club_admin on the first team) keeps working for his
+   personal keys until he re-logs in. A standalone club_admin (role
+   club_admin, not coach) and other teams' coaches never match. */
+function isNader(auth) {
+  return isOwner(auth) || !!(auth && auth.role === 'coach' && isClubAdmin(auth) &&
+    (auth.team || DEFAULT_TEAM) === DEFAULT_TEAM);
+}
+/* Server audit log (owner only, encrypted club_audit_v1). Written by the
+   proxy on club mutations; never served through get/set (club_* keys are
+   blocked there) and never included in admin/coach responses. */
+async function audit(auth, action, detail) {
+  try {
+    const log = (await sbGet('club_audit_v1')) || [];
+    log.push({ at: new Date().toISOString(),
+      actor: auth ? String(auth.name || auth.role || '?').slice(0, 80) : '?',
+      role: isOwner(auth) ? 'owner' : (isClubAdmin(auth) ? 'club_admin' : (auth && auth.role) || '?'),
+      action, detail: detail ? String(detail).slice(0, 200) : null });
+    await sbSet('club_audit_v1', log.slice(-500));
+  } catch (e) { /* audit failure must not break the mutation itself */ }
+}
 function authTeams(auth) {
   if (!auth) return [];
-  if (Array.isArray(auth.teams) && auth.teams.length) return auth.teams;
+  if (Array.isArray(auth.teams)) return auth.teams;
   return [auth.team || DEFAULT_TEAM];
 }
 function resolveTeam(auth, requested) {
@@ -152,7 +176,7 @@ async function sbGetLarge(key) {
   return value;
 }
 async function sbSet(key, value) {
-  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' || baseKey(key) === 'club_signup_requests_v1' ? encryptValue(value) : value;
+  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' || baseKey(key) === 'club_signup_requests_v1' || baseKey(key) === 'club_audit_v1' || baseKey(key) === 'club_admins_v1' ? encryptValue(value) : value;
   const r = await fetch(SB + 'coach_store?on_conflict=key', {
     method: 'POST',
     headers: sbHeaders({ 'Content-Type': 'application/json',
@@ -256,7 +280,8 @@ function filterForKid(key, value, name) {
   return value;
 }
 function canRead(key, auth, parentId) {
-  if (key.startsWith('recipe_')) return false;
+  if (key.startsWith('recipe_') || key.startsWith('club_')) return false;
+  if (PERSONAL_COACH_KEYS.has(key)) return isNader(auth);
   if (PUBLIC_KEYS.has(key) || key === 'kid_accounts') return true;
   if (key === 'spiel_klug_parents' && parentId) return true;
   if (!auth) return false;
@@ -270,7 +295,7 @@ async function handleGet(keys, auth, parentId, team) {
   const rows = [];
   for (const key of keys) {
     if (!/^[a-z0-9_]+$/i.test(key) || !canRead(key, auth, parentId)) {
-      const e = new Error('forbidden ' + key); e.code = 403; throw e;
+      const e = new Error('forbidden'); e.code = 403; throw e;
     }
     const row = await sbGetRaw(teamKey(key, team));
     if (!row) continue;
@@ -332,13 +357,16 @@ async function flushCoachEvents(req) {
 async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
   for (const row of rowsIn) {
     const key = String(row.key || '');
-    if (!/^[a-z0-9_]+$/i.test(key) || key.startsWith('recipe_')) {
-      const e = new Error('forbidden ' + key); e.code = 403; throw e;
+    if (!/^[a-z0-9_]+$/i.test(key) || key.startsWith('recipe_') || key.startsWith('club_')) {
+      const e = new Error('forbidden'); e.code = 403; throw e;
     }
     if (JSON.stringify(row.value).length > 900000) { const e = new Error('too big'); e.code = 413; throw e; }
     if (auth && auth.role === 'assistant_coach') { const e = new Error('assistant read-only'); e.code = 403; throw e; }
     if (auth && (auth.role === 'coach' || isClubAdmin(auth))) {
-      if (team !== DEFAULT_TEAM && isClubAdmin(auth) && !authTeams(auth).includes(team) && !adminEdit) {
+      if ((PERSONAL_COACH_KEYS.has(key) || key === 'custom_drills') && !isNader(auth)) {
+        const e = new Error('forbidden'); e.code = 403; throw e;
+      }
+      if (isClubAdmin(auth) && !authTeams(auth).includes(team) && !adminEdit) {
         const e = new Error('admin edit needs explicit flag'); e.code = 403; throw e;
       }
       const skey = teamKey(key, team);
@@ -366,6 +394,7 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
         }
         await sbSet(skey, row.value);
       }
+      if (adminEdit && !authTeams(auth).includes(team)) await audit(auth, 'admin-edit-write', team + ':' + key);
       continue;
     }
     const skey = teamKey(key, team);
@@ -437,7 +466,7 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
       const mine = (Array.isArray(row.value) ? row.value : []).filter((e) => e && e.kid === name);
       await sbSet(skey, mergeArrays(existing, mine, (old) => old.kid === name).slice(-60)); continue;
     }
-    const e = new Error('forbidden ' + key); e.code = 403; throw e;
+    const e = new Error('forbidden'); e.code = 403; throw e;
   }
 }
 
@@ -476,15 +505,41 @@ function forbid(msg) { const e = new Error(msg || 'forbidden'); e.code = 403; re
    Server-side guard so no plan, RSVP, marked drill or notification can
    recreate them; the next real session is 2027-01-05. */
 const CANCELLED_SESSIONS = new Set(['2026-12-22','2026-12-24','2026-12-29','2026-12-31']);
+/* team_id column probe: before Nader runs the SQL the tables have no
+   team_id and non-default teams fail closed; after it, the same code
+   scopes every table path by team automatically. Cached per instance. */
+const teamColCache = new Map();
+async function hasTeamCol(table) {
+  if (!teamColCache.has(table)) {
+    teamColCache.set(table, (async () => {
+      try {
+        const r = await fetch(SB + table + '?select=team_id&limit=1', { headers: sbHeaders() });
+        return r.ok;
+      } catch (e) { return false; }
+    })());
+  }
+  return teamColCache.get(table);
+}
+function teamFilter(team, hasCol) {
+  if (!hasCol) return '';
+  return team === DEFAULT_TEAM ? '&or=(team_id.eq.' + DEFAULT_TEAM + ',team_id.is.null)'
+    : '&team_id=eq.' + encodeURIComponent(team);
+}
 async function handleTable(data, auth, ip, team) {
   const action = data.action;
-  /* rsvps/training_sessions/video_drills.is_next have no team_id column
-     yet (SQL step 2 of the plan). Until then non-default teams fail
-     closed on table paths instead of leaking the first team's rows;
-     the shared drill library stays readable. */
-  if (team !== DEFAULT_TEAM && action !== 'coach-drills') throw forbid('team tables pending team_id');
+  const tableOf = { 'next-drill': 'video_drills', 'coach-drill-next': 'video_drills',
+    'next-plan': 'training_sessions', 'coach-plan-publish': 'training_sessions',
+    'my-rsvps': 'rsvps', 'rsvp-insert': 'rsvps', 'coach-rsvps': 'rsvps' }[action];
+  const hasCol = tableOf ? await hasTeamCol(tableOf) : false;
+  if (team !== DEFAULT_TEAM && action !== 'coach-drills') {
+    /* Video-drill marking stays first-team only; other teams mark via
+       their own custom_next key, so one team's mark can never steal
+       another's. Everything else needs the team_id column (SQL). */
+    if (action === 'coach-drill-next' || !hasCol) throw forbid('forbidden');
+  }
+  const tf = teamFilter(team, hasCol);
   if (action === 'next-drill') {
-    const rows = await sbTable('video_drills?select=title,description_de,steps_de,attention_de,image_urls,next_session_date,episode_video_url&is_next=eq.true&limit=1');
+    const rows = await sbTable('video_drills?select=title,description_de,steps_de,attention_de,image_urls,next_session_date,episode_video_url&is_next=eq.true' + tf + '&limit=1');
     (rows || []).forEach((r) => { if (CANCELLED_SESSIONS.has(r.next_session_date)) r.next_session_date = '2027-01-05'; });
     return rows;
   }
@@ -493,13 +548,13 @@ async function handleTable(data, auth, ip, team) {
     const date = isIsoDate(data.date) && data.date > floor ? data.date : floor;
     const limit = Math.max(1, Math.min(3, Number(data.limit) || 1));
     const rows = await sbTable('training_sessions?select=session_date,title,plan,updated_at&session_date=gte.' +
-      date + '&order=session_date.asc&limit=' + (limit + CANCELLED_SESSIONS.size));
+      date + tf + '&order=session_date.asc&limit=' + (limit + CANCELLED_SESSIONS.size));
     return (rows || []).filter((r) => !CANCELLED_SESSIONS.has(r.session_date)).slice(0, limit);
   }
   if (action === 'my-rsvps') {
     if (!auth || auth.role !== 'kid') throw forbid('kid only');
     return sbTable('rsvps?select=session_date,status,created_at&player_name=eq.' +
-      encodeURIComponent(auth.name) + '&order=created_at.asc&limit=1000');
+      encodeURIComponent(auth.name) + tf + '&order=created_at.asc&limit=1000');
   }
   if (action === 'rsvp-insert') {
     if (!auth || auth.role !== 'kid') throw forbid('kid only');
@@ -511,10 +566,10 @@ async function handleTable(data, auth, ip, team) {
       .some((e) => (typeof e === 'string' ? e : (e && e.date)) === row.session_date)) throw forbid('session cancelled');
     const days = (Date.parse(row.session_date) - Date.now()) / 86400000;
     if (days < -7 || days > 180) throw forbid('rsvp date range');
-    await sbTable('rsvps', { method: 'POST', body: [{
+    await sbTable('rsvps', { method: 'POST', body: [Object.assign(hasCol ? { team_id: team } : {}, {
       player_name: auth.name, session_date: row.session_date,
       session_label: String(row.session_label || '').slice(0, 200),
-      status: row.status, note: row.note ? String(row.note).slice(0, 500) : null }] });
+      status: row.status, note: row.note ? String(row.note).slice(0, 500) : null })] });
     queueCoachEvent('rsvp',
       'rsvp-' + slug(auth.name) + '-' + row.session_date + '-' + row.status + '-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'),
       auth.name,
@@ -524,7 +579,7 @@ async function handleTable(data, auth, ip, team) {
   if (!auth || (auth.role !== 'coach' && auth.role !== 'assistant_coach' && !isClubAdmin(auth))) throw forbid('coach only');
   if (action === 'coach-rsvps') {
     const date = isIsoDate(data.date) ? '&session_date=eq.' + data.date : '';
-    return sbTable('rsvps?select=player_name,session_date,status,note,created_at' + date +
+    return sbTable('rsvps?select=player_name,session_date,status,note,created_at' + date + tf +
       '&order=created_at.asc&limit=1000');
   }
   if (action === 'coach-drills') {
@@ -549,10 +604,11 @@ async function handleTable(data, auth, ip, team) {
   if (action === 'coach-plan-publish') {
     const row = data.row || {};
     if (!isIsoDate(row.session_date) || CANCELLED_SESSIONS.has(row.session_date) || JSON.stringify(row.plan || {}).length > 200000) throw forbid('bad plan');
-    await sbTable('training_sessions?on_conflict=session_date', { method: 'POST',
-      prefer: 'resolution=merge-duplicates,return=minimal', body: [{
+    await sbTable('training_sessions?on_conflict=' + (hasCol ? 'session_date,team_id' : 'session_date'),
+      { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal',
+      body: [Object.assign(hasCol ? { team_id: team } : {}, {
       session_date: row.session_date, title: String(row.title || '').slice(0, 200),
-      plan: row.plan || {}, updated_at: new Date().toISOString() }] });
+      plan: row.plan || {}, updated_at: new Date().toISOString() })] });
     return null;
   }
   throw forbid('unknown table action');
@@ -682,7 +738,7 @@ async function cleanupAnalyzerClipsSafe(jobs) {
 }
 async function handleAnalyzer(data, auth, req) {
   const action = data.action;
-  const coach = auth && auth.role === 'coach';
+  const coach = isNader(auth);
   const worker = isWorker(req);
   if (action.startsWith('analyzer-worker-')) {
     if (!worker) throw forbid('worker only');
@@ -1226,7 +1282,7 @@ async function handlePromptPhoto(data, auth, req) {
   const action = data.action;
   const worker = action.startsWith('prompt-photo-worker-');
   if (worker) { if (!isWorker(req)) throw forbid('worker only'); }
-  else if (!auth || auth.role !== 'coach') throw forbid('coach only');
+  else if (!isNader(auth)) throw forbid('forbidden');
 
   if (action === 'prompt-photo-create') {
     const prompt = String(data.prompt || '').trim().slice(0, 6000);
@@ -1410,7 +1466,7 @@ async function coachGameDashboard(auth, team) {
     kids, groups: groupList, drill, generatedAt: new Date().toISOString() };
 }
 async function coachGameAddDrill(data, auth) {
-  if (!auth || auth.role !== 'coach') throw forbid('coach only');
+  if (!isNader(auth)) throw forbid('forbidden');
   const id = String(data.drillId || '');
   if (!/^\d+$/.test(id)) throw forbid('bad id');
   const found = await sbTable('video_drills?select=id,title&id=eq.' + id + '&limit=1');
@@ -1487,10 +1543,10 @@ module.exports = async (req, res) => {
         }
       } catch (e) { /* registry must never block coach login */ }
       return json(res, 200, { ok: true,
-        token: sign({ role: 'coach', name: 'Trainer', team: DEFAULT_TEAM, teams: [DEFAULT_TEAM], roles: ['head_coach','club_admin'], exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+        token: sign({ role: 'coach', name: 'Trainer', team: DEFAULT_TEAM, teams: [DEFAULT_TEAM], roles: ['head_coach','club_admin','owner'], exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
     }
     if (data.action === 'coach-change') {
-      if (!auth || auth.role !== 'coach') return json(res, 401, { error: 'coach only' });
+      if (!isNader(auth)) return json(res, 403, { error: 'forbidden' });
       const hash = String(data.pinHash || '');
       if (!/^[a-f0-9]{64}$/.test(hash)) return json(res, 400, { error: 'bad hash' });
       await sbSet('trainer_server_pin_v1', { hash, changed_at: new Date().toISOString() });
@@ -1505,6 +1561,7 @@ module.exports = async (req, res) => {
       const prefix = String(data.prefix || '');
       if (!auth) return json(res, 401, { error: 'auth' });
       const team = resolveTeam(auth, data.team);
+      if (prefix.startsWith('club_')) return json(res, 403, { error: 'forbidden' });
       if (prefix === 'spiel_klug_score_') return json(res, 200, { rows: await sbLike(teamKey(prefix, team)) });
       if (prefix === 'spiel_klug_' && auth.role === 'coach') return json(res, 200, { rows: await sbLike(teamKey(prefix, team)) });
       return json(res, 403, { error: 'forbidden prefix' });
@@ -1538,7 +1595,7 @@ module.exports = async (req, res) => {
       return json(res, 200, await handlePromptPhoto(data, auth, req));
     }
     if (data.action === 'team-bootstrap' || data.action === 'team-list') {
-      if (!isClubAdmin(auth)) return json(res, 403, { error: 'club admin only' });
+      if (!isClubAdmin(auth)) return json(res, 403, { error: 'forbidden' });
       let teams = await sbTable('teams?select=id,name,age_group,is_test,active&order=created_at.asc');
       if (data.action === 'team-bootstrap' && !(teams || []).some((t) => t.name === '1./2. D-Jugend (U12)')) {
         const made = await sbTable('teams', { method: 'POST', prefer: 'return=representation',
@@ -1551,7 +1608,8 @@ module.exports = async (req, res) => {
         }
         teams = await sbTable('teams?select=id,name,age_group,is_test,active&order=created_at.asc');
       }
-      const members = await sbTable('team_members?select=team_id,person_name,role,active&order=created_at.asc');
+      const members = ((await sbTable('team_members?select=team_id,person_name,role,active&order=created_at.asc')) || [])
+        .filter((m) => m.role !== 'owner' && !(m.role === 'club_admin' && m.person_name === 'Nader Alsrraj'));
       return json(res, 200, { ok: true, teams: teams || [], members: members || [] });
     }
     if (data.action === 'team-invite-create' || data.action === 'team-invite-revoke') {
@@ -1562,6 +1620,7 @@ module.exports = async (req, res) => {
         if (!target || (!isClubAdmin(auth) && !authTeams(auth).includes(target.team))) return json(res, 403, { error: 'team forbidden' });
         const next = invites.map((i) => i.id === data.id ? Object.assign({}, i, { revoked: true }) : i);
         await sbSet('club_invites_v1', next);
+        await audit(auth, 'invite-revoke', target.team + ':' + target.role);
         return json(res, 200, { ok: true });
       }
       const team = resolveTeam(auth, data.team);
@@ -1574,6 +1633,7 @@ module.exports = async (req, res) => {
         used_at: null, revoked: false };
       invites.push(invite);
       await sbSet('club_invites_v1', invites.slice(-100));
+      await audit(auth, 'invite-create', team + ':' + role);
       return json(res, 200, { ok: true, invite: { id: invite.id, team, role,
         expires_at: invite.expires_at }, token });
     }
@@ -1587,6 +1647,21 @@ module.exports = async (req, res) => {
       const invite = invites.find((i) => i.token_hash === tokenHash && !i.used_at && !i.revoked &&
         Date.parse(i.expires_at) > Date.now());
       if (!invite) return json(res, 403, { error: 'invite invalid' });
+      if (invite.role === 'club_admin') {
+        const admins = (await sbGet('club_admins_v1')) || {};
+        if (admins[name]) return json(res, 409, { error: 'exists' });
+        admins[name] = { pin_hash: hash, active: true, created_at: new Date().toISOString() };
+        await sbSet('club_admins_v1', admins);
+        invite.used_at = new Date().toISOString(); invite.used_by = name;
+        await sbSet('club_invites_v1', invites);
+        await audit({ name, role: 'club_admin' }, 'admin-account-created', name);
+        return json(res, 200, { ok: true, name, role: 'club_admin',
+          token: sign({ role: 'club_admin', name, team: null, teams: [], roles: ['club_admin'],
+            exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+      }
+      const registry = (await sbGet('club_teams_v1')) || [];
+      const teamRow = registry.find((t) => t.slug === invite.team);
+      if (teamRow && teamRow.active === false) return json(res, 403, { error: 'forbidden' });
       const coaches = (await sbGet('club_coaches_v1')) || {};
       if (coaches[name]) return json(res, 409, { error: 'exists' });
       coaches[name] = { pin_hash: hash, team: invite.team, role: invite.role,
@@ -1594,7 +1669,9 @@ module.exports = async (req, res) => {
       await sbSet('club_coaches_v1', coaches);
       invite.used_at = new Date().toISOString(); invite.used_by = name;
       await sbSet('club_invites_v1', invites);
+      await audit({ name, role: invite.role }, 'coach-account-created', invite.team + ':' + invite.role);
       return json(res, 200, { ok: true, name, team: invite.team, role: invite.role,
+        team_name: teamRow ? teamRow.name : invite.team,
         token: sign({ role: invite.role === 'assistant_coach' ? 'assistant_coach' : 'coach',
           name, team: invite.team, teams: [invite.team], roles: [invite.role],
           exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
@@ -1606,12 +1683,108 @@ module.exports = async (req, res) => {
       const coaches = (await sbGet('club_coaches_v1')) || {};
       const acc = coaches[name];
       if (!acc || acc.pin_hash !== hash || acc.active === false) return json(res, 401, { error: 'wrong pin' });
+      const registry = (await sbGet('club_teams_v1')) || [];
+      const teamRow = registry.find((t) => t.slug === acc.team);
+      if (teamRow && teamRow.active === false) return json(res, 403, { error: 'forbidden' });
       return json(res, 200, { ok: true, name, team: acc.team, role: acc.role,
+        team_name: teamRow ? teamRow.name : acc.team,
         token: sign({ role: acc.role === 'assistant_coach' ? 'assistant_coach' : 'coach',
           name, team: acc.team, teams: [acc.team], roles: [acc.role],
           exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
     }
 
+    if (data.action === 'admin2') {
+      if (rateLimited(ip, 'admin2', 20)) return json(res, 429, { error: 'rate' });
+      const name = String(data.name || '').trim();
+      const hash = String(data.pinHash || '');
+      const admins = (await sbGet('club_admins_v1')) || {};
+      const acc = admins[name];
+      if (!acc || acc.pin_hash !== hash || acc.active === false) return json(res, 401, { error: 'wrong pin' });
+      return json(res, 200, { ok: true, name, role: 'club_admin',
+        token: sign({ role: 'club_admin', name, team: null, teams: [], roles: ['club_admin'],
+          exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+    }
+    /* ---- Owner (Nader only, hidden) ----
+       Issued solely by his own PIN login above. Every owner action
+       answers a plain 403 to coach/admin/anonymous callers, and nothing
+       in coach/admin responses mentions this layer. */
+    if (String(data.action || '').startsWith('owner-')) {
+      if (!isOwner(auth)) return json(res, 403, { error: 'forbidden' });
+      if (data.action === 'owner-state') {
+        const registry = (await sbGet('club_teams_v1')) || [];
+        if (!registry.some((t) => t.slug === DEFAULT_TEAM)) registry.unshift({ slug: DEFAULT_TEAM, name: '1./2. D-Jugend (U12)', age_group: 'U12', active: true, is_test: false });
+        const coachesRaw = (await sbGet('club_coaches_v1')) || {};
+        const adminsRaw = (await sbGet('club_admins_v1')) || {};
+        const invites = ((await sbGet('club_invites_v1')) || [])
+          .map((i) => ({ id: i.id, team: i.team, role: i.role, expires_at: i.expires_at, used_at: i.used_at, used_by: i.used_by || null, revoked: !!i.revoked }));
+        const signups = ((await sbGet('club_signup_requests_v1')) || [])
+          .filter((r) => r.status === 'pending')
+          .map((r) => ({ id: r.id, coach_name: r.coach_name, team_name: r.team_name, age_group: r.age_group, created_at: r.created_at }));
+        const log = (await sbGet('club_audit_v1')) || [];
+        return json(res, 200, { ok: true, teams: registry,
+          coaches: Object.entries(coachesRaw).map(([name, a]) => ({ name, team: a.team, role: a.role, active: a.active !== false, created_at: a.created_at || null })),
+          admins: Object.entries(adminsRaw).map(([name, a]) => ({ name, active: a.active !== false, created_at: a.created_at || null })),
+          invites, signup_requests: signups,
+          audit: log.slice(-200).reverse(),
+          health: {
+            teams: registry.length,
+            teams_without_coach: registry.filter((t) => t.slug !== DEFAULT_TEAM &&
+              !Object.values(coachesRaw).some((c) => c.team === t.slug && c.active !== false)).map((t) => t.slug),
+            coaches: Object.keys(coachesRaw).length,
+            suspended_coaches: Object.entries(coachesRaw).filter(([, a]) => a.active === false).map(([n]) => n),
+            admins: Object.keys(adminsRaw).length,
+            open_invites: invites.filter((i) => !i.used_at && !i.revoked && Date.parse(i.expires_at) > Date.now()).length,
+            pending_signups: signups.length,
+            audit_entries: log.length } });
+      }
+      if (data.action === 'owner-admin-invite-create') {
+        const invites = (await sbGet('club_invites_v1')) || [];
+        const token = crypto.randomBytes(24).toString('base64url');
+        const invite = { id: 'inv' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
+          token_hash: crypto.createHash('sha256').update(token).digest('hex'),
+          team: null, role: 'club_admin', created_at: new Date().toISOString(),
+          expires_at: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(),
+          used_at: null, revoked: false };
+        invites.push(invite);
+        await sbSet('club_invites_v1', invites.slice(-100));
+        await audit(auth, 'admin-invite-create', null);
+        return json(res, 200, { ok: true, invite: { id: invite.id, role: 'club_admin', expires_at: invite.expires_at }, token });
+      }
+      if (data.action === 'owner-admin-set-active') {
+        const admins = (await sbGet('club_admins_v1')) || {};
+        const acc = admins[String(data.name || '')];
+        if (!acc) return json(res, 404, { error: 'not found' });
+        acc.active = data.active !== false;
+        await sbSet('club_admins_v1', admins);
+        await audit(auth, 'admin-set-active', String(data.name) + ':' + acc.active);
+        return json(res, 200, { ok: true, name: data.name, active: acc.active });
+      }
+      if (data.action === 'owner-fix') {
+        const fix = String(data.fix || '');
+        let result = {};
+        if (fix === 'cleanup-invites') {
+          const invites = (await sbGet('club_invites_v1')) || [];
+          const kept = invites.filter((i) => !i.used_at && !i.revoked && Date.parse(i.expires_at) > Date.now());
+          await sbSet('club_invites_v1', kept);
+          result = { removed: invites.length - kept.length, kept: kept.length };
+        } else if (fix === 'cleanup-signups') {
+          const requests = (await sbGet('club_signup_requests_v1')) || [];
+          const kept = requests.filter((r) => r.status === 'pending');
+          await sbSet('club_signup_requests_v1', kept);
+          result = { removed: requests.length - kept.length, kept: kept.length };
+        } else if (fix === 'ensure-registry') {
+          const registry = (await sbGet('club_teams_v1')) || [];
+          if (!registry.some((t) => t.slug === DEFAULT_TEAM)) {
+            registry.unshift({ slug: DEFAULT_TEAM, name: '1./2. D-Jugend (U12)', age_group: 'U12', active: true, is_test: false });
+            await sbSet('club_teams_v1', registry);
+          }
+          result = { teams: registry.length };
+        } else return json(res, 400, { error: 'unknown fix' });
+        await audit(auth, 'owner-fix', fix + ' ' + JSON.stringify(result));
+        return json(res, 200, { ok: true, fix, result });
+      }
+      return json(res, 400, { error: 'unknown action' });
+    }
     if (data.action === 'team-signup-request') {
       /* Public WhatsApp link: creates a PENDING request only. No session,
          no team, no data access until club admin approves. */
@@ -1637,7 +1810,7 @@ module.exports = async (req, res) => {
       return json(res, 200, { ok: true, pending: true });
     }
     if (String(data.action||'').startsWith('club-') || data.action === 'team-create' || data.action === 'team-set-active' || data.action === 'coach-set-active') {
-      if (!isClubAdmin(auth)) return json(res, 403, { error: 'club admin only' });
+      if (!isClubAdmin(auth)) return json(res, 403, { error: 'forbidden' });
       const registry = (await sbGet('club_teams_v1')) || [];
       if (!registry.some((t) => t.slug === DEFAULT_TEAM)) registry.unshift({ slug: DEFAULT_TEAM, name: '1./2. D-Jugend (U12)', age_group: 'U12', active: true, is_test: false });
       if (data.action === 'team-create') {
@@ -1648,12 +1821,14 @@ module.exports = async (req, res) => {
         const team = { slug, name, age_group: String(data.age_group || '').trim().slice(0, 30), active: true, is_test: false, created_at: new Date().toISOString() };
         registry.push(team); await sbSet('club_teams_v1', registry);
         try { await sbTable('teams', { method: 'POST', prefer: 'return=minimal', body: [{ name, age_group: team.age_group || null, is_test: false, active: true }] }); } catch (e) {}
+        await audit(auth, 'team-create', slug);
         return json(res, 200, { ok: true, team });
       }
       if (data.action === 'team-set-active') {
         const team = registry.find((t) => t.slug === String(data.team || ''));
         if (!team || team.slug === DEFAULT_TEAM) return json(res, 404, { error: 'team not found' });
         team.active = data.active !== false; await sbSet('club_teams_v1', registry);
+        await audit(auth, 'team-set-active', team.slug + ':' + team.active);
         return json(res, 200, { ok: true, team });
       }
       if (data.action === 'coach-set-active') {
@@ -1661,6 +1836,7 @@ module.exports = async (req, res) => {
         const acc = coaches[String(data.name || '')];
         if (!acc) return json(res, 404, { error: 'coach not found' });
         acc.active = data.active !== false; await sbSet('club_coaches_v1', coaches);
+        await audit(auth, 'coach-set-active', String(data.name) + ':' + acc.active);
         return json(res, 200, { ok: true, name: data.name, active: acc.active });
       }
       if (data.action === 'club-signup-approve' || data.action === 'club-signup-reject') {
@@ -1670,6 +1846,7 @@ module.exports = async (req, res) => {
         if (data.action === 'club-signup-reject') {
           req.status = 'rejected'; req.pin_hash = null; req.decided_at = new Date().toISOString();
           await sbSet('club_signup_requests_v1', requests);
+          await audit(auth, 'signup-reject', req.coach_name);
           return json(res, 200, { ok: true, rejected: true });
         }
         const coaches = (await sbGet('club_coaches_v1')) || {};
@@ -1691,11 +1868,13 @@ module.exports = async (req, res) => {
         await sbSet('club_signup_requests_v1', requests);
         try { await sbTable('teams', { method: 'POST', prefer: 'return=minimal',
           body: [{ name: team.name, age_group: team.age_group || null, is_test: false, active: true }] }); } catch (e) {}
+        await audit(auth, 'signup-approve', req.coach_name + ':' + slug);
         return json(res, 200, { ok: true, team, coach: req.coach_name });
       }
       const coachesRaw = (await sbGet('club_coaches_v1')) || {};
       const coaches = Object.entries(coachesRaw).map(([name, a]) => ({ name, team: a.team, role: a.role, active: a.active !== false, created_at: a.created_at || null }));
-      const invites = ((await sbGet('club_invites_v1')) || []).map((i) => ({ id: i.id, team: i.team, role: i.role, expires_at: i.expires_at, used_at: i.used_at, used_by: i.used_by || null, revoked: !!i.revoked }));
+      const invites = ((await sbGet('club_invites_v1')) || []).filter((i) => i.role !== 'club_admin')
+        .map((i) => ({ id: i.id, team: i.team, role: i.role, expires_at: i.expires_at, used_at: i.used_at, used_by: i.used_by || null, revoked: !!i.revoked }));
       let tableTeams = []; try { tableTeams = await sbTable('teams?select=id,name,age_group,is_test,active&order=created_at.asc') || []; } catch (e) {}
       const signupRequests = ((await sbGet('club_signup_requests_v1')) || [])
         .filter((r) => r.status === 'pending')
@@ -1704,7 +1883,7 @@ module.exports = async (req, res) => {
       return json(res, 200, { ok: true, teams: registry, table_teams: tableTeams, coaches, invites, signup_requests: signupRequests });
     }
     if (data.action === 'migrate') {
-      if (!auth || auth.role !== 'coach') return json(res, 401, { error: 'coach only' });
+      if (!isNader(auth)) return json(res, 403, { error: 'forbidden' });
       const done = await migrateEncrypted();
       return json(res, 200, { ok: true, encrypted: done });
     }

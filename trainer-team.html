@@ -1,0 +1,299 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Mein Team — Trainer</title>
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<meta name="theme-color" content="#0B1220">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;color:#E2E8F0;min-height:100vh;
+background:radial-gradient(1000px 500px at 80% -10%,#164E63,transparent),#0B1220}
+.wrap{max-width:430px;margin-inline:auto;padding:28px 18px 50px}
+.tag{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);
+color:#7DD3FC;padding:5px 12px;border-radius:99px;font-size:12px;backdrop-filter:blur(14px)}
+.tag svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+h1{font-size:clamp(28px,5vw,44px);margin:12px 0 6px}
+.sub{color:#94A3B8;opacity:.7;margin:0 0 22px;line-height:1.7}
+.card{background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);border-radius:22px;
+padding:20px;margin:12px 0;backdrop-filter:blur(14px);box-shadow:0 18px 45px rgba(0,0,0,0.35);
+animation:rise 400ms ease-out both;transition:transform 200ms ease,box-shadow 200ms ease}
+.card:nth-of-type(2){animation-delay:60ms}.card:nth-of-type(3){animation-delay:120ms}
+.card:nth-of-type(4){animation-delay:180ms}.card:nth-of-type(5){animation-delay:240ms}
+.card:hover{transform:translateY(-2px);box-shadow:0 22px 50px rgba(0,0,0,0.45)}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.name{font-weight:800;font-size:17px}
+.muted{color:#94A3B8;font-size:13px;margin-top:4px;line-height:1.6}
+.pill{background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.4);color:#34D399;padding:4px 10px;border-radius:99px;font-size:12px;white-space:nowrap}
+.pill.off{background:rgba(244,114,182,0.12);border-color:rgba(244,114,182,0.4);color:#F472B6}
+.pill.warn{background:rgba(251,191,36,0.12);border-color:rgba(251,191,36,0.4);color:#FBBF24}
+button{border:0;border-radius:12px;padding:12px 14px;min-height:44px;font-weight:800;font-size:15px;
+background:#38BDF8;color:#0B1220;width:100%;margin-top:12px;cursor:pointer;font-family:inherit}
+button.ghost{background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);color:#7DD3FC;backdrop-filter:blur(14px)}
+button.danger{background:rgba(244,114,182,0.12);border:1px solid rgba(244,114,182,0.4);color:#F472B6}
+button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid #38BDF8;outline-offset:2px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grid button{margin-top:0}
+input,select,textarea{width:100%;padding:13px;min-height:44px;border-radius:12px;
+border:1px solid rgba(125,211,252,0.22);background:rgba(255,255,255,0.055);color:#E2E8F0;
+margin-top:10px;font-size:16px;font-family:inherit}
+input:focus,select:focus,textarea:focus{border-color:#38BDF8;outline:none}
+h2{font-size:19px;margin:24px 0 14px}
+label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
+.err{background:rgba(244,114,182,0.12);border:1px solid rgba(244,114,182,0.4);color:#F472B6;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0;display:none}
+.ok{background:rgba(52,211,153,0.12);border:1px solid rgba(52,211,153,0.4);color:#34D399;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0;display:none}
+.screen{display:none}.screen.on{display:block}
+.link{background:rgba(255,255,255,0.055);border:1px dashed rgba(125,211,252,0.4);border-radius:12px;padding:12px;direction:ltr;text-align:left;color:#7DD3FC;word-break:break-all;font-size:13px;margin-top:12px}
+.note{background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.4);color:#FBBF24;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0}
+textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1.8}
+</style></head><body><div class="wrap">
+
+<section class="screen" id="login">
+<span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg>HafenCity FC</span>
+<h1>Mein Team</h1>
+<p class="sub">Trainer-Login für dein Team. Du siehst nur dein eigenes Team.</p>
+<div class="err" id="loginErr"></div>
+<div class="card">
+<label>Name</label><input id="loginName" autocomplete="username" placeholder="Dein Name">
+<label>PIN</label><input id="loginPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••">
+<button id="loginBtn">Einloggen</button>
+</div>
+<p class="sub">Noch kein Konto? Die Clubleitung schickt dir einen Einladungs- oder Registrierungslink.</p>
+</section>
+
+<section class="screen" id="main">
+<span class="tag" id="roleTag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg>Trainer</span>
+<h1 id="teamTitle">Mein Team</h1>
+<p class="sub" id="coachLine"></p>
+<div class="err" id="mainErr"></div>
+<div class="ok" id="mainOk"></div>
+
+<h2>Spieler</h2>
+<div class="card"><div id="roster"></div>
+<div class="write-only"><label>Spieler (ein Name pro Zeile)</label>
+<textarea id="rosterEdit" placeholder="Name 1&#10;Name 2"></textarea>
+<button id="rosterSave">Spieler speichern</button></div></div>
+
+<h2>Anwesenheit</h2>
+<div class="card" id="rsvps"><div class="muted">Lädt …</div></div>
+
+<h2>Trainingspläne</h2>
+<div class="card"><div id="plans"></div>
+<div class="write-only"><label>Datum</label><input id="planDate" type="date">
+<label>Titel / Schwerpunkt</label><input id="planTitle" placeholder="z. B. Passen und Freilaufen">
+<button id="planAdd">Plan hinzufügen</button></div></div>
+
+<h2>Markierte Übung</h2>
+<div class="card"><div id="marked"></div>
+<div class="write-only"><label>Übung aus der Bibliothek</label>
+<select id="drillSelect"></select>
+<label>Trainingstag</label><input id="drillDate" type="date">
+<button id="drillMark">Übung markieren</button></div></div>
+
+<h2>Aufgaben</h2>
+<div class="card"><div id="tasks"></div>
+<div class="write-only"><input id="taskTitle" placeholder="Neue Aufgabe">
+<button id="taskAdd">Aufgabe hinzufügen</button></div></div>
+
+<h2>Nachrichten ans Team</h2>
+<div class="card"><div id="messages"></div>
+<div class="write-only"><textarea id="msgText" placeholder="Nachricht an alle Spieler"></textarea>
+<button id="msgSend">Nachricht speichern</button></div></div>
+
+<h2>Aufstellung / Notizen</h2>
+<div class="card"><div id="lineup"></div>
+<div class="write-only"><textarea id="lineupEdit" placeholder="Aufstellung, Notizen …"></textarea>
+<button id="lineupSave">Speichern</button></div></div>
+
+<h2>Teamkasse</h2>
+<div class="card"><div id="kasse"></div>
+<div class="write-only"><label>Betrag (€)</label><input id="kasseAmount" inputmode="decimal" placeholder="0">
+<label>Notiz</label><input id="kasseNote" placeholder="z. B. Trikots">
+<button id="kasseSave">Kasse speichern</button></div></div>
+
+<h2>Spiel klug</h2>
+<div class="card" id="game"><div class="muted">Lädt …</div></div>
+
+<button class="ghost" id="refreshBtn">Aktualisieren</button>
+<button class="ghost" id="logoutBtn">Abmelden</button>
+</section>
+
+</div><script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function show(id){document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));scrollTo(0,0)}
+function err(id,msg){const e=$(id);e.textContent=msg||'';e.style.display=msg?'block':'none'}
+function ok(id,msg){const e=$(id);e.textContent=msg||'';e.style.display=msg?'block':'none'}
+async function sha256(text){const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('')}
+const pinHash=pin=>sha256('u12team:'+pin);
+function token(){return localStorage.getItem('club_coach_token')||''}
+function meta(){try{return JSON.parse(localStorage.getItem('club_coach_meta')||'{}')}catch(e){return{}}}
+async function api(action,extra){
+  const r=await fetch('/api/store',{method:'POST',headers:{'Content-Type':'application/json',
+    ...(token()?{Authorization:'Bearer '+token()}:{})},
+    body:JSON.stringify(Object.assign({action},extra||{}))});
+  let d={};try{d=await r.json()}catch(e){}
+  if(!r.ok){const e=new Error(d.error||('HTTP '+r.status));e.status=r.status;throw e}
+  return d;
+}
+const getKeys=async keys=>{const d=await api('get',{keys});const o={};(d.rows||[]).forEach(r=>o[r.key]=r.value);return o};
+const setKey=(key,value)=>api('set',{rows:[{key,value}]});
+let data={},drills=[];
+function rosterNames(v){
+  if(Array.isArray(v))return v.map(x=>typeof x==='string'?x:(x&&x.name)||'').filter(Boolean);
+  if(v&&Array.isArray(v.players))return rosterNames(v.players);
+  if(v&&typeof v==='object')return Object.keys(v);
+  return [];
+}
+async function load(){
+  err('mainErr','');ok('mainOk','');
+  const m=meta();
+  try{
+    const keys=['team_roster','u12_plans','custom_next','u12_tasks','kid_messages','u12_lineup_current'];
+    if(m.role!=='assistant_coach')keys.push('u12_kasse');
+    data=await getKeys(keys);
+  }catch(e){
+    if(e.status===403||e.status===401){show('login');return}
+    show('main');err('mainErr','Laden fehlgeschlagen: '+e.message);return;
+  }
+  show('main');
+  $('teamTitle').textContent=m.team_name||'Mein Team';
+  $('coachLine').textContent=(m.name||'')+(m.role==='assistant_coach'?' · Assistenztrainer (nur lesen)':' · Trainer');
+  $('roleTag').textContent=m.role==='assistant_coach'?'Assistenztrainer':'Trainer';
+  document.querySelectorAll('.write-only').forEach(e=>e.style.display=m.role==='assistant_coach'?'none':'');
+  render();loadRsvps();loadDrills();loadGame();
+}
+function render(){
+  const names=rosterNames(data.team_roster);
+  $('roster').innerHTML=names.length?'<ul>'+names.map(n=>'<li>'+esc(n)+'</li>').join('')+'</ul>'
+    :'<div class="muted">Noch keine Spieler eingetragen.</div>';
+  $('rosterEdit').value=names.join('\n');
+  const plans=Array.isArray(data.u12_plans)?data.u12_plans:[];
+  $('plans').innerHTML=plans.length?plans.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)))
+    .map(p=>`<div class="row"><div><div class="name">${esc(p.title||'Training')}</div>
+      <div class="muted">${esc(p.date||'')}</div></div></div>`).join('')
+    :'<div class="muted">Noch keine Pläne.</div>';
+  const cn=data.custom_next;
+  $('marked').innerHTML=cn&&cn.drill?`<div class="name">${esc(cn.drill.title||'Übung')}</div>
+    <div class="muted">${esc(cn.session_date||'')}</div>`
+    :'<div class="muted">Keine Übung markiert.</div>';
+  const tasks=Array.isArray(data.u12_tasks)?data.u12_tasks:[];
+  $('tasks').innerHTML=tasks.length?tasks.map((t,i)=>
+    `<div class="row"><div>${t.done?'✓ ':'○ '}${esc(t.title||t.text||'')}</div>
+     <span class="pill${t.done?'':' off'}">${t.done?'erledigt':'offen'}</span></div>`).join('')
+    :'<div class="muted">Keine Aufgaben.</div>';
+  const msgs=Array.isArray(data.kid_messages)?data.kid_messages:[];
+  $('messages').innerHTML=msgs.length?msgs.slice(-5).reverse().map(x=>
+    `<div class="muted">${esc(x.at?new Date(x.at).toLocaleDateString('de'):'')} — ${esc(x.text||x.body||'')}</div>`).join('')
+    :'<div class="muted">Keine Nachrichten.</div>';
+  const lu=data.u12_lineup_current;
+  const luText=typeof lu==='string'?lu:(lu&&(lu.text||lu.note))||'';
+  $('lineup').innerHTML=luText?'<div style="white-space:pre-wrap">'+esc(luText)+'</div>'
+    :'<div class="muted">Noch nichts eingetragen.</div>';
+  $('lineupEdit').value=luText;
+  const k=data.u12_kasse||{};
+  $('kasse').innerHTML=`<div class="name">${esc(k.eur!=null?k.eur:(k.amount!=null?k.amount:0))} €</div>
+    <div class="muted">${esc(k.note||'')}</div>`;
+  $('kasseAmount').value=k.eur!=null?k.eur:'';
+  $('kasseNote').value=k.note||'';
+}
+async function loadRsvps(){
+  try{
+    const d=await api('coach-rsvps');
+    const rows=d.rows||[];
+    if(!rows.length){$('rsvps').innerHTML='<div class="muted">Noch keine Rückmeldungen.</div>';return}
+    const latest={};
+    rows.forEach(r=>{latest[r.session_date+'|'+r.player_name]=r});
+    const byDate={};
+    Object.values(latest).forEach(r=>{(byDate[r.session_date]=byDate[r.session_date]||[]).push(r)});
+    $('rsvps').innerHTML=Object.keys(byDate).sort().slice(-3).map(date=>{
+      const list=byDate[date];
+      const yes=list.filter(r=>r.status==='zusage').length,no=list.length-yes;
+      return '<div class="name">'+esc(date)+'</div><div class="muted">'+yes+' Zusagen · '+no+' Absagen<br>'+
+        list.map(r=>esc(r.player_name)+': '+(r.status==='zusage'?'kommt':'fehlt')).join('<br>')+'</div>';
+    }).join('');
+  }catch(e){
+    $('rsvps').innerHTML='<div class="muted">Anwesenheit wird von der Clubleitung noch freigeschaltet.</div>';
+  }
+}
+async function loadDrills(){
+  try{
+    const d=await api('coach-drills');
+    drills=d.rows||[];
+    $('drillSelect').innerHTML=drills.map(x=>`<option value="${esc(x.id)}">${esc(x.title)}</option>`).join('')
+      ||'<option value="">Keine Übungen</option>';
+  }catch(e){$('drillSelect').innerHTML='<option value="">Bibliothek nicht verfügbar</option>'}
+}
+async function loadGame(){
+  try{
+    const d=await api('coach-game-dashboard');
+    const g=d.dashboard||{};
+    $('game').innerHTML=g.weakestTeam
+      ?`<div class="name">Schwächstes Thema: ${esc(g.weakestTeam.label)}</div>
+        <div class="muted">${esc(g.weakestTeam.rate)}% richtig · ${(g.kids||[]).length} Spieler mit Daten</div>`
+      :'<div class="muted">Noch keine Spieldaten für dein Team.</div>';
+  }catch(e){$('game').innerHTML='<div class="muted">Noch keine Spieldaten für dein Team.</div>'}
+}
+async function save(key,value,msg){
+  err('mainErr','');ok('mainOk','');
+  try{await setKey(key,value);data[key]=value;render();ok('mainOk',msg)}
+  catch(e){err('mainErr','Speichern fehlgeschlagen: '+e.message)}
+}
+$('rosterSave').onclick=()=>{
+  const names=$('rosterEdit').value.split('\n').map(x=>x.trim()).filter(Boolean).slice(0,60);
+  save('team_roster',{players:names},'Spieler gespeichert.');
+};
+$('planAdd').onclick=async()=>{
+  const date=$('planDate').value,title=$('planTitle').value.trim();
+  if(!date||!title){err('mainErr','Datum und Titel ausfüllen.');return}
+  const plans=Array.isArray(data.u12_plans)?data.u12_plans.slice():[];
+  plans.push({id:'plan-'+Date.now().toString(36),date,title,focus:title,minutes:90,blocks:[],updated_at:new Date().toISOString()});
+  await save('u12_plans',plans,'Plan gespeichert.');
+  try{await api('coach-plan-publish',{row:{session_date:date,title,plan:{title,date}}});
+    ok('mainOk','Plan gespeichert und veröffentlicht.');}
+  catch(e){/* table publish activates after club setup; plan stays saved */}
+};
+$('drillMark').onclick=()=>{
+  const id=$('drillSelect').value;
+  const drill=drills.find(x=>String(x.id)===String(id));
+  if(!drill){err('mainErr','Bitte eine Übung wählen.');return}
+  save('custom_next',{drill:{id:drill.id,title:drill.title},session_date:$('drillDate').value||null},
+    'Übung markiert: '+drill.title);
+};
+$('taskAdd').onclick=()=>{
+  const title=$('taskTitle').value.trim();if(!title)return;
+  const tasks=Array.isArray(data.u12_tasks)?data.u12_tasks.slice():[];
+  tasks.push({id:'task-'+Date.now().toString(36),title,done:false});
+  $('taskTitle').value='';save('u12_tasks',tasks,'Aufgabe hinzugefügt.');
+};
+$('msgSend').onclick=()=>{
+  const text=$('msgText').value.trim();if(!text)return;
+  const msgs=Array.isArray(data.kid_messages)?data.kid_messages.slice():[];
+  msgs.push({id:'msg-'+Date.now().toString(36),target:'all',text,from:meta().name||'Trainer',at:new Date().toISOString()});
+  $('msgText').value='';save('kid_messages',msgs,'Nachricht gespeichert.');
+};
+$('lineupSave').onclick=()=>save('u12_lineup_current',{text:$('lineupEdit').value},'Gespeichert.');
+$('kasseSave').onclick=()=>{
+  const eur=Number(String($('kasseAmount').value).replace(',','.'));
+  if(!isFinite(eur)){err('mainErr','Bitte einen Betrag eingeben.');return}
+  save('u12_kasse',{eur,note:$('kasseNote').value.trim(),updated_at:new Date().toISOString()},'Kasse gespeichert.');
+};
+$('refreshBtn').onclick=load;
+$('logoutBtn').onclick=()=>{localStorage.removeItem('club_coach_token');localStorage.removeItem('club_coach_meta');show('login')};
+$('loginBtn').onclick=async()=>{
+  const name=$('loginName').value.trim(),pin=$('loginPin').value.trim();
+  if(!name||!pin){err('loginErr','Name und PIN ausfüllen.');return}
+  $('loginBtn').disabled=true;err('loginErr','');
+  try{
+    const d=await api('coach2',{name,pinHash:await pinHash(pin)});
+    localStorage.setItem('club_coach_token',d.token);
+    localStorage.setItem('club_coach_meta',JSON.stringify({name:d.name,team:d.team,team_name:d.team_name,role:d.role}));
+    await load();
+  }catch(e){err('loginErr',e.status===403?'Dein Team ist aktuell gesperrt. Bitte Clubleitung fragen.'
+    :/wrong/.test(e.message)?'Name oder PIN falsch.':'Login fehlgeschlagen: '+e.message)}
+  $('loginBtn').disabled=false;
+};
+if(token())load();else show('login');
+</script></body></html>
