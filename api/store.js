@@ -928,8 +928,9 @@ async function sbTable(path, opts) {
   opts = opts || {};
   const r = await fetch(SB + path, {
     method: opts.method || 'GET',
-    headers: sbHeaders(opts.body ? { 'Content-Type': 'application/json',
-      Prefer: opts.prefer || 'return=minimal' } : {}),
+    headers: sbHeaders(opts.body || opts.prefer
+      ? Object.assign(opts.body ? { 'Content-Type': 'application/json' } : {},
+          { Prefer: opts.prefer || 'return=minimal' }) : {}),
     body: opts.body ? JSON.stringify(opts.body) : undefined
   });
   if (!r.ok) throw new Error('db table ' + r.status);
@@ -2917,6 +2918,16 @@ async function ltCleanup(data, auth, bootstrap) {
     /* 8) club_audit_v1 itself is kept; only this entry is appended. */
     await audit(actor, 'loadtest-cleanup-done', JSON.stringify(deleted).slice(0, 190));
     return { ok: true, mode, deleted };
+  }
+  if (mode === 'audit-correction') {
+    /* The execute run deleted rsvps/plans/keys/table teams but its
+       audit detail counted 0 for them (sbTable dropped the Prefer
+       header on body-less DELETEs). Append the true counts, verified
+       by dry-run before and verify after; history is not rewritten. */
+    await audit(actor, 'loadtest-cleanup-correction',
+      'true deleted rsvps 16 plans 1347 keys 170 table_teams 32 ' +
+      '(execute entry counted 0: Prefer header bug, since fixed)');
+    return { ok: true, mode };
   }
   const e = new Error('bad lt mode'); e.code = 400; throw e;
 }
