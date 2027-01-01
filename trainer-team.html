@@ -192,6 +192,48 @@ border-top:1px solid rgba(125,211,252,.15);border-radius:0;font-weight:400}
 <div class="write-only"><button id="genSave" hidden>Als Plan speichern &amp; veröffentlichen</button></div>
 </div>
 
+<h2>Einheit nach Zusagen</h2>
+<div class="card">
+<div class="muted">Zusagen für den Trainingstag ansehen: Der Vorschlag passt die Gruppen an die Spielerzahl an – alle spielen gleichzeitig, keiner wartet. Die aktuelle Einheit bleibt bestehen, bis du den Vorschlag übernimmst.</div>
+<label>Trainingstag</label><input id="adDate" type="date">
+<div id="adBoard"><div class="muted">Lädt …</div></div>
+<label>Schwerpunkt (optional)</label><select id="adFocus"><option value="">Allgemein</option></select>
+<label>Dauer</label><select id="adMinutes">
+<option value="60">60 Minuten</option>
+<option value="75">75 Minuten</option>
+<option value="90" selected>90 Minuten</option>
+</select>
+<label>Spielerzahl für den Vorschlag</label><input id="adCount" type="number" min="2" max="40" inputmode="numeric">
+<div id="adOut"></div>
+<div class="write-only"><button id="adApply" hidden>Vorschlag übernehmen</button></div>
+</div>
+
+<h2>Saisonplan</h2>
+<div class="card">
+<div class="muted">Wochenplan mit steigenden Themen für dein Team: Dauer, Start und Schwerpunkt wählen, Einheiten aus der Bibliothek erzeugen, Übungen wechseln, Wochen verschieben und jede Einheit mit einem Tipp veröffentlichen. Der Plan gehört nur deinem Team.</div>
+<div class="muted" id="spMeta"></div>
+<label>Dauer</label><select id="spWeeks">
+<option value="4">4 Wochen</option>
+<option value="6">6 Wochen</option>
+<option value="8">8 Wochen</option>
+<option value="10">10 Wochen</option>
+<option value="12" selected>12 Wochen</option>
+<option value="16">16 Wochen</option>
+</select>
+<label>Startdatum</label><input id="spStart" type="date">
+<label>Schwerpunkt</label><select id="spFocus"><option value="">Ausgewogen (alle Themen)</option></select>
+<label>Trainingsdauer</label><select id="spMinutes">
+<option value="60">60 Minuten</option>
+<option value="75">75 Minuten</option>
+<option value="90" selected>90 Minuten</option>
+</select>
+<label>Trainingstage</label><div id="spDays" class="chips"></div>
+<div class="write-only"><button id="spGenerate">Saisonplan erzeugen</button></div>
+<div id="spOut"></div>
+<div class="muted" id="spNote"></div>
+<div class="write-only"><button id="spSave" hidden>Saisonplan speichern</button></div>
+</div>
+
 <h2>Übungsbibliothek</h2>
 <div class="card">
 <label>Suche</label><input id="libSearch" placeholder="Übung suchen …">
@@ -321,7 +363,7 @@ async function load(){
   if(isPreview())$('logoutBtn').textContent='إنهاء المعاينة والرجوع لصفحتي';
   $('bottomNav').hidden=false;
   render();loadCalendar();loadBoard();loadInbox();loadBadges();startBadgePolling();
-  loadDrills();loadGame();loadRequests();loadRecipients();
+  loadDrills();loadGame();loadRequests();loadRecipients();loadAdaptive();loadSeason();
   HC_I18N.setUser(m.name||'coach');
   if(!window._insights)window._insights=HC_INSIGHTS.mount($('insights'),{api,team:()=>meta().team});
   window._insights.load();
@@ -938,6 +980,483 @@ $('kasseSave').onclick=()=>{
   const eur=Number(String($('kasseAmount').value).replace(',','.'));
   if(!isFinite(eur)){err('mainErr','Bitte einen Betrag eingeben.');return}
   save('u12_kasse',{eur,note:$('kasseNote').value.trim(),updated_at:new Date().toISOString()},'Kasse gespeichert.');
+};
+/* Einheit nach Zusagen + Saisonplan (2027-01-01).
+   Suggestion/season generation runs here from the shared drill library
+   (+ added drills); the server only serves this team's real Zusagen,
+   stores the season plan team-scoped and publishes on explicit tap. */
+const readOnlyCoach=()=>meta().role==='assistant_coach'||isPreview();
+let customDrills=[],drillsTried=false;
+async function ensureDrills(){
+  if(!drills.length&&!drillsTried){drillsTried=true;await loadDrills();}
+  if(!customDrills.length&&meta().role!=='assistant_coach'){
+    try{const d=await getKeys(['custom_drills']);
+      customDrills=(Array.isArray(d.custom_drills)?d.custom_drills:[])
+        .filter(x=>x&&!x.deleted&&(x.title||x.name))
+        .map(x=>({id:'custom-'+(x.id||x.title||x.name),title:x.title||x.name,
+          category:x.category||x.focus||'',
+          duration_min:x.duration_min||x.minutes||null,source:'custom'}));
+    }catch(e){customDrills=[];}
+  }
+  const cats=drillCategories();
+  const fill=(id,first)=>{const el=$(id);
+    if(el&&el.options.length<=1)el.innerHTML='<option value="">'+first+'</option>'+
+      cats.map(c=>'<option value="'+esc(c)+'">'+esc(c)+'</option>').join('');};
+  fill('adFocus','Allgemein');fill('spFocus','Ausgewogen (alle Themen)');
+}
+const drillPool=()=>drills.concat(customDrills);
+
+/*ADAPTIVE-LOGIC-START*/
+function splitGroups(n,target){
+  n=Math.round(Number(n)||0);target=target||3;
+  if(n<2)return n===1?[1]:[];
+  let best=null;
+  for(let g=1;g<=Math.floor(n/2);g++){
+    const base=Math.floor(n/g),rest=n-base*g,sizes=[];
+    for(let i=0;i<g;i++)sizes.push(base+(i<rest?1:0));
+    let score=sizes.reduce((a,x)=>a+Math.abs(x-target),0);
+    if(n>=6)score+=sizes.filter(x=>x<3).length*2;
+    const cand={sizes,score,max:Math.max.apply(null,sizes),g};
+    if(!best||cand.score<best.score||(cand.score===best.score&&
+      (cand.max<best.max||(cand.max===best.max&&cand.g>best.g))))best=cand;
+  }
+  return best?best.sizes:[n];
+}
+function groupsText(sizes){
+  if(!sizes.length)return'';
+  const same=sizes.every(x=>x===sizes[0]);
+  return sizes.length+(sizes.length===1?' Gruppe':' Gruppen')+
+    ' ('+(same?sizes.length+'×'+sizes[0]:sizes.join('+'))+')';
+}
+function spielformText(n){
+  n=Math.round(Number(n)||0);
+  if(n<4)return 'Alle zusammen ('+n+')';
+  const team=Math.floor(n/2);
+  return team+' gegen '+team+(n%2?' + 1 Joker':'');
+}
+function blockGroupsText(kind,n){
+  if(kind==='spiel')return spielformText(n)+' – alle spielen';
+  const sizes=splitGroups(n,3);
+  let form='';
+  if(kind==='main'){
+    if(sizes.every(x=>x===3))form=' · 2 gegen 1 in jeder Gruppe';
+    else if(sizes.every(x=>x===2))form=' · 1 gegen 1 in jeder Gruppe';
+    else if(sizes.some(x=>x>=4))form=' · Überzahl in jeder Gruppe, Rollen rotieren';
+    else form=' · kleine Gruppen, Rollen rotieren';
+  }
+  return groupsText(sizes)+form+' – keiner wartet';
+}
+function pickDrills(pool,keywords,focus,seed,count,used){
+  const len=Math.max(1,pool.length);
+  const score=d=>{const t=((d.title||'')+' '+(d.category||'')).toLowerCase();
+    let s=0;(keywords||[]).forEach(k=>{if(k&&t.includes(k))s+=2;});
+    if(focus&&d.category===focus)s+=3;return s;};
+  const ordered=pool.map((d,i)=>({d,s:score(d),r:((i-(seed||0))%len+len)%len}))
+    .sort((a,b)=>b.s-a.s||a.r-b.r);
+  const out=[];
+  for(const x of ordered){if(out.length>=count)break;
+    if(used&&used.has(String(x.d.id)))continue;
+    out.push(x.d);if(used)used.add(String(x.d.id));}
+  if(out.length<count)for(const x of ordered){if(out.length>=count)break;
+    if(out.some(d=>String(d.id)===String(x.d.id)))continue;out.push(x.d);}
+  return out;
+}
+function blockMinutes(total){
+  const warm=Math.round(total*0.2),game=Math.round(total*0.3);
+  return [warm,total-warm-game,game];
+}
+function makeBlocks(picked,labels,total,count){
+  const mins=blockMinutes(total);
+  const kinds=['warm','main','spiel'];
+  return labels.map((label,i)=>{const d=picked[i%Math.max(1,picked.length)]||{};
+    return{label,minutes:mins[i],drill_id:d.id!=null?String(d.id):null,
+      title:d.title||'Übung aus der Bibliothek',
+      groups:count?blockGroupsText(kinds[i],count):'',
+      source:d.source||'library'};});
+}
+function buildAdaptiveBlocks(opts){
+  const used=new Set();
+  const kw=opts.focus?[String(opts.focus).toLowerCase()]:[];
+  const picked=pickDrills(opts.drills,kw,opts.focus,opts.seed||0,3,used);
+  return makeBlocks(picked,
+    ['Aufwärmen','Hauptteil'+(opts.focus?': '+opts.focus:''),'Spielform'],
+    opts.minutes,opts.count);
+}
+function seasonTopics(ageGroup,teamName){
+  const t=((ageGroup||'')+' '+(teamName||'')).toLowerCase();
+  const m=t.match(/u\s?(\d{1,2})/);let age=m?Number(m[1]):null;
+  if(age===null){
+    if(/bambin|g-jugend/.test(t))age=7;
+    else if(/f-jugend/.test(t))age=9;
+    else if(/e-jugend/.test(t))age=10;
+    else if(/d-jugend/.test(t))age=12;
+    else if(/c-jugend/.test(t))age=15;
+    else if(/b-jugend/.test(t))age=17;
+    else if(/a-jugend/.test(t))age=19;
+    else if(/herren|damen|senior/.test(t))age=21;
+  }
+  if(age!==null&&age<=10)return[
+    ['Ballgewöhnung','Ball eng führen, viele Ballkontakte.',['dribbl','ballgefühl','führen','koordination']],
+    ['Dribbling mit Richtungswechsel','Tempo aufnehmen und die Richtung wechseln.',['dribbl','finten','1 gegen 1']],
+    ['Passen mit der Innenseite','Kurze, saubere Pässe zum Mitspieler.',['pass']],
+    ['Ballannahme','Erster Kontakt in den freien Raum.',['annahme','erster kontakt']],
+    ['1 gegen 1','Mutig am Gegner vorbei.',['1 gegen 1','zweikampf']],
+    ['Finten einfach','Eine Finte sicher können.',['finten','dribbl']],
+    ['Torschuss','Mutig und platziert aufs Tor.',['torschuss','abschluss','tor']],
+    ['Passen in Bewegung','Passen und sofort wieder anbieten.',['pass','freilaufen']],
+    ['Überzahlspiele','In Überzahl den freien Mitspieler finden.',['überzahl','ueberzahl','rondo']],
+    ['Verteidigen einfach','Ball ablaufen, Gegner nach außen lenken.',['verteidig']],
+    ['Abschluss & Spiele','Alles zusammen im Spiel anwenden.',['spielform','spiel']],
+    ['Turnierform','Spielen, spielen, spielen.',['spielform','spiel']]];
+  if(age!==null&&age>=13)return[
+    ['Spielaufbau unter Druck','Ruhig von hinten herausspielen, auch unter Druck.',['aufbau','spielaufbau','pass']],
+    ['Passspiel in Dreiecken','Winkel anbieten, Passwege öffnen.',['pass','winkel','freilaufen','rondo']],
+    ['Doppelpass & dritter Mann','Schnell kombinieren und durchbrechen.',['doppelpass','pass']],
+    ['Spielverlagerung','Ball schnell auf die schwache Seite bringen.',['verlagern','seitenwechsel']],
+    ['Pressing & Absicherung','Gemeinsam pressen, hinter dem Ball absichern.',['pressing','verteidig']],
+    ['Umschalten nach Ballgewinn','Sofort vertikal nach vorne.',['umschalt','konter']],
+    ['Umschalten nach Ballverlust','Sofort Druck auf den Ball oder kompakt fallen.',['umschalt','pressing']],
+    ['1 gegen 1 & Flügelspiel','Außen durchbrechen und flanken.',['1 gegen 1','flügel','flanke','zweikampf']],
+    ['Standards','Ecken und Freistöße sicher ausführen.',['standard','ecke','freistoß','freistoss']],
+    ['Positionsspiel','Räume besetzen, Überzahl schaffen.',['rondo','überzahl','position']],
+    ['Abschluss & Strafraum','Chancen konsequent nutzen.',['torschuss','abschluss']],
+    ['Spielform & Wettkampf','Alles zusammen im Spiel anwenden.',['spielform','spiel']]];
+  return[
+    ['Passen mit der Innenseite','Saubere Pässe, Blick vor dem Pass.',['pass']],
+    ['Ballannahme mit zwei Kontakten','Erster Kontakt in den freien Raum.',['annahme','erster kontakt']],
+    ['Doppelpass','Passen, sofort loslaufen, Ball zurückbekommen.',['doppelpass']],
+    ['Anbieten im Winkel','Freilaufen, damit der Passweg offen ist.',['freilaufen','anbieten','winkel']],
+    ['Spielverlagerung','Ball schnell auf die andere Seite bringen.',['verlagern','seitenwechsel']],
+    ['1 gegen 1 offensiv','Mutig am Gegner vorbei.',['1 gegen 1','zweikampf','dribbl']],
+    ['Verteidigen: Gegner nach außen lenken','Seitlich stellen, Tempo rausnehmen.',['verteidig','1 gegen 1']],
+    ['Umschalten nach Ballgewinn','Sofort nach vorne spielen.',['umschalt','konter']],
+    ['Rondo & Überzahl','Ball in Überzahl sicher halten.',['rondo','überzahl','ueberzahl']],
+    ['Spielaufbau von hinten','Ruhig von hinten herausspielen.',['aufbau','spielaufbau']],
+    ['Abschluss aufs Tor','Sicher und platziert abschließen.',['torschuss','abschluss','tor']],
+    ['Spielform & Wiederholung','Alles zusammen im Spiel anwenden.',['spielform','spiel']]];
+}
+function isoAddDays(iso,n){
+  const d=new Date(iso+'T12:00:00Z');d.setUTCDate(d.getUTCDate()+n);
+  return d.toISOString().slice(0,10);
+}
+function buildSeasonPlan(opts){
+  const topics=seasonTopics(opts.ageGroup,opts.teamName);
+  const days=[...new Set(opts.days)].sort((a,b)=>((a+6)%7)-((b+6)%7));
+  const dow=new Date(opts.start+'T12:00:00Z').getUTCDay();
+  const monday=isoAddDays(opts.start,-((dow+6)%7));
+  const used=new Set();const weeks=[];
+  for(let w=0;w<opts.weeks;w++){
+    const topic=topics[w%topics.length];
+    const cycle=Math.floor(w/topics.length);
+    const title=(cycle?'Vertiefung: ':'')+topic[0];
+    const sessions=[];
+    days.forEach((d,si)=>{
+      const date=isoAddDays(monday,w*7+((d+6)%7));
+      if(date<opts.start)return;
+      const seed=w*10+si+date.split('').reduce((a,c)=>a+c.charCodeAt(0),0)%7;
+      const picked=pickDrills(opts.drills,topic[2],opts.focus,seed,3,used);
+      sessions.push({date,title,focus:opts.focus||topic[0],
+        minutes:opts.minutes,
+        blocks:makeBlocks(picked,['Aufwärmen','Hauptteil: '+topic[0],'Spielform'],
+          opts.minutes,0),
+        published_at:null});
+    });
+    weeks.push({n:w+1,topic:title,goal:topic[1],sessions});
+  }
+  return{weeks_count:opts.weeks,start_date:opts.start,focus:opts.focus||'',
+    age_group:opts.ageGroup||'',days:opts.days.slice(),weeks};
+}
+/*ADAPTIVE-LOGIC-END*/
+
+let adState=null,adBlocks=[];
+async function loadAdaptive(date){
+  try{
+    await ensureDrills();
+    const d=await api('adaptive-session',
+      {team:meta().team,...(date?{date}:{})});
+    adState=d;
+    $('adDate').value=d.date;
+    const names=list=>list.length?
+      '<div class="chips">'+list.map(p=>'<span>'+esc(p.name)+'</span>').join('')+'</div>'
+      :'<div class="muted">Noch keine.</div>';
+    $('adBoard').innerHTML=
+      '<div class="kpis" style="margin-top:12px">'+
+      '<div class="kpi"><b>'+d.counts.coming+'</b><span>Zusagen</span></div>'+
+      '<div class="kpi"><b>'+d.counts.absent+'</b><span>Absagen</span></div>'+
+      '<div class="kpi"><b>'+d.counts.open+'</b><span>offen</span></div></div>'+
+      (d.cancelled?'<div class="note">Dieses Training fällt aus'+
+        (d.cancel_reason?': '+esc(d.cancel_reason):'')+'.</div>':'')+
+      '<div class="name" style="font-size:15px">Zugesagt ('+d.counts.coming+')</div>'+names(d.coming)+
+      (d.absent.length?'<div class="muted" style="margin-top:10px">Abgesagt: '+
+        d.absent.map(p=>esc(p.name)).join(', ')+'</div>':'')+
+      (d.current?'<div class="muted" style="margin-top:10px">Aktuelle Einheit: <b>'+
+        esc(d.current.title)+'</b> – bleibt bestehen, bis du den Vorschlag übernimmst.</div>'
+        :'<div class="muted" style="margin-top:10px">Für diesen Tag ist noch keine Einheit veröffentlicht.</div>');
+    $('adCount').value=d.counts.coming>0?d.counts.coming:
+      Math.max(2,d.roster_count||2);
+    renderAdSuggestion();
+  }catch(e){
+    $('adBoard').innerHTML='<div class="muted">Zusagen konnten nicht geladen werden ('+
+      esc(e.message)+').</div>';
+    $('adOut').innerHTML='';$('adApply').hidden=true;
+  }
+}
+function renderAdSuggestion(){
+  if(!adState)return;
+  const count=Math.max(2,Math.min(40,Number($('adCount').value)||2));
+  const focus=$('adFocus').value,minutes=Number($('adMinutes').value)||90;
+  const seed=($('adDate').value||'').split('')
+    .reduce((a,c)=>a+c.charCodeAt(0),0);
+  adBlocks=buildAdaptiveBlocks({count,minutes,focus,drills:drillPool(),seed});
+  renderAdBlocksOnly();
+  const apply=$('adApply');
+  apply.hidden=!(adState.can_write&&!adState.cancelled);
+  apply.dataset.armed='';apply.textContent='Vorschlag übernehmen';
+}
+function renderAdBlocksOnly(){
+  const count=Math.max(2,Math.min(40,Number($('adCount').value)||2));
+  $('adOut').innerHTML='<div class="name" style="margin-top:14px">Vorschlag für '+
+    count+' Spieler</div>'+
+    (adState&&adState.counts.coming===0?
+      '<div class="muted">Noch keine Zusagen – Spielerzahl oben bei Bedarf anpassen.</div>':'')+
+    adBlocks.map((b,i)=>'<div class="drill"><div class="row"><div>'+
+      '<div class="name">'+esc(b.label)+'</div>'+
+      '<div class="muted">'+esc(b.title)+
+      (b.source==='custom'?' · eigene Übung':'')+'</div>'+
+      '<div class="muted">'+esc(b.groups)+'</div></div>'+
+      '<span class="pill">'+b.minutes+' Min.</span></div>'+
+      '<button class="ghost" data-ad-swap="'+i+'">Andere Übung wählen</button></div>')
+      .join('');
+  $('adOut').querySelectorAll('[data-ad-swap]').forEach(btn=>btn.onclick=()=>{
+    const i=Number(btn.dataset.adSwap);
+    const used=new Set(adBlocks.map(b=>String(b.drill_id)));
+    const focus2=$('adFocus').value;
+    const pool=drillPool().filter(d=>!used.has(String(d.id)));
+    const pref=pool.filter(d=>focus2&&d.category===focus2);
+    const next=(pref.length?pref:pool)[0];
+    if(!next)return;
+    adBlocks[i]=Object.assign({},adBlocks[i],
+      {drill_id:String(next.id),title:next.title,source:next.source||'library'});
+    renderAdBlocksOnly();
+  });
+}
+$('adDate').onchange=()=>loadAdaptive($('adDate').value);
+$('adFocus').onchange=renderAdSuggestion;
+$('adMinutes').onchange=renderAdSuggestion;
+$('adCount').oninput=renderAdSuggestion;
+$('adApply').onclick=async()=>{
+  if(!adState||!adBlocks.length)return;
+  const btn=$('adApply');
+  if(btn.dataset.armed!=='1'){btn.dataset.armed='1';
+    btn.textContent=adState.current?
+      'Wirklich übernehmen? Aktuelle Einheit wird ersetzt.':
+      'Wirklich übernehmen und veröffentlichen?';
+    setTimeout(()=>{btn.dataset.armed='';
+      btn.textContent='Vorschlag übernehmen';},6000);return;}
+  const count=Math.max(2,Math.min(40,Number($('adCount').value)||2));
+  const focus=$('adFocus').value;
+  const plan={title:(focus||'Training')+' · '+count+' Spieler',
+    date:adState.date,focus,minutes:Number($('adMinutes').value)||90,
+    blocks:adBlocks,confirmed_count:adState.counts.coming,source:'adaptive'};
+  btn.disabled=true;err('mainErr','');
+  try{
+    await api('adaptive-session-apply',{team:meta().team,date:adState.date,plan});
+    const plans=(Array.isArray(data.u12_plans)?data.u12_plans:[])
+      .filter(p=>p.date!==plan.date);
+    plans.push(Object.assign({id:'plan-'+Date.now().toString(36)},plan,
+      {updated_at:new Date().toISOString()}));
+    try{await setKey('u12_plans',plans);data.u12_plans=plans;render();}catch(e){}
+    ok('mainOk','Einheit für '+fmtDate(plan.date)+' übernommen und veröffentlicht.');
+    await loadAdaptive(plan.date);
+  }catch(e){err('mainErr','Übernehmen fehlgeschlagen: '+e.message);}
+  btn.disabled=false;btn.dataset.armed='';
+  btn.textContent='Vorschlag übernehmen';
+};
+
+let spState={plan:null,dirty:false,days:[2,4],ageGroup:'',teamName:'',open:new Set([0])};
+const DAY_LABELS=['So','Mo','Di','Mi','Do','Fr','Sa'];
+function renderSpDays(){
+  $('spDays').innerHTML=[1,2,3,4,5,6,0].map(d=>{
+    const on=spState.days.includes(d);
+    return '<button type="button" class="ghost" data-sp-day="'+d+'" '+
+      'style="width:auto;margin:0;padding:8px 14px;'+
+      (on?'background:#38BDF8;color:#0B1220;border-color:#38BDF8':'')+
+      '" aria-pressed="'+on+'">'+DAY_LABELS[d]+'</button>';}).join('');
+  $('spDays').querySelectorAll('[data-sp-day]').forEach(b=>b.onclick=()=>{
+    if(readOnlyCoach())return;
+    const d=Number(b.dataset.spDay);
+    spState.days=spState.days.includes(d)?
+      spState.days.filter(x=>x!==d):spState.days.concat(d);
+    renderSpDays();
+  });
+}
+async function loadSeason(){
+  try{
+    await ensureDrills();
+    const d=await api('season-plan',{team:meta().team});
+    spState.ageGroup=d.age_group||'';spState.teamName=d.team_name||'';
+    $('spMeta').textContent=(d.team_name||'')+
+      (d.age_group?' · '+d.age_group:'')+
+      ' · Themen steigen Woche für Woche.';
+    if(d.plan){
+      spState.plan=d.plan;spState.dirty=false;
+      spState.days=Array.isArray(d.plan.days)&&d.plan.days.length?
+        d.plan.days:(d.suggested_days.length?d.suggested_days:[2,4]);
+      $('spWeeks').value=String(d.plan.weeks_count||12);
+      if(d.plan.start_date)$('spStart').value=d.plan.start_date;
+      $('spFocus').value=d.plan.focus||'';
+      const first=(d.plan.weeks[0]&&d.plan.weeks[0].sessions[0])||null;
+      if(first)$('spMinutes').value=String(first.minutes||90);
+    }else{
+      spState.days=d.suggested_days.length?d.suggested_days:[2,4];
+      if(!$('spStart').value)
+        $('spStart').value=new Date().toISOString().slice(0,10);
+    }
+    renderSpDays();renderSeason();
+  }catch(e){
+    $('spOut').innerHTML='<div class="muted">Saisonplan konnte nicht geladen werden ('+
+      esc(e.message)+').</div>';
+  }
+}
+function renderSeason(){
+  const plan=spState.plan,ro=readOnlyCoach();
+  $('spSave').hidden=!(plan&&!ro);
+  $('spNote').textContent=!plan?
+    'Noch kein Saisonplan – oben erzeugen.':
+    (spState.dirty?'Änderungen noch nicht gespeichert.':
+      'Gespeichert. Veröffentlichen geht bei jeder Einheit einzeln.');
+  if(!plan){$('spOut').innerHTML='';return;}
+  $('spOut').innerHTML=plan.weeks.map((w,wi)=>{
+    const open=spState.open.has(wi);
+    const pub=w.sessions.filter(x=>x.published_at).length;
+    return '<div class="drill" draggable="'+(!ro)+'" data-sp-week="'+wi+'">'+
+    '<div class="row"><div><div class="name">Woche '+(wi+1)+' · '+esc(w.topic)+'</div>'+
+    '<div class="muted">'+w.sessions.length+' Einheit'+(w.sessions.length===1?'':'en')+
+    (w.sessions.length?' · ab '+esc(fmtDate(w.sessions[0].date)):'')+
+    (pub?' · '+pub+' veröffentlicht':'')+'</div></div>'+
+    '<div style="display:flex;gap:8px">'+
+    (ro?'':'<button class="ghost" data-sp-up="'+wi+'" style="width:auto;margin:0;padding:8px 12px" aria-label="Woche nach oben">↑</button>'+
+      '<button class="ghost" data-sp-down="'+wi+'" style="width:auto;margin:0;padding:8px 12px" aria-label="Woche nach unten">↓</button>')+
+    '<button class="ghost" data-sp-toggle="'+wi+'" style="width:auto;margin:0;padding:8px 12px" aria-expanded="'+open+'">'+(open?'Schließen':'Öffnen')+'</button></div>'+
+    '</div>'+
+    (!open?'':(ro?'':'<input data-sp-topic="'+wi+'" value="'+esc(w.topic)+'" aria-label="Thema Woche '+(wi+1)+'">')+
+    (w.goal?'<div class="muted">'+esc(w.goal)+'</div>':'')+
+    (w.sessions.length?w.sessions.map((s,si)=>
+      '<div style="margin-top:12px"><div class="row"><div>'+
+      '<div class="name" style="font-size:15px">'+esc(fmtDate(s.date))+'</div>'+
+      '<div class="muted">'+esc(s.title)+' · '+s.minutes+' Min.</div></div>'+
+      (s.published_at?'<span class="pill">veröffentlicht</span>':'')+'</div>'+
+      s.blocks.map((b,bi)=>'<div class="row" style="margin-top:8px"><div>'+
+        '<div>'+esc(b.label)+'</div><div class="muted">'+esc(b.title)+
+        (b.source==='custom'?' · eigene Übung':'')+'</div></div>'+
+        '<span class="pill">'+b.minutes+' Min.</span></div>'+
+        (ro?'':'<button class="ghost" data-sp-swap="'+wi+':'+si+':'+bi+
+          '" style="margin-top:6px">Andere Übung wählen</button>')).join('')+
+      (ro?'':'<button data-sp-publish="'+wi+':'+si+'">'+
+        (s.published_at?'Erneut veröffentlichen':'Einheit veröffentlichen')+
+        '</button>')+
+      '</div>').join('')
+      :'<div class="muted">Keine Einheit in dieser Woche (Startdatum).</div>'))+
+    '</div>';}).join('');
+  const markDirty=()=>{spState.dirty=true;renderSeason();};
+  $('spOut').querySelectorAll('[data-sp-toggle]').forEach(b=>b.onclick=()=>{
+    const i=Number(b.dataset.spToggle);
+    if(spState.open.has(i))spState.open.delete(i);else spState.open.add(i);
+    renderSeason();});
+  $('spOut').querySelectorAll('[data-sp-topic]').forEach(inp=>{
+    inp.onchange=()=>{const w=spState.plan.weeks[Number(inp.dataset.spTopic)];
+      w.topic=inp.value.trim()||w.topic;
+      w.sessions.forEach(s=>s.title=w.topic);markDirty();};});
+  $('spOut').querySelectorAll('[data-sp-up]').forEach(b=>b.onclick=()=>{
+    const i=Number(b.dataset.spUp);if(i<1)return;
+    const weeks=spState.plan.weeks;
+    [weeks[i-1],weeks[i]]=[weeks[i],weeks[i-1]];
+    weeks.forEach((w,j)=>w.n=j+1);markDirty();});
+  $('spOut').querySelectorAll('[data-sp-down]').forEach(b=>b.onclick=()=>{
+    const i=Number(b.dataset.spDown);const weeks=spState.plan.weeks;
+    if(i>=weeks.length-1)return;
+    [weeks[i+1],weeks[i]]=[weeks[i],weeks[i+1]];
+    weeks.forEach((w,j)=>w.n=j+1);markDirty();});
+  $('spOut').querySelectorAll('[data-sp-swap]').forEach(b=>b.onclick=()=>{
+    const [wi,si,bi]=b.dataset.spSwap.split(':').map(Number);
+    const session=spState.plan.weeks[wi].sessions[si];
+    const used=new Set(session.blocks.map(x=>String(x.drill_id)));
+    const focus=$('spFocus').value;
+    const pool=drillPool().filter(d=>!used.has(String(d.id)));
+    const pref=pool.filter(d=>focus&&d.category===focus);
+    const next=(pref.length?pref:pool)[0];
+    if(!next)return;
+    session.blocks[bi]=Object.assign({},session.blocks[bi],
+      {drill_id:String(next.id),title:next.title,source:next.source||'library'});
+    markDirty();});
+  $('spOut').querySelectorAll('[data-sp-publish]').forEach(b=>b.onclick=async()=>{
+    const [wi,si]=b.dataset.spPublish.split(':').map(Number);
+    const session=spState.plan.weeks[wi].sessions[si];
+    b.disabled=true;err('mainErr','');
+    try{
+      if(spState.dirty)await saveSeason();
+      const d=await api('season-plan-publish',
+        {team:meta().team,date:session.date});
+      session.published_at=d.published_at;
+      const plans=(Array.isArray(data.u12_plans)?data.u12_plans:[])
+        .filter(p=>p.date!==session.date);
+      plans.push({id:'plan-'+Date.now().toString(36),date:session.date,
+        title:session.title,focus:session.focus,minutes:session.minutes,
+        blocks:session.blocks,source:'season-plan',
+        updated_at:new Date().toISOString()});
+      try{await setKey('u12_plans',plans);data.u12_plans=plans;render();}catch(e){}
+      ok('mainOk','Einheit '+fmtDate(session.date)+' veröffentlicht.');
+      renderSeason();
+    }catch(e){err('mainErr','Veröffentlichen fehlgeschlagen: '+e.message);
+      b.disabled=false;}
+  });
+  if(!ro){
+    let dragFrom=null;
+    $('spOut').querySelectorAll('[data-sp-week]').forEach(card=>{
+      card.ondragstart=()=>{dragFrom=Number(card.dataset.spWeek);};
+      card.ondragover=e=>e.preventDefault();
+      card.ondrop=e=>{e.preventDefault();
+        const to=Number(card.dataset.spWeek);
+        if(dragFrom===null||dragFrom===to)return;
+        const weeks=spState.plan.weeks;
+        const [moved]=weeks.splice(dragFrom,1);
+        weeks.splice(to,0,moved);
+        weeks.forEach((w,j)=>w.n=j+1);markDirty();};
+    });
+  }
+}
+async function saveSeason(){
+  const d=await api('season-plan-save',{team:meta().team,plan:spState.plan});
+  spState.plan=d.plan;spState.dirty=false;
+  return d;
+}
+$('spGenerate').onclick=async()=>{
+  if(readOnlyCoach())return;
+  const btn=$('spGenerate');
+  if(spState.plan&&btn.dataset.armed!=='1'){btn.dataset.armed='1';
+    btn.textContent='Vorhandenen Plan ersetzen? Erneut tippen.';
+    setTimeout(()=>{btn.dataset.armed='';
+      btn.textContent='Saisonplan erzeugen';},6000);return;}
+  btn.dataset.armed='';btn.textContent='Saisonplan erzeugen';
+  if(!spState.days.length){err('mainErr','Bitte mindestens einen Trainingstag wählen.');return;}
+  const start=$('spStart').value||new Date().toISOString().slice(0,10);
+  await ensureDrills();
+  spState.plan=buildSeasonPlan({
+    weeks:Number($('spWeeks').value)||12,start,
+    focus:$('spFocus').value,days:spState.days,
+    minutes:Number($('spMinutes').value)||90,
+    ageGroup:spState.ageGroup,teamName:spState.teamName,
+    drills:drillPool()});
+  spState.dirty=true;err('mainErr','');
+  ok('mainOk','Saisonplan erzeugt – prüfen und speichern.');
+  renderSeason();
+};
+$('spSave').onclick=async()=>{
+  if(!spState.plan)return;
+  const btn=$('spSave');btn.disabled=true;err('mainErr','');
+  try{await saveSeason();ok('mainOk','Saisonplan gespeichert.');renderSeason();}
+  catch(e){err('mainErr','Speichern fehlgeschlagen: '+e.message);}
+  btn.disabled=false;
 };
 $('refreshBtn').onclick=load;
 $('logoutBtn').onclick=()=>{

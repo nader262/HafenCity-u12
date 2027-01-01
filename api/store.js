@@ -26,10 +26,10 @@ const PUBLIC_KEYS = new Set(['team_roster','episode_visible','custom_next','u12_
 const ENCRYPTED_KEYS = new Set(['kid_accounts','kid_messages','kid_direct_messages','kid_feedback',
   'spiel_klug_parents','spiel_klug_trades','trainer_inbox_read','trainer_server_pin_v1','u12_profiles','analyzer_jobs',
   'custom_drills','drill_link_requests','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests',
-  'coach_calendar_sessions','coach_inbox_read','player_evaluations_v1']);
+  'coach_calendar_sessions','coach_inbox_read','player_evaluations_v1','season_plan_v1']);
 const COACH_ONLY = new Set(['trainer_inbox_read','trainer_server_pin_v1','push_subscriptions_v1','push_sent_v1',
   'drill_link_requests','custom_drills','u12_profiles','u12_tasks','u12_kasse','u12_lineup_current','u12_lineups',
-  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests','u12_cancelled_sessions','kid_notify_v1','coach_calendar_sessions','coach_inbox_read','player_evaluations_v1']);
+  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests','u12_cancelled_sessions','kid_notify_v1','coach_calendar_sessions','coach_inbox_read','player_evaluations_v1','season_plan_v1']);
 const SHARED_GAME = new Set(['spiel_klug_challenges','spiel_klug_trades','spiel_klug_star',
   'spiel_klug_secret','spiel_klug_race','spiel_klug_parents','spiel_klug_tournament',
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_coach']);
@@ -452,7 +452,7 @@ function canRead(rawKey, auth, parentId) {
   }
   /* Player evaluations are served only through player-development
      (team-checked, assistant excluded), never via generic get. */
-  if (key === 'player_evaluations_v1') return false;
+  if (key === 'player_evaluations_v1' || key === 'season_plan_v1') return false;
   if (PERSONAL_COACH_KEYS.has(key)) return isNader(auth);
   if (PUBLIC_KEYS.has(key)) return true;
   if (key === 'spiel_klug_parents' && parentId) return true;
@@ -868,7 +868,7 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
     }
     const row = { key, value: cleanClientValue(rowIn.value) };
     if (!/^[a-z0-9_]+$/i.test(rawKey) || key.startsWith('recipe_') || key.startsWith('club_') ||
-        key === 'player_evaluations_v1' || key === 'kid_accounts' ||
+        key === 'player_evaluations_v1' || key === 'season_plan_v1' || key === 'kid_accounts' ||
         (isOwnerOnlyKey(key) && !isNader(auth))) {
       const e = new Error('forbidden'); e.code = 403; throw e;
     }
@@ -2684,6 +2684,208 @@ async function setLangPref(auth, lang) {
 }
 
 
+/* ---- Adaptive session + season plan (2027-01-01, approved by Nader) ----
+   Adaptive session: the coach opens a session day and sees his own
+   team's real Zusagen; the suggestion itself is built in the coach UI
+   from the shared drill library + his added drills, and nothing
+   changes until he taps "Vorschlag uebernehmen"
+   (adaptive-session-apply publishes to training_sessions, composite
+   key session_date+team_id).
+   Season plan: one encrypted coach_store value per team
+   (team_<slug>__season_plan_v1; the first team keeps the legacy
+   unprefixed key), served only through these actions - generic get/set
+   refuse the key, exactly like player_evaluations_v1. Assistant and
+   owner preview read; only the team's own head coach writes; club
+   admin/owner read every team but never write another team's plan.
+   Another team's coach gets 403 from resolveTeam before any data. */
+function canWriteTeam(auth, team) {
+  return !!(auth && auth.role === 'coach' && !isPreview(auth) &&
+    authTeams(auth).includes(team));
+}
+function sanitizeBlocks(blocks) {
+  return (Array.isArray(blocks) ? blocks : []).slice(0, 8).map((b) => ({
+    label: String((b && b.label) || '').slice(0, 80),
+    minutes: Math.max(1, Math.min(180, Math.round(Number(b && b.minutes) || 15))),
+    drill_id: b && b.drill_id != null ? String(b.drill_id).slice(0, 40) : null,
+    title: String((b && b.title) || '').slice(0, 160),
+    groups: String((b && b.groups) || '').slice(0, 200),
+    source: String((b && b.source) || '').slice(0, 40)
+  })).filter((b) => b.title || b.label);
+}
+function sanitizeSessionPlan(plan, date) {
+  const p = plan && typeof plan === 'object' ? plan : {};
+  return {
+    title: String(p.title || 'Training').slice(0, 200),
+    date,
+    focus: String(p.focus || '').slice(0, 120),
+    minutes: Math.max(15, Math.min(240, Math.round(Number(p.minutes) || 90))),
+    blocks: sanitizeBlocks(p.blocks),
+    confirmed_count: Math.max(0, Math.min(80,
+      Math.round(Number(p.confirmed_count) || 0))),
+    source: String(p.source || '').slice(0, 40),
+    updated_at: new Date().toISOString()
+  };
+}
+async function publishTrainingSession(team, date, title, plan) {
+  const hasCol = await hasTeamCol('training_sessions');
+  if (team !== DEFAULT_TEAM && !hasCol) throw forbid('forbidden');
+  await sbTable('training_sessions?on_conflict=' +
+    (hasCol ? 'session_date,team_id' : 'session_date'),
+    { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal',
+      body: [Object.assign(hasCol ? { team_id: team } : {}, {
+        session_date: date, title: String(title || 'Training').slice(0, 200),
+        plan: cleanClientValue(plan), updated_at: new Date().toISOString() })] });
+}
+async function adaptiveSession(auth, team, dateIn) {
+  requireTeamReader(auth, team);
+  const today = berlinTodayIso();
+  let date = isIsoDate(dateIn) ? dateIn : null;
+  if (!date) {
+    const upcoming = await teamSessions(team, today, addDaysIso(today, 21));
+    const next = upcoming.find((x) => !x.cancelled);
+    date = next ? next.date : today;
+  }
+  if (date < addDaysIso(today, -30) || date > addDaysIso(today, 180))
+    throw forbid('bad date');
+  const [players, rows, cancelled] = await Promise.all([
+    approvedPlayers(team), teamRsvpRows(team, date, date),
+    cancelledSetFor(team)]);
+  if (rows === null) throw forbid('rsvps not enabled for team');
+  const latest = latestRsvpMap(rows, players);
+  const coming = [], absent = [], open = [];
+  players.forEach((pl) => {
+    const r = latest.get(date + '|' + pl.id);
+    const entry = { id: pl.id, name: pl.name, login: pl.login };
+    if (!r) open.push(entry);
+    else if (r.status === 'zusage') coming.push(entry);
+    else absent.push(Object.assign(entry,
+      { reason: String(r.note || '').slice(0, 200) }));
+  });
+  /* The session that is published right now: it stays untouched until
+     the coach explicitly takes over a suggestion. */
+  let current = null;
+  try {
+    const hasCol = await hasTeamCol('training_sessions');
+    if (team === DEFAULT_TEAM || hasCol) {
+      const found = await sbTable(
+        'training_sessions?select=session_date,title,plan,updated_at' +
+        '&session_date=eq.' + date + teamFilter(team, hasCol) + '&limit=1');
+      if (found && found.length) current = {
+        date: found[0].session_date, title: found[0].title || 'Training',
+        plan: found[0].plan || null, updated_at: found[0].updated_at || null };
+    }
+  } catch (e) { /* no published session is a valid answer */ }
+  return { team, date, today, cancelled: cancelled.has(date),
+    cancel_reason: cancelled.get(date) || '',
+    roster_count: players.length, coming, absent, open,
+    counts: { coming: coming.length, absent: absent.length,
+      open: open.length },
+    current, can_write: canWriteTeam(auth, team) };
+}
+async function adaptiveSessionApply(data, auth, team) {
+  requireHeadCoach(auth, team);
+  const date = data.date;
+  const today = berlinTodayIso();
+  if (!isIsoDate(date) || date < addDaysIso(today, -7) ||
+      date > addDaysIso(today, 180)) throw forbid('bad date');
+  const cancelled = await cancelledSetFor(team);
+  if (cancelled.has(date)) throw forbid('session cancelled');
+  const plan = sanitizeSessionPlan(data.plan, date);
+  if (!plan.blocks.length) throw forbid('bad plan');
+  await publishTrainingSession(team, date, plan.title, plan);
+  await audit(auth, 'adaptive-session-apply',
+    team + ':' + date + ':' + plan.confirmed_count);
+  return { ok: true, date, title: plan.title };
+}
+function sanitizeSeasonPlan(raw) {
+  const p = raw && typeof raw === 'object' ? raw : {};
+  const weeks = (Array.isArray(p.weeks) ? p.weeks : []).slice(0, 26)
+    .map((w, wi) => ({
+      n: wi + 1,
+      topic: String((w && w.topic) || '').slice(0, 120),
+      goal: String((w && w.goal) || '').slice(0, 240),
+      sessions: (Array.isArray(w && w.sessions) ? w.sessions : [])
+        .slice(0, 5).filter((x) => x && isIsoDate(x.date))
+        .map((x) => ({
+          date: x.date,
+          title: String(x.title || 'Training').slice(0, 200),
+          focus: String(x.focus || '').slice(0, 120),
+          minutes: Math.max(15, Math.min(240,
+            Math.round(Number(x.minutes) || 90))),
+          blocks: sanitizeBlocks(x.blocks),
+          published_at: isIsoDate(String(x.published_at || '').slice(0, 10))
+            ? String(x.published_at).slice(0, 40) : null
+        }))
+    }));
+  if (!weeks.length || !weeks.some((w) => w.sessions.length))
+    throw forbid('bad season plan');
+  const out = {
+    weeks_count: weeks.length,
+    start_date: isIsoDate(p.start_date) ? p.start_date : null,
+    focus: String(p.focus || '').slice(0, 120),
+    age_group: String(p.age_group || '').slice(0, 40),
+    days: [...new Set((Array.isArray(p.days) ? p.days : [])
+      .map(Number).filter((d) => d >= 0 && d <= 6))].sort(),
+    weeks,
+    updated_at: new Date().toISOString()
+  };
+  if (JSON.stringify(out).length > 300000) throw forbid('season plan too big');
+  return out;
+}
+async function seasonPlanRead(auth, team) {
+  requireTeamReader(auth, team);
+  const [stored, teams, sessions] = await Promise.all([
+    sbGet(teamKey('season_plan_v1', team)), clubTeams(),
+    teamSessions(team, berlinTodayIso(), addDaysIso(berlinTodayIso(), 60))]);
+  const row = teams.find((t) => t.slug === team) || {};
+  /* Suggested training weekdays from this team's recorded sessions
+     (regular rhythm / calendar / published plans); the coach confirms
+     or changes them in the UI before generating. */
+  const dayCounts = {};
+  sessions.filter((x) => !x.cancelled).forEach((x) => {
+    const d = new Date(x.date + 'T12:00:00Z').getUTCDay();
+    dayCounts[d] = (dayCounts[d] || 0) + 1;
+  });
+  const suggestedDays = Object.entries(dayCounts)
+    .sort((a, b) => b[1] - a[1]).slice(0, 3)
+    .map(([d]) => Number(d)).sort();
+  return { team, team_name: row.name || team,
+    age_group: row.age_group || '', suggested_days: suggestedDays,
+    plan: stored && Array.isArray(stored.weeks) ? stored : null,
+    can_write: canWriteTeam(auth, team) };
+}
+async function seasonPlanSave(data, auth, team) {
+  requireHeadCoach(auth, team);
+  const plan = sanitizeSeasonPlan(data.plan);
+  await sbSet(teamKey('season_plan_v1', team), plan);
+  await audit(auth, 'season-plan-save',
+    team + ':' + plan.weeks_count + 'w:' + (plan.start_date || ''));
+  return { ok: true, plan };
+}
+async function seasonPlanPublish(data, auth, team) {
+  requireHeadCoach(auth, team);
+  const date = data.date;
+  if (!isIsoDate(date)) throw forbid('bad date');
+  const stored = await sbGet(teamKey('season_plan_v1', team));
+  const weeks = stored && Array.isArray(stored.weeks) ? stored.weeks : [];
+  let session = null;
+  weeks.forEach((w) => (w.sessions || []).forEach((x) => {
+    if (x.date === date) session = x;
+  }));
+  if (!session) throw forbid('session not in season plan');
+  const cancelled = await cancelledSetFor(team);
+  if (cancelled.has(date)) throw forbid('session cancelled');
+  const plan = sanitizeSessionPlan(Object.assign({}, session,
+    { source: 'season-plan' }), date);
+  await publishTrainingSession(team, date, plan.title, plan);
+  session.published_at = new Date().toISOString();
+  stored.updated_at = session.published_at;
+  await sbSet(teamKey('season_plan_v1', team), stored);
+  await audit(auth, 'season-plan-publish', team + ':' + date);
+  return { ok: true, date, title: plan.title,
+    published_at: session.published_at };
+}
+
 module.exports = async (req, res) => {
   try {
     if (!SB_KEY || !secret()) return json(res, 503, { error: 'store not configured' });
@@ -2699,7 +2901,7 @@ module.exports = async (req, res) => {
     auth = await revalidateAuth(auth);
     if (isPreview(auth) && !['get','coach-rsvps','coach-drills','coach-game-dashboard','team-players','player-requests',
         'coach-calendar','coach-rsvp-board','coach-messages','coach-badges',
-        'coach-insights','player-development'].includes(data.action)) {
+        'coach-insights','player-development','adaptive-session','season-plan'].includes(data.action)) {
       return json(res, 403, { error: 'preview read-only' });
     }
 
@@ -4079,6 +4281,21 @@ module.exports = async (req, res) => {
         return json(res, 200, Object.assign({ ok: true },
           await playerDevelopment(auth, team, data.player_id)));
       return json(res, 200, await playerEvaluationAdd(data, auth, team));
+    }
+    if (['adaptive-session','adaptive-session-apply','season-plan',
+         'season-plan-save','season-plan-publish'].includes(data.action)) {
+      const team = resolveTeam(auth, data.team);
+      if (data.action === 'adaptive-session')
+        return json(res, 200, Object.assign({ ok: true },
+          await adaptiveSession(auth, team, data.date)));
+      if (data.action === 'adaptive-session-apply')
+        return json(res, 200, await adaptiveSessionApply(data, auth, team));
+      if (data.action === 'season-plan')
+        return json(res, 200, Object.assign({ ok: true },
+          await seasonPlanRead(auth, team)));
+      if (data.action === 'season-plan-save')
+        return json(res, 200, await seasonPlanSave(data, auth, team));
+      return json(res, 200, await seasonPlanPublish(data, auth, team));
     }
     if (String(data.action||'').startsWith('club-') || data.action === 'team-create' || data.action === 'team-set-active' || data.action === 'coach-set-active') {
       if (!isClubAdmin(auth)) return json(res, 403, { error: 'forbidden' });
