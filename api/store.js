@@ -3464,7 +3464,8 @@ async function tcState() {
   const delSignups = signups.filter((r) => TEST_CLEANUP_SLUGS.includes(r.team_slug) ||
     delCoaches.some((c) => c.name === r.coach_name));
   const delKeys = allRows.map((r) => r.key)
-    .filter((k) => TEST_CLEANUP_SLUGS.some((s) => k.startsWith('team_' + s + '__')));
+    .filter((k) => TEST_CLEANUP_SLUGS.some((s) => k.startsWith('team_' + s + '__')) ||
+      delPlayers.some((x) => k === 'spiel_klug_score_' + slug(x.name)));
   const delLogins = new Set(delPlayers.map((x) => x.login));
   const delSubs = subs.filter((r) => r && (TEST_CLEANUP_SLUGS.includes(r.team) ||
     delLogins.has(r.player) || r.player === 'Trainer (Test)'));
@@ -3850,7 +3851,8 @@ async function handleTestCleanup(data, ip) {
       if (!snap || !Array.isArray(snap.rows)) continue;
       const rows = [];
       for (const row of snap.rows) {
-        if (TEST_CLEANUP_SLUGS.some((s) => row.key.startsWith('team_' + s + '__'))) continue;
+        if (st.delKeys.includes(row.key) ||
+            TEST_CLEANUP_SLUGS.some((s) => row.key.startsWith('team_' + s + '__'))) continue;
         if (changedKeys.has(row.key)) {
           if (currentRows.has(row.key)) rows.push({ key: row.key, value: currentRows.get(row.key) });
           continue;
