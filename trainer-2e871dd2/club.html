@@ -75,6 +75,11 @@ color:#0B1220;font-size:12px;font-weight:800;align-items:center;justify-content:
 <span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg>إدارة النادي</span>
 <h1>إدارة النادي</h1>
 <p class="sub">الفرق والمدربون والدعوات. ترى تفاصيل كل فريق.</p>
+<div class="card" id="ownerInviteCard" hidden>
+<div class="name">🔐 صفحتي الخاصة — دعوة إدارة النادي</div>
+<div class="muted">رابط دعوة الإدارة يُنشأ من صفحتك الخاصة وحدها. اضغط، ثم «إنشاء رابط دعوة إدارة» ثم «نسخ الرابط» وابعتو هون.</div>
+<button onclick="location.href='control.html#adminInvite'">فتح صفحتي الخاصة وإنشاء الدعوة</button>
+</div>
 <div class="err" id="adminErr"></div>
 <div class="ok" id="adminOk"></div>
 <div id="teams"></div>
@@ -192,7 +197,7 @@ async function loadAdmin(){
     if(e.status===403||e.status===401){show('login');return}
     show('admin');err('adminErr','تعذّر تحميل بيانات النادي: '+e.message);return;
   }
-  show('admin');render();loadStats();loadClubBadges();startClubBadgePolling();
+  show('admin');$('ownerInviteCard').hidden=!isOwner();render();loadStats();loadClubBadges();startClubBadgePolling();
 }
 function teamName(slug){const t=(state.teams||[]).find(t=>t.slug===slug);return t?t.name:slug}
 function render(){

@@ -125,7 +125,7 @@ label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
 <h2>إدارة النادي</h2>
 <div id="admins"></div>
 <div class="card">
-<div class="name">دعوة إدارة نادٍ</div>
+<div class="name" id="adminInvite">دعوة إدارة نادٍ</div>
 <div class="muted">رابط واحد الاستعمال، صالح 7 أيام. الإدارة ترى الفرق والأعضاء والطلبات، ولا ترى صفحتك ولا سجل التغييرات.</div>
 <button id="adminInviteBtn">إنشاء رابط دعوة إدارة</button>
 <div id="adminInviteBox" style="display:none">
@@ -162,7 +162,7 @@ label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
 </div><script src="../i18n/i18n.js?v=20270101-links1"></script><script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-function show(id){document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));scrollTo(0,0)}
+function show(id){document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));if(id==='main'&&location.hash==='#adminInvite'){const el=document.getElementById('adminInvite');if(el){el.scrollIntoView({block:'center'});el.closest('.card').style.outline='2px solid #38BDF8';return}}scrollTo(0,0)}
 function err(id,msg){const e=$(id);e.textContent=msg||'';e.style.display=msg?'block':'none'}
 function ok(id,msg){const e=$(id);e.textContent=msg||'';e.style.display=msg?'block':'none'}
 async function sha256(text){const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
