@@ -30,7 +30,7 @@ const ENCRYPTED_KEYS = new Set(['kid_accounts','kid_messages','kid_direct_messag
   'fees_v1','attendance_register_v1','matches_v1','development_v1']);
 const COACH_ONLY = new Set(['trainer_inbox_read','trainer_server_pin_v1','push_subscriptions_v1','push_sent_v1',
   'drill_link_requests','custom_drills','u12_profiles','u12_tasks','u12_kasse','u12_lineup_current','u12_lineups',
-  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests','u12_cancelled_sessions','kid_notify_v1','coach_calendar_sessions','coach_inbox_read','player_evaluations_v1','season_plan_v1','fees_v1','attendance_register_v1','matches_v1','development_v1']);
+  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests','u12_cancelled_sessions','kid_notify_v1','coach_calendar_sessions','coach_inbox_read','player_evaluations_v1','season_plan_v1','fees_v1','attendance_register_v1','matches_v1','development_v1','team_settings_v1']);
 const SHARED_GAME = new Set(['spiel_klug_challenges','spiel_klug_trades','spiel_klug_star',
   'spiel_klug_secret','spiel_klug_race','spiel_klug_parents','spiel_klug_tournament',
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_coach']);
@@ -49,7 +49,7 @@ const DEFAULT_TEAM = 'u12';
 const SHARED_KEYS = new Set(['custom_drills']);
 const PERSONAL_COACH_KEYS = new Set(['analyzer_jobs','prompt_photo_requests',
   'trainer_server_pin_v1','coach_helper_v1','coach_notify_v1','push_subscriptions_v1','push_sent_v1']);
-const ASSISTANT_BLOCKED = new Set(['u12_kasse','u12_profiles','analyzer_jobs','custom_drills',
+const ASSISTANT_BLOCKED = new Set(['u12_kasse','team_settings_v1','u12_profiles','analyzer_jobs','custom_drills',
   'drill_link_requests','trainer_inbox_read','trainer_server_pin_v1','coach_helper_v1',
   'coach_notify_v1','prompt_photo_requests','push_subscriptions_v1','push_sent_v1','kid_notify_v1','coach_inbox_read']);
 function baseKey(key) { return String(key).replace(/^team_[a-z0-9-]+__/, ''); }
@@ -897,6 +897,19 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
       } else if (key === 'u12_events_public') {
         /* Never trust a client-written public list: re-derive it. */
         await sbSet(skey, publicEvents(await sbGet(teamKey('u12_events', team))));
+      } else if (key === 'team_settings_v1') {
+        /* Per-team coach settings (2027-01-01): only known flags are
+           stored, merged over the previous value so a stale device
+           cannot wipe other settings. kasse_hidden hides the team
+           cash box in the coach UI; the kasse data itself is kept. */
+        const prev = (await sbGet(skey)) || {};
+        const next = Object.assign({}, prev);
+        if (row.value && typeof row.value === 'object' &&
+            typeof row.value.kasse_hidden === 'boolean') {
+          next.kasse_hidden = row.value.kasse_hidden;
+        }
+        next.updated_at = new Date().toISOString();
+        await sbSet(skey, next);
       } else if (key === 'custom_drills') {
         /* A stale coach device must not erase drills appended server-side
            by the extraction worker. Merge by id; newer tombstones win. */

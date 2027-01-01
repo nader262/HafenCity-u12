@@ -275,11 +275,20 @@ border-top:1px solid rgba(125,211,252,.15);border-radius:0;font-weight:400}
 <div class="write-only"><textarea id="lineupEdit" placeholder="Aufstellung, Notizen …"></textarea>
 <button id="lineupSave">Speichern</button></div></div>
 
+<div id="kasseSection">
 <h2>Teamkasse</h2>
 <div class="card"><div id="kasse"></div>
 <div class="write-only"><label>Betrag (€)</label><input id="kasseAmount" inputmode="decimal" placeholder="0">
 <label>Notiz</label><input id="kasseNote" placeholder="z. B. Trikots">
-<button id="kasseSave">Kasse speichern</button></div></div>
+<button id="kasseSave">Kasse speichern</button>
+<button class="ghost" id="kasseHide">Teamkasse ausblenden</button>
+<div class="muted">Nur ausblenden, wenn du keine Teamkasse brauchst. Die Daten bleiben gespeichert und du kannst sie jederzeit wieder anzeigen.</div></div></div>
+</div>
+<div id="kasseHiddenCard" hidden>
+<h2>Teamkasse</h2>
+<div class="card"><div class="muted">Die Teamkasse ist für dein Team ausgeblendet. Die gespeicherten Daten bleiben erhalten.</div>
+<div class="write-only"><button class="ghost" id="kasseShow">Teamkasse wieder anzeigen</button></div></div>
+</div>
 
 <h2>Spiel klug</h2>
 <div class="card" id="game"><div class="muted">Lädt …</div></div>
@@ -348,7 +357,7 @@ async function load(){
   const m=meta();
   try{
     const keys=['team_roster','u12_plans','custom_next','u12_tasks','u12_lineup_current'];
-    if(m.role!=='assistant_coach')keys.push('u12_kasse');
+    if(m.role!=='assistant_coach')keys.push('u12_kasse','team_settings_v1');
     data=await getKeys(keys);
   }catch(e){
     if(e.status===403||e.status===401){if(!isPreview()){localStorage.removeItem('club_coach_token');localStorage.removeItem('club_coach_meta')}show('login');return}
@@ -431,6 +440,13 @@ function render(){
     <div class="muted">${esc(k.note||'')}</div>`;
   $('kasseAmount').value=k.eur!=null?k.eur:'';
   $('kasseNote').value=k.note||'';
+  /* Coach may ignore/hide the team cash box for his team only
+     (2027-01-01): section disappears, data stays, restore anytime.
+     Assistant coaches never see the kasse or this setting. */
+  const kasseHidden=!!(data.team_settings_v1&&data.team_settings_v1.kasse_hidden===true);
+  const isAssistant=meta().role==='assistant_coach';
+  $('kasseSection').style.display=(isAssistant||kasseHidden)?'none':'';
+  $('kasseHiddenCard').hidden=isAssistant||!kasseHidden;
 }
 function loginText(name,login){
   return 'Hallo '+name+'! Dein Benutzername für die Team-App: '+login+'\n'+
@@ -981,6 +997,12 @@ $('kasseSave').onclick=()=>{
   if(!isFinite(eur)){err('mainErr','Bitte einen Betrag eingeben.');return}
   save('u12_kasse',{eur,note:$('kasseNote').value.trim(),updated_at:new Date().toISOString()},'Kasse gespeichert.');
 };
+$('kasseHide').onclick=()=>save('team_settings_v1',
+  Object.assign({},data.team_settings_v1||{},{kasse_hidden:true}),
+  'Teamkasse ausgeblendet. Die Daten bleiben gespeichert.');
+$('kasseShow').onclick=()=>save('team_settings_v1',
+  Object.assign({},data.team_settings_v1||{},{kasse_hidden:false}),
+  'Teamkasse wieder sichtbar.');
 /* Einheit nach Zusagen + Saisonplan (2027-01-01).
    Suggestion/season generation runs here from the shared drill library
    (+ added drills); the server only serves this team's real Zusagen,
