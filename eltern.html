@@ -1,0 +1,367 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>HafenCity FC — Elternbereich</title>
+<meta name="theme-color" content="#0B1220">
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+:root{--bg:#0B1220;--sky:#38BDF8;--sky2:#0EA5E9;--text:#E2E8F0;--muted:#94A3B8;--line:rgba(125,211,252,.22);--glass:rgba(255,255,255,.055);--green:#34D399;--rose:#FB7185;--amber:#FBBF24}
+body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;min-height:100dvh}
+.phone{position:relative;width:430px;max-width:100vw;min-height:100dvh;margin:0 auto;background:radial-gradient(520px 340px at 85% -60px,rgba(22,78,99,.85),transparent 65%),radial-gradient(420px 300px at -80px 78%,rgba(14,165,233,.14),transparent 65%),var(--bg);padding:20px 20px 96px;display:flex;flex-direction:column}
+.top{display:flex;align-items:center;gap:12px}
+.crest{width:46px;height:46px;border-radius:14px;background:rgba(56,189,248,.16);border:1px solid var(--line);display:grid;place-items:center;font-weight:900;color:#7DD3FC;font-size:15px}
+.club{font-weight:800;font-size:17px;line-height:1.15}.club small{display:block;color:var(--muted);font-weight:600;font-size:12.5px;margin-top:2px}
+.badge{margin-left:auto;font-size:10.5px;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#7DD3FC;border:1px solid var(--line);background:rgba(56,189,248,.10);padding:6px 9px;border-radius:999px}
+.card{background:var(--glass);border:1px solid var(--line);border-radius:22px;padding:18px;backdrop-filter:blur(14px);box-shadow:0 18px 40px rgba(0,0,0,.35)}
+.screen{display:none;flex-direction:column}
+.screen.on{display:flex}
+h1{font-size:25px;line-height:1.15;letter-spacing:-.02em;margin:20px 0 6px}
+.sub{color:var(--muted);font-size:14px;line-height:1.5}
+.kicker{font-size:11px;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:#7DD3FC;margin:20px 2px 10px}
+label{font-size:13px;color:var(--muted);display:block;margin-top:14px}
+input,select{width:100%;padding:13px;border-radius:14px;border:1px solid var(--line);background:rgba(11,18,32,.6);color:var(--text);margin-top:7px;font-size:16px;min-height:50px}
+.btn{border:0;border-radius:15px;padding:14px;font-weight:900;font-size:15.5px;background:var(--sky);color:#0B1220;width:100%;margin-top:18px;cursor:pointer;min-height:52px}
+.btn:disabled{opacity:.5}
+.ghost{background:transparent;border:1px solid var(--line);color:#7DD3FC}
+.err{background:rgba(251,113,133,.12);border:1px solid rgba(251,113,133,.45);color:#FDA4AF;border-radius:16px;padding:12px;line-height:1.6;margin-top:14px;display:none;font-size:14px}
+.ok{background:rgba(52,211,153,.12);border:1px solid rgba(52,211,153,.45);color:#6EE7B7;border-radius:16px;padding:12px;line-height:1.6;margin-top:14px;display:none;font-size:14px}
+.hp{position:absolute;left:-9999px;opacity:0}
+.child{display:flex;align-items:center;gap:14px;margin-top:16px}
+.avatar{width:62px;height:62px;border-radius:20px;background:linear-gradient(145deg,rgba(56,189,248,.45),rgba(14,165,233,.12));border:1px solid var(--line);display:grid;place-items:center;font-size:26px;font-weight:900;color:#E0F2FE}
+.child h2{font-size:22px;line-height:1.15}
+.chips{display:flex;gap:7px;margin-top:7px;flex-wrap:wrap}
+.chip{font-size:12px;font-weight:800;color:#7DD3FC;background:rgba(56,189,248,.12);border:1px solid var(--line);padding:4px 9px;border-radius:999px}
+.chip.grey{color:#CBD5E1;background:rgba(148,163,184,.12);border-color:rgba(148,163,184,.3)}
+.only{margin-top:12px;display:flex;gap:9px;align-items:flex-start;color:var(--muted);font-size:12.5px;line-height:1.5}
+.only b{color:#E2E8F0}.dot{flex:0 0 auto;width:22px;height:22px;border-radius:50%;background:rgba(56,189,248,.14);border:1px solid var(--line);display:grid;place-items:center;color:#7DD3FC;font-size:12px;font-weight:900}
+.big{font-size:34px;font-weight:900;letter-spacing:-.02em}
+.bar{height:10px;border-radius:999px;background:rgba(148,163,184,.18);overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;border-radius:999px;background:linear-gradient(90deg,var(--sky2),var(--sky))}
+.rowline{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.muted{color:var(--muted);font-size:13px;line-height:1.5}
+.skill{margin-top:13px}.skill:first-child{margin-top:2px}
+.skill .rowline{font-size:14px;font-weight:700}
+.dots{display:flex;gap:5px}.dots i{width:22px;height:8px;border-radius:999px;background:rgba(148,163,184,.22)}
+.dots i.on{background:var(--sky)}
+.note{margin-top:14px;padding-top:13px;border-top:1px solid rgba(148,163,184,.16);font-size:14px;line-height:1.55}
+.note small{display:block;color:var(--muted);margin-top:3px;font-size:12.5px}
+.event{display:flex;gap:13px;padding:16px}
+.event+.event{margin-top:10px}
+.datebox{flex:0 0 auto;width:56px;height:62px;border-radius:16px;background:rgba(56,189,248,.12);border:1px solid var(--line);display:flex;flex-direction:column;align-items:center;justify-content:center}
+.datebox b{font-size:21px;line-height:1}.datebox span{font-size:11px;font-weight:800;color:#7DD3FC;text-transform:uppercase;margin-top:3px}
+.datebox.match{background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.4)}.datebox.match span{color:var(--amber)}
+.event h3{font-size:16.5px;line-height:1.25}
+.type{display:inline-block;font-size:10.5px;font-weight:900;letter-spacing:.07em;text-transform:uppercase;padding:3px 8px;border-radius:999px;margin-bottom:6px;color:#7DD3FC;background:rgba(56,189,248,.13);border:1px solid var(--line)}
+.type.match{color:var(--amber);background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.4)}
+.event p{color:var(--muted);font-size:13.5px;line-height:1.5;margin-top:4px}.event p b{color:#E2E8F0}
+.rsvp{display:grid;grid-template-columns:1fr 1fr;gap:11px;margin-top:14px}
+.yes,.no{min-height:52px;border-radius:15px;font-size:15.5px;font-weight:900;cursor:pointer}
+.yes{border:0;background:linear-gradient(135deg,#34D399,#10B981);color:#052E22}
+.no{background:rgba(251,113,133,.10);border:1px solid rgba(251,113,133,.45);color:#FDA4AF}
+.yes:disabled,.no:disabled{opacity:.45}
+.rsvp-note{text-align:center;color:var(--muted);font-size:12.5px;margin-top:9px}
+.state{margin-left:auto;flex:0 0 auto;align-self:flex-start;white-space:nowrap;font-size:11.5px;font-weight:900;padding:5px 9px;border-radius:999px;color:var(--green);background:rgba(52,211,153,.13);border:1px solid rgba(52,211,153,.4)}
+.state.open{color:var(--amber);background:rgba(251,191,36,.12);border-color:rgba(251,191,36,.4)}
+.state.no{color:#FDA4AF;background:rgba(251,113,133,.12);border-color:rgba(251,113,133,.4)}
+.tabs{position:fixed;left:50%;transform:translateX(-50%);width:min(398px,calc(100vw - 32px));bottom:16px;display:none;grid-template-columns:1fr 1fr;gap:6px;padding:6px;border-radius:20px;background:rgba(11,18,32,.88);border:1px solid var(--line);backdrop-filter:blur(16px);z-index:5}
+.tabs.on{display:grid}
+.tabs button{min-height:52px;border:0;border-radius:15px;background:transparent;color:var(--muted);font-size:14.5px;font-weight:850;cursor:pointer}
+.tabs button.on{background:var(--sky);color:#0B1220}
+.foot{text-align:center;color:#64748B;font-size:12px;padding:16px 0 4px;line-height:1.5}
+.logout{background:none;border:0;color:var(--muted);font-size:13px;cursor:pointer;padding:10px;min-height:44px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head>
+<body><main class="phone">
+<header class="top"><div class="crest">HC</div>
+<div class="club">HafenCity FC<small>Elternbereich · U10 und jünger</small></div>
+<div class="badge">Eltern</div></header>
+
+<section class="screen" id="s-auth">
+<h1>Elternbereich</h1>
+<p class="sub">Für Kinder der U10 und jünger melden sich die Eltern an. Sie sehen nur das Profil Ihres eigenen Kindes und die Termine seines Teams.</p>
+<div class="err" id="auth-err"></div>
+<div class="ok" id="auth-ok"></div>
+<form class="card" id="login-form" style="margin-top:16px">
+<label>Ihr Benutzername</label>
+<input id="login-name" autocomplete="username" placeholder="eltern.…" required>
+<label>PIN (4 Ziffern)</label>
+<input id="login-pin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••" required>
+<button class="btn" type="submit">Anmelden</button>
+</form>
+<button class="btn ghost" id="show-signup" type="button">Neu hier? Elternkonto anlegen</button>
+<form class="card" id="signup-form" style="margin-top:16px;display:none">
+<label>Ihr Name</label>
+<input id="su-parent" autocomplete="name" placeholder="Vor- und Nachname" required>
+<label>Name Ihres Kindes</label>
+<input id="su-player" placeholder="Vor- und Nachname" required>
+<label>Team Ihres Kindes</label>
+<select id="su-team" required><option value="">Bitte wählen</option></select>
+<label>PIN wählen (4 Ziffern)</label>
+<input id="su-pin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="••••" required>
+<label>PIN wiederholen</label>
+<input id="su-pin2" type="password" inputmode="numeric" autocomplete="new-password" placeholder="••••" required>
+<input class="hp" id="su-website" tabindex="-1" autocomplete="off">
+<button class="btn" type="submit">Anmeldung senden</button>
+<p class="muted" style="margin-top:10px">Der Trainer des Teams gibt Ihr Konto frei. Vorher sehen Sie keine Daten.</p>
+</form>
+</section>
+
+<section class="screen" id="s-pending">
+<h1>Fast geschafft</h1>
+<p class="sub" id="pending-text">Ihre Anmeldung wartet auf die Freigabe durch den Trainer.</p>
+<div class="card" style="margin-top:16px">
+<p class="muted">Ihr Benutzername — bitte merken:</p>
+<p style="font-size:20px;font-weight:900;margin-top:6px" id="pending-login">—</p>
+</div>
+<button class="btn" id="pending-check" type="button">Status prüfen</button>
+<button class="btn ghost" id="pending-back" type="button">Zur Anmeldung</button>
+</section>
+
+<section class="screen" id="s-profil">
+<h1>Profil Ihres Kindes</h1>
+<p class="sub">Nur Ihr Kind — keine anderen Spieler.</p>
+<div id="profil-body"></div>
+<p class="foot"><button class="logout" id="logout1" type="button">Abmelden</button></p>
+</section>
+
+<section class="screen" id="s-termine">
+<h1>Kommende Termine</h1>
+<p class="sub">Training und Spiele des Teams Ihres Kindes.</p>
+<div id="termine-body"></div>
+<p class="foot">Bei Änderungen bekommen Sie eine Mitteilung.<br>
+<button class="logout" id="logout2" type="button">Abmelden</button></p>
+</section>
+
+<nav class="tabs" id="tabs">
+<button id="t-profil" type="button">👤 Profil meines Kindes</button>
+<button id="t-termine" type="button">📅 Termine</button>
+</nav>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let home=null;
+function token(){return localStorage.getItem('club_parent_token')||''}
+async function api(action,extra){
+  const r=await fetch('/api/store',{method:'POST',headers:{'Content-Type':'application/json',
+    ...(token()?{Authorization:'Bearer '+token()}:{})},
+    body:JSON.stringify(Object.assign({action},extra||{}))});
+  let d={};try{d=await r.json()}catch(e){}
+  if(!r.ok){const e=new Error(d.error||('HTTP '+r.status));e.status=r.status;e.data=d;throw e}
+  return d;
+}
+function show(n){
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('on'));
+  $('s-'+n).classList.add('on');
+  const loggedIn=(n==='profil'||n==='termine');
+  $('tabs').classList.toggle('on',loggedIn);
+  $('t-profil').classList.toggle('on',n==='profil');
+  $('t-termine').classList.toggle('on',n==='termine');
+  window.scrollTo(0,0);
+}
+function authErr(m){const e=$('auth-err');e.textContent=m;e.style.display=m?'block':'none'}
+function authOk(m){const e=$('auth-ok');e.textContent=m;e.style.display=m?'block':'none'}
+const SKILLS={ballkontrolle:'Ballkontrolle',passen:'Passen',teamspiel:'Teamspiel',
+  tempo:'Tempo',schuss:'Schuss',zweikampf:'Zweikampf',uebersicht:'Übersicht',
+  ausdauer:'Ausdauer',disziplin:'Disziplin',mut:'Mut'};
+function skillLabel(k){return SKILLS[k]||(k.charAt(0).toUpperCase()+k.slice(1).replace(/_/g,' '))}
+function renderProfil(){
+  const c=home.child,a=home.attendance,ev=home.evaluation;
+  let h='<div class="card child"><div class="avatar">'+esc((c.name||'?').charAt(0).toUpperCase())+'</div>'
+    +'<div><h2>'+esc(c.name)+'</h2><div class="chips"><span class="chip">'+esc(c.age_group||c.team_name)+'</span>'
+    +(c.position?'<span class="chip grey">'+esc(c.position)+'</span>':'')
+    +'<span class="chip grey">'+esc(c.team_name)+'</span></div></div></div>'
+    +'<div class="only"><span class="dot">✓</span><p><b>Privat:</b> Dieses Profil sehen nur Sie und der Trainer Ihres Kindes. Kein Vergleich mit anderen Kindern.</p></div>'
+    +'<p class="kicker">Anwesenheit</p><div class="card">';
+  if(a.rate==null){
+    h+='<div class="rowline"><span class="big">—</span><span class="muted">Noch keine<br>Antworten</span></div>'
+      +'<p class="muted" style="margin-top:10px">Sobald Sie zu Terminen antworten, steht hier die Anwesenheit Ihres Kindes.</p>';
+  }else{
+    h+='<div class="rowline"><span class="big">'+a.rate+'&nbsp;%</span><span class="muted">'
+      +a.coming+' von '+a.replied+' beantworteten Terminen<br>zuletzt dabei</span></div>'
+      +'<div class="bar"><i style="width:'+a.rate+'%"></i></div>'
+      +(a.low_data?'<p class="muted" style="margin-top:10px">Noch wenige Daten.</p>':'');
+  }
+  h+='</div><p class="kicker">Entwicklung · Trainer-Einschätzung</p><div class="card">';
+  if(ev&&ev.scores&&Object.keys(ev.scores).length){
+    h+=Object.entries(ev.scores).map(([k,v])=>{
+      const n=Math.max(0,Math.min(5,Math.round(Number(v)||0)));
+      return '<div class="skill"><div class="rowline"><span>'+esc(skillLabel(k))+'</span>'
+        +'<span class="dots">'+[1,2,3,4,5].map(i=>'<i class="'+(i<=n?'on':'')+'"></i>').join('')
+        +'</span></div></div>';
+    }).join('');
+    if(ev.note)h+='<p class="note">„'+esc(ev.note)+'“<small>Notiz des Trainers · '+esc(fmtDate(ev.date))+'</small></p>';
+  }else{
+    h+='<p class="muted">Noch keine Einschätzung des Trainers. Sobald es eine gibt, steht sie hier.</p>';
+  }
+  h+='</div>';
+  $('profil-body').innerHTML=h;
+}
+function fmtDate(iso){if(!iso)return'';const d=new Date(iso+'T12:00:00');
+  return d.toLocaleDateString('de-DE',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}
+function fmtShort(iso){const d=new Date(iso+'T12:00:00');
+  return {day:d.getDate(),label:d.toLocaleDateString('de-DE',{weekday:'short'})+' · '
+    +d.toLocaleDateString('de-DE',{month:'short'})}}
+const TYPE={training:'Training',match:'Spiel',tournament:'Turnier'};
+function stateChip(st){
+  if(st==='zusage')return '<span class="state">✓ Dabei</span>';
+  if(st==='absage')return '<span class="state no">✕ Abgesagt</span>';
+  return '<span class="state open">Offen</span>';
+}
+function renderTermine(){
+  const up=home.upcoming||[];
+  if(!up.length){
+    $('termine-body').innerHTML='<div class="card" style="margin-top:16px"><p class="muted">'
+      +'Gerade sind keine kommenden Termine eingetragen. Sobald der Trainer Training oder ein Spiel einträgt, steht es hier.</p></div>';
+    return;
+  }
+  const first=up[0],rest=up.slice(1);
+  let h='<p class="kicker">Nächster Termin · bitte antworten</p><div class="card">'
+    +'<span class="type'+(first.type!=='training'?' match':'')+'">'+esc(TYPE[first.type]||first.type)+'</span>'
+    +'<p style="font-size:19px;font-weight:850;line-height:1.3">'+esc(first.title)+'</p>'
+    +'<p class="muted" style="margin-top:6px">'+esc(fmtDate(first.date))
+    +(first.time?' · '+esc(first.time)+' Uhr':'')
+    +(first.place?'<br>📍 <b style="color:#E2E8F0">'+esc(first.place)+'</b>':'')+'</p>'
+    +'<div class="rsvp"><button class="yes" id="rsvp-yes" type="button">✓ Zusage</button>'
+    +'<button class="no" id="rsvp-no" type="button">✕ Absage</button></div>'
+    +'<p class="rsvp-note" id="rsvp-note">'
+    +(first.my_status==='zusage'?'✓ Zusage gesendet — vielen Dank!'
+      :first.my_status==='absage'?'Absage gesendet. Sie können die Antwort ändern.'
+      :'Kommt '+esc(home.child.name.split(' ')[0])+' zu diesem Termin?')
+    +'</p></div>';
+  if(rest.length){
+    h+='<p class="kicker">Danach</p>'+rest.map(e=>{
+      const s=fmtShort(e.date);
+      return '<div class="card event"><div class="datebox'+(e.type!=='training'?' match':'')+'"><b>'
+        +s.day+'</b><span>'+esc(s.label)+'</span></div><div>'
+        +'<span class="type'+(e.type!=='training'?' match':'')+'">'+esc(TYPE[e.type]||e.type)+'</span>'
+        +'<h3>'+esc(e.title)+'</h3><p>'+esc(fmtDate(e.date))
+        +(e.time?' · '+esc(e.time)+' Uhr':'')
+        +(e.place?'<br>📍 <b>'+esc(e.place)+'</b>':'')+'</p>'
+        +'<div class="rsvp"><button class="yes rsvp-btn" data-date="'+esc(e.date)+'" data-status="zusage" type="button">✓ Zusage</button>'
+        +'<button class="no rsvp-btn" data-date="'+esc(e.date)+'" data-status="absage" type="button">✕ Absage</button></div>'
+        +'</div>'+stateChip(e.my_status)+'</div>';
+    }).join('');
+  }
+  $('termine-body').innerHTML=h;
+  $('rsvp-yes').onclick=()=>answer(first,'zusage');
+  $('rsvp-no').onclick=()=>answer(first,'absage');
+  document.querySelectorAll('.rsvp-btn').forEach(b=>{
+    b.onclick=()=>answer({date:b.dataset.date,title:''},b.dataset.status);
+  });
+}
+async function answer(ev,status){
+  const note=$('rsvp-note');
+  try{
+    await api('rsvp-insert',{row:{session_date:ev.date,status,
+      session_label:ev.title||''}});
+    const row=(home.upcoming||[]).find(x=>x.date===ev.date);
+    if(row)row.my_status=status;
+    renderTermine();
+  }catch(e){
+    if(note){note.textContent='Das hat nicht geklappt. Bitte noch einmal versuchen.';note.style.color='#FDA4AF'}
+  }
+}
+async function loadHome(){
+  home=await api('parent-home');
+  renderProfil();renderTermine();
+  show('profil');
+}
+function logout(){
+  localStorage.removeItem('club_parent_token');
+  home=null;authErr('');authOk('');show('auth');
+}
+$('logout1').onclick=logout;$('logout2').onclick=logout;
+$('t-profil').onclick=()=>show('profil');
+$('t-termine').onclick=()=>show('termine');
+$('show-signup').onclick=()=>{
+  const f=$('signup-form');
+  f.style.display=f.style.display==='none'?'block':'none';
+  if(f.style.display==='block')loadTeams();
+};
+async function loadTeams(){
+  try{
+    const d=await api('player-teams');
+    const sel=$('su-team');
+    sel.innerHTML='<option value="">Bitte wählen</option>'
+      +(d.teams||[]).filter(t=>t.parent_only)
+        .map(t=>'<option value="'+esc(t.slug)+'">'+esc(t.name)
+          +(t.age_group?' ('+esc(t.age_group)+')':'')+'</option>').join('');
+  }catch(e){}
+}
+$('login-form').onsubmit=async e=>{
+  e.preventDefault();authErr('');authOk('');
+  try{
+    const d=await api('parent-login',{login:$('login-name').value.trim(),
+      pin:$('login-pin').value.trim()});
+    localStorage.setItem('club_parent_token',d.token);
+    localStorage.setItem('club_parent_login',d.login);
+    await loadHome();
+  }catch(err){
+    if(err.data&&err.data.pending){
+      $('pending-login').textContent=$('login-name').value.trim();
+      $('pending-text').textContent='Ihre Anmeldung wartet noch auf die Freigabe durch den Trainer.';
+      show('pending');
+    }else if(err.status===429){
+      authErr('Zu viele Versuche. Bitte warten Sie eine Weile und versuchen Sie es dann noch einmal.');
+    }else{
+      authErr('Benutzername oder PIN falsch. Bitte prüfen Sie Ihre Eingaben.');
+    }
+  }
+};
+$('signup-form').onsubmit=async e=>{
+  e.preventDefault();authErr('');authOk('');
+  const pin=$('su-pin').value.trim();
+  if(!/^\d{4}$/.test(pin)){authErr('Die PIN braucht genau 4 Ziffern.');return}
+  if(pin!==$('su-pin2').value.trim()){authErr('Die beiden PINs sind nicht gleich.');return}
+  if(!$('su-team').value){authErr('Bitte wählen Sie das Team Ihres Kindes.');return}
+  try{
+    const d=await api('parent-signup',{parent_name:$('su-parent').value.trim(),
+      player_name:$('su-player').value.trim(),team:$('su-team').value,pin,
+      website:$('su-website').value});
+    if(d.status_token)localStorage.setItem('club_parent_status',d.status_token);
+    if(d.login){
+      localStorage.setItem('club_parent_login',d.login);
+      $('login-name').value=d.login;
+      $('pending-login').textContent=d.login;
+    }
+    $('pending-text').textContent='Ihre Anmeldung für '+(d.player_name||'Ihr Kind')
+      +' wartet auf die Freigabe durch den Trainer'+(d.team_name?' ('+d.team_name+')':'')+'.';
+    show('pending');
+  }catch(err){
+    if(err.status===409)authErr('Für dieses Kind gibt es schon eine Anmeldung mit Ihrem Namen. Bitte melden Sie sich an oder fragen Sie den Trainer.');
+    else if(err.status===429)authErr('Zu viele Anmeldungen. Bitte versuchen Sie es später noch einmal.');
+    else authErr('Die Anmeldung hat nicht geklappt. Bitte prüfen Sie Ihre Eingaben.');
+  }
+};
+$('pending-check').onclick=async()=>{
+  const st=localStorage.getItem('club_parent_status')||'';
+  try{
+    const d=st?await api('parent-status',{status_token:st})
+      :await api('parent-status',{login:localStorage.getItem('club_parent_login')||'',
+        pin:$('login-pin').value.trim()});
+    if(d.status==='approved'){
+      $('login-name').value=d.login||localStorage.getItem('club_parent_login')||'';
+      $('pending-text').textContent='Freigegeben! Bitte melden Sie sich jetzt mit Ihrem Benutzernamen und Ihrer PIN an.';
+      authOk('Ihr Konto ist freigegeben. Bitte melden Sie sich an.');
+      show('auth');
+    }else if(d.status==='gone'){
+      $('pending-text').textContent='Diese Anmeldung ist nicht mehr gültig. Bitte melden Sie sich neu an oder fragen Sie den Trainer.';
+    }else{
+      $('pending-text').textContent='Noch keine Freigabe. Der Trainer muss Ihr Konto erst freigeben.';
+    }
+  }catch(e){
+    $('pending-text').textContent='Status gerade nicht prüfbar. Bitte später noch einmal versuchen.';
+  }
+};
+$('pending-back').onclick=()=>show('auth');
+(async()=>{
+  const saved=localStorage.getItem('club_parent_login');
+  if(saved)$('login-name').value=saved;
+  if(token()){
+    try{await loadHome();return}catch(e){localStorage.removeItem('club_parent_token')}
+  }
+  show('auth');
+})();
+</script></body></html>

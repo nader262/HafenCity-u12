@@ -2993,6 +2993,7 @@ module.exports = async (req, res) => {
     }
     if (data.action === 'parent-signup' || data.action === 'parent-login' ||
         data.action === 'parent-status' || data.action === 'parent-me' ||
+        data.action === 'parent-home' ||
         data.action === 'parent-requests' || data.action === 'parent-request-decide') {
       /* U10 and below: the parent account is the only way in. It is
          linked to exactly one player, stays pending (no session, no
@@ -3117,6 +3118,80 @@ module.exports = async (req, res) => {
           player_name: auth.player_name, team: auth.team,
           team_name: teamRow ? teamRow.name : auth.team,
           age_group: teamRow ? (teamRow.age_group || '') : '' });
+      }
+      if (data.action === 'parent-home') {
+        /* Elternbereich (v2, approved 2027-01-01): exactly one child —
+           his profile, his attendance, the coach's latest evaluation,
+           and his team's upcoming trainings + visible matches. The
+           child and team come from the signed parent session only;
+           nothing in the request can widen them. No other player, no
+           roster, no messages, no game, no team statistics. */
+        if (!auth || auth.role !== 'parent') return json(res, 403, { error: 'parent only' });
+        const team = auth.team;
+        const today = berlinTodayIso();
+        const players = await approvedPlayers(team);
+        const player = players.find((p) => p.id === auth.player_id);
+        if (!player) return json(res, 403, { error: 'forbidden' });
+        const teams = await clubTeams();
+        const teamRow = teams.find((t) => t.slug === team);
+        const [rosterRaw, pastSessions, futureSessions, rows, evalRaw, eventsRaw] =
+          await Promise.all([
+            sbGet(teamKey('team_roster', team)),
+            teamSessions(team, addDaysIso(today, -180), today),
+            teamSessions(team, today, addDaysIso(today, 90)),
+            teamRsvpRows(team, addDaysIso(today, -180), addDaysIso(today, 90)),
+            sbGet(teamKey('player_evaluations_v1', team)),
+            sbGet(teamKey('u12_events', team))
+          ]);
+        if (rows === null) return json(res, 403, { error: 'forbidden' });
+        const roster = rosterRaw && Array.isArray(rosterRaw.players) ? rosterRaw.players
+          : (Array.isArray(rosterRaw) ? rosterRaw : []);
+        const mine = roster.find((e) => e && (e.id === player.id || e.login === player.login));
+        const latest = latestRsvpMap(rows, players);
+        const past = pastSessions.filter((s) => !s.cancelled);
+        const seenPast = new Set(past.map((s) => s.date));
+        (rows || []).forEach((r) => {
+          if (r.session_date < today && !seenPast.has(r.session_date)) {
+            past.push({ date: r.session_date }); seenPast.add(r.session_date);
+          }
+        });
+        let replied = 0, coming = 0;
+        past.forEach((s) => {
+          const r = latest.get(s.date + '|' + player.id);
+          if (r) { replied++; if (r.status === 'zusage') coming++; }
+        });
+        const evals = (evalRaw && Array.isArray(evalRaw.entries) ? evalRaw.entries : [])
+          .filter((e) => e && e.player_id === player.id)
+          .sort((a, b) => String(a.date).localeCompare(String(b.date)) ||
+            String(a.at || '').localeCompare(String(b.at || '')));
+        const lastEval = evals.length ? evals[evals.length - 1] : null;
+        const myStatus = (date) => {
+          const r = latest.get(date + '|' + player.id);
+          return r ? r.status : null;
+        };
+        const trainings = futureSessions.filter((s) => !s.cancelled).map((s) => ({
+          type: 'training', date: s.date, title: s.title || 'Training',
+          time: s.time || '', place: s.place || '', my_status: myStatus(s.date) }));
+        const matches = publicEvents(eventsRaw)
+          .filter((e) => e.date >= today && e.date <= addDaysIso(today, 180))
+          .map((e) => ({ type: e.type, date: e.date, title: e.title,
+            time: e.time || '', place: e.place || '', my_status: myStatus(e.date) }));
+        const upcoming = trainings.concat(matches)
+          .sort((a, b) => a.date.localeCompare(b.date) ||
+            String(a.time).localeCompare(String(b.time))).slice(0, 20);
+        return json(res, 200, { ok: true,
+          parent_name: auth.name,
+          child: { name: player.name,
+            team_name: teamRow ? teamRow.name : team,
+            age_group: teamRow ? (teamRow.age_group || '') : '',
+            position: mine ? String(mine.position || '').slice(0, 60) : '' },
+          attendance: { sessions: past.length, replied, coming,
+            absent: replied - coming,
+            rate: replied ? Math.round(coming / replied * 100) : null,
+            low_data: replied < 3 },
+          evaluation: lastEval ? { date: lastEval.date,
+            scores: lastEval.scores || {}, note: String(lastEval.note || '').slice(0, 500) } : null,
+          upcoming });
       }
       /* Coach side: only the head coach of the child's team decides. */
       const decide = data.action === 'parent-request-decide';
