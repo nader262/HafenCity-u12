@@ -67,6 +67,24 @@ label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
 <label>PIN</label>
 <input id="loginPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••">
 <button id="loginBtn">دخول</button>
+<button class="ghost" id="forgotBtn">نسيت كلمة السر؟</button>
+</div>
+</section>
+
+<section class="screen" id="reset">
+<span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg>استرجاع</span>
+<h1>نسيت كلمة السر؟</h1>
+<p class="sub">اكتب رمز الاسترجاع يلي حفظتو خارج الموبايل، وPIN جديدة. بعدها بتنتهي كل جلساتك القديمة وبيطلع رمز استرجاع جديد مرة وحدة.</p>
+<div class="err" id="resetErr"></div>
+<div class="ok" id="resetOk"></div>
+<div class="card">
+<label>رمز الاسترجاع</label>
+<input id="resetCode" autocomplete="off" placeholder="XXXX-XXXX-XXXX" style="direction:ltr;text-align:left">
+<label>PIN جديدة</label>
+<input id="resetPin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="••••">
+<button id="resetBtn">تعيين PIN جديدة</button>
+<div class="pinbox" id="resetCodeBox" hidden></div>
+<button class="ghost" id="resetBackBtn">رجوع للدخول</button>
 </div>
 </section>
 
@@ -105,6 +123,14 @@ label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
 <h2>الدعوات المفتوحة</h2>
 <div id="invites"></div>
 
+<h2>رمز استرجاع كلمة السر</h2>
+<div class="card">
+<div id="recoveryState"><div class="muted">…</div></div>
+<div class="muted">إذا نسيت PINك، الرمز هو الطريق الوحيد للرجوع — ما في إعادة تعيين بالإيميل ولا من حساب الإدارة. احفظو خارج الموبايل: ورقة بالبيت أو خزنة كلمات السر، مو لقطة بالمعرض. إذا ضاع الرمز وPIN معاً ما في باب خلفي، قصداً أمنياً.</div>
+<button id="recoveryCreateBtn">إنشاء رمز استرجاع جديد</button>
+<div class="pinbox" id="recoveryCodeBox" hidden></div>
+</div>
+
 <h2>أدوات حل المشاكل</h2>
 <div class="card">
 <button class="ghost" data-fix="cleanup-invites">تنظيف الدعوات المستعملة/الملغية/المنتهية</button>
@@ -141,7 +167,10 @@ const ACTION_AR={'team-create':'إنشاء فريق','team-set-active':'تفعي
 'admin-invite-create':'إنشاء دعوة إدارة','admin-account-created':'حساب إدارة جديد','admin-set-active':'تفعيل/إيقاف إدارة',
 'owner-coach-preview':'معاينة صفحة مدرب','signup-approve':'قبول طلب تسجيل','signup-reject':'رفض طلب تسجيل','admin-edit-write':'تعديل إدارة على فريق','owner-fix':'أداة إصلاح',
 'owner-coach-set-active':'تفعيل/إيقاف مدرب','owner-coach-reset-pin':'إعادة تعيين PIN مدرب','owner-coach-revoke-sessions':'إنهاء جلسات مدرب',
-'owner-coach-update':'تغيير فريق/دور مدرب','owner-coach-delete':'حذف حساب مدرب'};
+'owner-coach-update':'تغيير فريق/دور مدرب','owner-coach-delete':'حذف حساب مدرب',
+'owner-recovery-create':'إنشاء رمز استرجاع','owner-password-reset':'إعادة تعيين كلمة السر بالرمز',
+'owner-password-reset-failed':'محاولة استرجاع فاشلة','owner-admin-reset-pin':'إعادة تعيين PIN إدارة',
+'owner-pin-change':'تغيير PIN المالك'};
 function teamName(slug){const t=(state.teams||[]).find(t=>t.slug===slug);return t?t.name:(slug||'إدارة النادي')}
 async function load(){
   err('mainErr','');ok('mainOk','');
@@ -195,7 +224,12 @@ function render(){
     `<div class="card"><div class="row"><div><div class="name">${esc(a.name)}</div>
      <div class="muted">إدارة النادي</div></div>
      <span class="pill${a.active===false?' off':''}">${a.active===false?'موقوف':'فعّال'}</span></div>
-     <button class="${a.active===false?'ghost':'danger'}" data-admin-toggle="${esc(a.name)}" data-active="${a.active===false?'1':'0'}">${a.active===false?'تفعيل':'إيقاف'}</button></div>`).join('')
+     <div class="grid" style="margin-top:12px">
+       <button class="${a.active===false?'ghost':'danger'}" data-admin-toggle="${esc(a.name)}" data-active="${a.active===false?'1':'0'}">${a.active===false?'تفعيل':'إيقاف'}</button>
+       <button class="ghost" data-admin-reset="${esc(a.name)}">إعادة تعيين PIN</button>
+     </div>
+     <div class="confirmbox" data-admin-confirm hidden></div>
+     <div class="pinbox" data-admin-pinbox hidden></div></div>`).join('')
     :'<div class="card"><div class="muted">لا إدارة مستقلة بعد. ادعُ إدارة من الزر تحت عند الحاجة.</div></div>';
   $('signups').innerHTML=(state.signup_requests||[]).length?(state.signup_requests||[]).map(r=>
     `<div class="card"><div class="row"><div><div class="name">${esc(r.coach_name)}</div>
@@ -291,6 +325,41 @@ function render(){
       box.scrollIntoView({behavior:'smooth',block:'nearest'});
     }
   });
+  const rec=state.recovery||{};
+  $('recoveryState').innerHTML=rec.configured
+    ?'<div class="name">الرمز مفعّل ✓</div><div class="muted">أُنشئ '+
+      esc(rec.created_at?new Date(rec.created_at).toLocaleString('ar'):'')+
+      (rec.locked?' · مقفل مؤقتاً بعد محاولات خاطئة':'')+
+      '. إنشاء رمز جديد بيبطل القديم فوراً.</div>'
+    :'<div class="name">لسا ما في رمز استرجاع</div><div class="muted">أنشئه هلق واحفظو خارج الموبايل قبل ما تحتاجو.</div>';
+  $('recoveryCreateBtn').textContent=rec.configured?'إنشاء رمز جديد (يبطل القديم)':'إنشاء رمز استرجاع';
+  document.querySelectorAll('[data-admin-reset]').forEach(b=>b.onclick=()=>{
+    const card=b.closest('.card'),name=b.dataset.adminReset;
+    const box=card.querySelector('[data-admin-confirm]');err('mainErr','');ok('mainOk','');
+    box.hidden=false;
+    box.innerHTML='<div>إعادة تعيين PIN إدارة '+esc(name)+'؟ PINها الحالي بيبطل فوراً وجلساتها بتنتهي، وبيطلع PIN جديد مرة وحدة هون لتبعتو إلها.</div>'+
+      '<div class="grid" style="margin-top:12px"><button class="danger" data-admin-reset-yes>نعم، نفّذ</button>'+
+      '<button class="ghost" data-admin-reset-no>إلغاء</button></div>';
+    box.querySelector('[data-admin-reset-no]').onclick=()=>{box.hidden=true;box.innerHTML=''};
+    box.querySelector('[data-admin-reset-yes]').onclick=async ev=>{
+      ev.target.disabled=true;
+      try{
+        const d=await api('owner-admin-reset-pin',{name});
+        box.hidden=true;box.innerHTML='';
+        const pinbox=card.querySelector('[data-admin-pinbox]');
+        pinbox.hidden=false;
+        pinbox.innerHTML='<div>PIN الجديد لإدارة '+esc(name)+' — بينعرض مرة وحدة، ابعتو إلها هلق:</div><b>'+esc(d.pin)+'</b>'+
+          '<div class="grid"><button class="ghost" data-admin-pin-copy>نسخ PIN</button>'+
+          '<button class="ghost" data-admin-pin-close>أغلق وحدّث</button></div>';
+        pinbox.querySelector('[data-admin-pin-copy]').onclick=async e2=>{
+          try{await navigator.clipboard.writeText(d.pin);e2.target.textContent='اننسخ ✓'}
+          catch(e){err('mainErr','انسخ PIN يدوياً من الصندوق.')}};
+        pinbox.querySelector('[data-admin-pin-close]').onclick=()=>load();
+        pinbox.scrollIntoView({behavior:'smooth',block:'nearest'});
+      }catch(e){err('mainErr','تعذّر: '+e.message);ev.target.disabled=false}
+    };
+    box.scrollIntoView({behavior:'smooth',block:'nearest'});
+  });
   document.querySelectorAll('[data-admin-toggle]').forEach(b=>b.onclick=async()=>{
     b.disabled=true;
     try{await api('owner-admin-set-active',{name:b.dataset.adminToggle,active:b.dataset.active==='1'});await load()}
@@ -328,6 +397,53 @@ $('revokeAdminInviteBtn').onclick=async()=>{
   if(!lastAdminInviteId)return;
   try{await api('team-invite-revoke',{id:lastAdminInviteId});$('adminInviteBox').style.display='none';lastAdminInviteId=null;await load()}
   catch(e){err('mainErr','تعذّر الإلغاء: '+e.message)}
+};
+function showRecoveryCode(box,code,closeLabel){
+  box.hidden=false;
+  box.innerHTML='<div>رمز الاسترجاع — بينعرض مرة وحدة بس. احفظو خارج الموبايل هلق:</div>'+
+    '<b style="letter-spacing:2px;font-size:26px">'+esc(code)+'</b>'+
+    '<div class="grid"><button class="ghost" data-code-copy>نسخ الرمز</button>'+
+    '<button class="ghost" data-code-close>'+esc(closeLabel)+'</button></div>';
+  box.querySelector('[data-code-copy]').onclick=async ev=>{
+    try{await navigator.clipboard.writeText(code);ev.target.textContent='اننسخ ✓'}
+    catch(e){err('mainErr','انسخ الرمز يدوياً من الصندوق.')}};
+  box.querySelector('[data-code-close]').onclick=()=>{box.hidden=true;box.innerHTML='';load()};
+  box.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+$('recoveryCreateBtn').onclick=async()=>{
+  const rec=(state&&state.recovery)||{};
+  if(rec.configured&&$('recoveryCreateBtn').dataset.armed!=='1'){
+    $('recoveryCreateBtn').dataset.armed='1';
+    $('recoveryCreateBtn').textContent='متأكد؟ الرمز القديم بيبطل فوراً';
+    setTimeout(()=>{$('recoveryCreateBtn').dataset.armed='';
+      $('recoveryCreateBtn').textContent='إنشاء رمز جديد (يبطل القديم)'},6000);
+    return;
+  }
+  $('recoveryCreateBtn').disabled=true;err('mainErr','');ok('mainOk','');
+  try{
+    const d=await api('owner-recovery-create');
+    showRecoveryCode($('recoveryCodeBox'),d.recovery_code,'حفظتو خارج الموبايل ✓');
+  }catch(e){err('mainErr','تعذّر إنشاء الرمز: '+e.message)}
+  $('recoveryCreateBtn').disabled=false;$('recoveryCreateBtn').dataset.armed='';
+};
+$('forgotBtn').onclick=()=>{err('resetErr','');ok('resetOk','');show('reset')};
+$('resetBackBtn').onclick=()=>show('login');
+$('resetBtn').onclick=async()=>{
+  const code=$('resetCode').value.trim(),pin=$('resetPin').value.trim();
+  if(!code||pin.length<4){err('resetErr','اكتب رمز الاسترجاع وPIN جديدة (4 أرقام على الأقل).');return}
+  $('resetBtn').disabled=true;err('resetErr','');ok('resetOk','');
+  try{
+    const d=await api('password-reset',{account:'owner',code,pinHash:await pinHash(pin)});
+    localStorage.removeItem('u12_coach_store_token');
+    ok('resetOk','تم تعيين PIN الجديدة وانتهت جلساتك القديمة. احفظ رمز الاسترجاع الجديد تحت، بعدين ارجع وسجل دخول.');
+    showRecoveryCode($('resetCodeBox'),d.recovery_code,'حفظتو، رجوع للدخول');
+    $('resetCodeBox').querySelector('[data-code-close]').onclick=()=>{
+      $('resetCodeBox').hidden=true;$('resetCodeBox').innerHTML='';show('login')};
+  }catch(e){
+    err('resetErr',e.status===429?'محاولات كتيرة، استنى شوي وحاول مرة تانية.'
+      :'الرمز غلط أو مقفل مؤقتاً بعد محاولات خاطئة. تأكد من الرمز وحاول مرة تانية.');
+  }
+  $('resetBtn').disabled=false;
 };
 $('loginBtn').onclick=async()=>{
   const pin=$('loginPin').value.trim();

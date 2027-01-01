@@ -73,7 +73,14 @@ function isPreview(auth) { return !!(auth && auth.preview === true); }
    Legacy tokens without sv count as 0 and keep working until a bump. */
 function accountSv(acc) { return Number(acc && acc.session_version) || 0; }
 async function revalidateAuth(auth) {
-  if (!auth || isOwner(auth)) return auth;
+  if (!auth) return auth;
+  if (isNader(auth)) {
+    /* Owner sessions end on PIN reset/change: trainer record carries sv;
+       legacy tokens without sv count as 0 until the first bump. */
+    const rec = await sbGet('trainer_server_pin_v1');
+    if (accountSv(rec) !== (Number(auth.sv) || 0)) return null;
+    return auth;
+  }
   if (auth.role === 'club_admin') {
     const admins = (await sbGet('club_admins_v1')) || {};
     const acc = admins[auth.name];
@@ -208,7 +215,7 @@ async function sbGetLarge(key) {
   return value;
 }
 async function sbSet(key, value) {
-  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' || baseKey(key) === 'club_signup_requests_v1' || baseKey(key) === 'club_audit_v1' || baseKey(key) === 'club_admins_v1' || baseKey(key) === 'club_players_v1' ? encryptValue(value) : value;
+  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' || baseKey(key) === 'club_signup_requests_v1' || baseKey(key) === 'club_audit_v1' || baseKey(key) === 'club_admins_v1' || baseKey(key) === 'club_players_v1' || baseKey(key) === 'club_owner_recovery_v1' ? encryptValue(value) : value;
   const r = await fetch(SB + 'coach_store?on_conflict=key', {
     method: 'POST',
     headers: sbHeaders({ 'Content-Type': 'application/json',
@@ -843,6 +850,10 @@ async function handleTable(data, auth, ip, team) {
     return null;
   }
   if (!auth || (auth.role !== 'coach' && auth.role !== 'assistant_coach' && !isClubAdmin(auth))) throw forbid('coach only');
+  /* Assistant reads tools/library; publishing a plan or marking a drill
+     is the head coach's alone. */
+  if (auth.role === 'assistant_coach' && (action === 'coach-plan-publish' || action === 'coach-drill-next'))
+    throw forbid('assistant read-only');
   if (action === 'coach-rsvps') {
     const date = isIsoDate(data.date) ? '&session_date=eq.' + data.date : '';
     return sbTable('rsvps?select=player_name,session_date,status,note,created_at' + date + tf +
@@ -1757,6 +1768,30 @@ async function coachGameAddDrill(data, auth) {
   return { ok: true, drillId: Number(id), title: found[0].title, date };
 }
 
+/* ---- Owner recovery code (forgotten PIN) ----
+   Shown once to Nader from his owner page; the server keeps only its
+   SHA-256 hash (encrypted record), never the code. Reset needs the
+   code + a new PIN, attempts are capped with a temporary lock, the
+   used code dies and a fresh one is issued, and every owner session
+   ends (sv bump). No email/SMS path and no admin reset of the owner:
+   if code and PIN are both lost there is deliberately no back door. */
+const RECOVERY_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+function makeRecoveryCode() {
+  const bytes = crypto.randomBytes(12);
+  const chars = [...bytes].map((b) => RECOVERY_ALPHABET[b % RECOVERY_ALPHABET.length]);
+  return [chars.slice(0, 4).join(''), chars.slice(4, 8).join(''), chars.slice(8, 12).join('')].join('-');
+}
+function recoveryHash(code) {
+  const norm = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+  return crypto.createHash('sha256').update('club-owner-recovery-v1:' + norm).digest('hex');
+}
+async function issueRecoveryCode() {
+  const code = makeRecoveryCode();
+  await sbSet('club_owner_recovery_v1', { hash: recoveryHash(code),
+    created_at: new Date().toISOString(), attempts: 0, locked_until: null });
+  return code;
+}
+
 module.exports = async (req, res) => {
   try {
     if (!SB_KEY || !secret()) return json(res, 503, { error: 'store not configured' });
@@ -2068,15 +2103,49 @@ module.exports = async (req, res) => {
                    { team_id: teamId, person_name: 'Nader Alsrraj', role: 'head_coach' }] });
         }
       } catch (e) { /* registry must never block coach login */ }
+      const pinRec = await sbGet('trainer_server_pin_v1');
       return json(res, 200, { ok: true,
-        token: sign({ role: 'coach', name: 'Trainer', team: DEFAULT_TEAM, teams: [DEFAULT_TEAM], roles: ['head_coach','club_admin','owner'], exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+        token: sign({ role: 'coach', name: 'Trainer', team: DEFAULT_TEAM, teams: [DEFAULT_TEAM], roles: ['head_coach','club_admin','owner'], sv: accountSv(pinRec), exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
     }
     if (data.action === 'coach-change') {
       if (!isNader(auth)) return json(res, 403, { error: 'forbidden' });
       const hash = String(data.pinHash || '');
       if (!/^[a-f0-9]{64}$/.test(hash)) return json(res, 400, { error: 'bad hash' });
-      await sbSet('trainer_server_pin_v1', { hash, changed_at: new Date().toISOString() });
+      const prevPin = await sbGet('trainer_server_pin_v1');
+      await sbSet('trainer_server_pin_v1', { hash, changed_at: new Date().toISOString(),
+        session_version: accountSv(prevPin) + 1 });
+      await audit(auth, 'owner-pin-change', null);
       return json(res, 200, { ok: true });
+    }
+    if (data.action === 'password-reset') {
+      /* Owner forgotten-PIN reset via recovery code only. Uniform
+         failure: never reveals whether a code/account exists. */
+      if (rateLimited(ip, 'password-reset', 10)) return json(res, 429, { error: 'rate' });
+      const fail = () => json(res, 403, { error: 'reset failed' });
+      const hash = String(data.pinHash || '');
+      if (String(data.account || '') !== 'owner' || !/^[a-f0-9]{64}$/.test(hash)) return fail();
+      const rec = await sbGet('club_owner_recovery_v1');
+      if (!rec || !rec.hash) return fail();
+      if (rec.locked_until && Date.parse(rec.locked_until) > Date.now()) return fail();
+      const given = recoveryHash(data.code);
+      const match = given.length === rec.hash.length &&
+        crypto.timingSafeEqual(Buffer.from(given), Buffer.from(rec.hash));
+      if (!match) {
+        rec.attempts = (Number(rec.attempts) || 0) + 1;
+        if (rec.attempts >= 5) {
+          rec.locked_until = new Date(Date.now() + 30 * 60 * 1000).toISOString();
+          rec.attempts = 0;
+        }
+        await sbSet('club_owner_recovery_v1', rec);
+        await audit({ name: 'recovery', role: 'owner' }, 'owner-password-reset-failed', null);
+        return fail();
+      }
+      const prevPin = await sbGet('trainer_server_pin_v1');
+      await sbSet('trainer_server_pin_v1', { hash, changed_at: new Date().toISOString(),
+        session_version: accountSv(prevPin) + 1 });
+      const code = await issueRecoveryCode();
+      await audit({ name: 'recovery', role: 'owner' }, 'owner-password-reset', null);
+      return json(res, 200, { ok: true, recovery_code: code });
     }
     if (data.action === 'get') {
       const keys = Array.isArray(data.keys) ? data.keys.map(String).slice(0, 40) : [];
@@ -2252,7 +2321,11 @@ module.exports = async (req, res) => {
           .filter((r) => r.status === 'pending')
           .map((r) => ({ id: r.id, coach_name: r.coach_name, team_name: r.team_name, age_group: r.age_group, created_at: r.created_at }));
         const log = (await sbGet('club_audit_v1')) || [];
+        const recovery = await sbGet('club_owner_recovery_v1');
         return json(res, 200, { ok: true, teams: registry,
+          recovery: { configured: !!(recovery && recovery.hash),
+            created_at: recovery ? recovery.created_at || null : null,
+            locked: !!(recovery && recovery.locked_until && Date.parse(recovery.locked_until) > Date.now()) },
           coaches: Object.entries(coachesRaw).map(([name, a]) => ({ name, team: a.team, role: a.role, active: a.active !== false, created_at: a.created_at || null })),
           admins: Object.entries(adminsRaw).map(([name, a]) => ({ name, active: a.active !== false, created_at: a.created_at || null })),
           invites, signup_requests: signups,
@@ -2358,6 +2431,25 @@ module.exports = async (req, res) => {
         await sbSet('club_invites_v1', invites.slice(-100));
         await audit(auth, 'admin-invite-create', null);
         return json(res, 200, { ok: true, invite: { id: invite.id, role: 'club_admin', expires_at: invite.expires_at }, token });
+      }
+      if (data.action === 'owner-recovery-create') {
+        /* Code shown once in his page; only its hash is stored and any
+           previous code dies immediately. Never logged. */
+        const code = await issueRecoveryCode();
+        await audit(auth, 'owner-recovery-create', null);
+        return json(res, 200, { ok: true, recovery_code: code });
+      }
+      if (data.action === 'owner-admin-reset-pin') {
+        const admins = (await sbGet('club_admins_v1')) || {};
+        const acc = admins[String(data.name || '')];
+        if (!acc) return json(res, 404, { error: 'not found' });
+        const pin = String(crypto.randomInt(100000, 1000000));
+        acc.pin_hash = crypto.createHash('sha256').update('u12team:' + pin).digest('hex');
+        acc.session_version = accountSv(acc) + 1;
+        acc.updated_at = new Date().toISOString();
+        await sbSet('club_admins_v1', admins);
+        await audit(auth, 'owner-admin-reset-pin', String(data.name));
+        return json(res, 200, { ok: true, name: data.name, pin });
       }
       if (data.action === 'owner-admin-set-active') {
         const admins = (await sbGet('club_admins_v1')) || {};

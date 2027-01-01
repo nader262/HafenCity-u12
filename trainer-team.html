@@ -47,6 +47,15 @@ label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
 .link{background:rgba(255,255,255,0.055);border:1px dashed rgba(125,211,252,0.4);border-radius:12px;padding:12px;direction:ltr;text-align:left;color:#7DD3FC;word-break:break-all;font-size:13px;margin-top:12px}
 .note{background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.4);color:#FBBF24;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0}
 textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1.8}
+.tabs{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:16px 0 4px}
+.tabs button{margin-top:0;background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);color:#7DD3FC;backdrop-filter:blur(14px)}
+.tabs button.on{background:#38BDF8;color:#0B1220}
+.drill{padding:14px 0;border-top:1px solid rgba(125,211,252,0.15)}
+.drill:first-child{border-top:0;padding-top:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.chips span{background:rgba(125,211,252,0.12);border:1px solid rgba(125,211,252,0.3);color:#7DD3FC;padding:3px 10px;border-radius:99px;font-size:12px}
+.steps{white-space:pre-wrap;line-height:1.7;font-size:13px;color:#94A3B8;margin-top:8px}
+[hidden]{display:none!important}
 </style></head><body><div class="wrap">
 
 <section class="screen" id="login">
@@ -69,7 +78,12 @@ textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1
 <div class="note" id="previewBanner" style="display:none">👁 معاينة مالك — قراءة فقط. هيك بتطلع الصفحة عند المدرب، وبلا أي تعديل.</div>
 <div class="err" id="mainErr"></div>
 <div class="ok" id="mainOk"></div>
+<div class="tabs">
+<button id="tabBtnTeam" class="on">Team</button>
+<button id="tabBtnTraining">Training</button>
+</div>
 
+<div class="tab-team">
 <h2>Anfragen</h2>
 <div class="card" id="requests"><div class="muted">Lädt …</div></div>
 
@@ -84,11 +98,14 @@ textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1
 <h2>Anwesenheit</h2>
 <div class="card" id="rsvps"><div class="muted">Lädt …</div></div>
 
+</div>
+<div class="tab-training" hidden>
 <h2>Trainingspläne</h2>
 <div class="card"><div id="plans"></div>
 <div class="write-only"><label>Datum</label><input id="planDate" type="date">
 <label>Titel / Schwerpunkt</label><input id="planTitle" placeholder="z. B. Passen und Freilaufen">
-<button id="planAdd">Plan hinzufügen</button></div></div>
+<button id="planAdd">Plan hinzufügen &amp; veröffentlichen</button></div>
+<div class="muted">Deine Pläne sieht nur dein Team.</div></div>
 
 <h2>Markierte Übung</h2>
 <div class="card"><div id="marked"></div>
@@ -97,6 +114,31 @@ textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1
 <label>Trainingstag</label><input id="drillDate" type="date">
 <button id="drillMark">Übung markieren</button></div></div>
 
+<h2>Session-Generator</h2>
+<div class="card">
+<div class="muted">Baut eine komplette Einheit aus der Bibliothek: Aufwärmen, Hauptteil, Spielform.</div>
+<label>Schwerpunkt</label><select id="genFocus"></select>
+<label>Dauer</label><select id="genMinutes">
+<option value="60">60 Minuten</option>
+<option value="75">75 Minuten</option>
+<option value="90" selected>90 Minuten</option>
+</select>
+<label>Trainingstag</label><input id="genDate" type="date">
+<button id="genBtn">Einheit bauen</button>
+<div id="genOut"></div>
+<div class="write-only"><button id="genSave" hidden>Als Plan speichern &amp; veröffentlichen</button></div>
+</div>
+
+<h2>Übungsbibliothek</h2>
+<div class="card">
+<label>Suche</label><input id="libSearch" placeholder="Übung suchen …">
+<label>Kategorie</label><select id="libCategory"><option value="">Alle Kategorien</option></select>
+<div class="muted" id="libCount"></div>
+<div id="library"><div class="muted">Lädt …</div></div>
+</div>
+</div>
+
+<div class="tab-team">
 <h2>Aufgaben</h2>
 <div class="card"><div id="tasks"></div>
 <div class="write-only"><input id="taskTitle" placeholder="Neue Aufgabe">
@@ -122,6 +164,7 @@ textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1
 
 <h2>Spiel klug</h2>
 <div class="card" id="game"><div class="muted">Lädt …</div></div>
+</div>
 
 <button class="ghost" id="refreshBtn">Aktualisieren</button>
 <button class="ghost" id="logoutBtn">Abmelden</button>
@@ -206,10 +249,30 @@ function render(){
   document.querySelectorAll('#roster [data-copy]').forEach(b=>b.onclick=()=>copyLogin(b.dataset.name,b.dataset.copy));
   document.querySelectorAll('#roster [data-send]').forEach(b=>b.onclick=()=>sendLogin(b.dataset.name,b.dataset.send));
   const plans=Array.isArray(data.u12_plans)?data.u12_plans:[];
+  const plansReadOnly=meta().role==='assistant_coach'||isPreview();
   $('plans').innerHTML=plans.length?plans.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)))
-    .map(p=>`<div class="row"><div><div class="name">${esc(p.title||'Training')}</div>
-      <div class="muted">${esc(p.date||'')}</div></div></div>`).join('')
+    .map(p=>'<div class="drill"><div class="row"><div><div class="name">'+esc(p.title||'Training')+'</div>'+
+      '<div class="muted">'+esc(p.date||'')+(Array.isArray(p.blocks)&&p.blocks.length?
+        ' · '+p.blocks.map(b=>esc(b.title||b.label||'')).filter(Boolean).join(' → '):'')+'</div></div></div>'+
+      (plansReadOnly?'':'<div class="grid" style="margin-top:10px">'+
+        '<button class="ghost" data-plan-publish="'+esc(p.id||'')+'">Veröffentlichen</button>'+
+        '<button class="danger" data-plan-delete="'+esc(p.id||'')+'">Löschen</button></div>')+
+      '</div>').join('')
     :'<div class="muted">Noch keine Pläne.</div>';
+  $('plans').querySelectorAll('[data-plan-publish]').forEach(b=>b.onclick=async()=>{
+    const plan=(Array.isArray(data.u12_plans)?data.u12_plans:[]).find(p=>String(p.id||'')===b.dataset.planPublish);
+    if(!plan||!plan.date){err('mainErr','Plan ohne Datum kann nicht veröffentlicht werden.');return}
+    try{await api('coach-plan-publish',{row:{session_date:plan.date,title:plan.title,plan}});
+      ok('mainOk','Plan '+plan.date+' veröffentlicht.')}
+    catch(e){err('mainErr','Veröffentlichen fehlgeschlagen: '+e.message)}
+  });
+  $('plans').querySelectorAll('[data-plan-delete]').forEach(b=>b.onclick=async()=>{
+    if(b.dataset.armed!=='1'){b.dataset.armed='1';b.textContent='Wirklich löschen?';
+      setTimeout(()=>{b.dataset.armed='';b.textContent='Löschen'},6000);return}
+    const next=(Array.isArray(data.u12_plans)?data.u12_plans:[])
+      .filter(p=>String(p.id||'')!==b.dataset.planDelete);
+    await save('u12_plans',next,'Plan gelöscht.');
+  });
   const cn=data.custom_next;
   $('marked').innerHTML=cn&&cn.drill?`<div class="name">${esc(cn.drill.title||'Übung')}</div>
     <div class="muted">${esc(cn.session_date||'')}</div>`
@@ -330,14 +393,112 @@ async function loadRsvps(){
     $('rsvps').innerHTML='<div class="muted">Anwesenheit wird von der Clubleitung noch freigeschaltet.</div>';
   }
 }
+function setTab(training){
+  document.querySelectorAll('.tab-team').forEach(e=>e.hidden=training);
+  document.querySelectorAll('.tab-training').forEach(e=>e.hidden=!training);
+  $('tabBtnTeam').classList.toggle('on',!training);
+  $('tabBtnTraining').classList.toggle('on',training);
+  scrollTo(0,0);
+}
+$('tabBtnTeam').onclick=()=>setTab(false);
+$('tabBtnTraining').onclick=()=>setTab(true);
+function drillCategories(){
+  return [...new Set(drills.map(x=>String(x.category||'').trim()).filter(Boolean))].sort();
+}
 async function loadDrills(){
   try{
     const d=await api('coach-drills');
     drills=d.rows||[];
     $('drillSelect').innerHTML=drills.map(x=>`<option value="${esc(x.id)}">${esc(x.title)}</option>`).join('')
       ||'<option value="">Keine Übungen</option>';
-  }catch(e){$('drillSelect').innerHTML='<option value="">Bibliothek nicht verfügbar</option>'}
+    const cats=drillCategories();
+    $('libCategory').innerHTML='<option value="">Alle Kategorien</option>'+
+      cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('');
+    $('genFocus').innerHTML=cats.map(c=>`<option value="${esc(c)}">${esc(c)}</option>`).join('')
+      ||'<option value="">Allgemein</option>';
+    renderLibrary();
+  }catch(e){$('drillSelect').innerHTML='<option value="">Bibliothek nicht verfügbar</option>';
+    $('library').innerHTML='<div class="muted">Bibliothek nicht verfügbar.</div>'}
 }
+function renderLibrary(){
+  const q=$('libSearch').value.trim().toLowerCase(),cat=$('libCategory').value;
+  const m=meta(),readOnly=m.role==='assistant_coach'||isPreview();
+  const hits=drills.filter(x=>(!cat||x.category===cat)&&
+    (!q||(x.title+' '+(x.category||'')+' '+(x.description_de||'')).toLowerCase().includes(q)));
+  $('libCount').textContent=hits.length+' von '+drills.length+' Übungen';
+  $('library').innerHTML=hits.length?hits.slice(0,60).map(x=>
+    '<div class="drill"><div class="name">'+esc(x.title)+'</div>'+
+    '<div class="chips">'+(x.category?'<span>'+esc(x.category)+'</span>':'')+
+    (x.duration_min?'<span>'+esc(x.duration_min)+' Min.</span>':'')+
+    (x.players?'<span>'+esc(x.players)+' Spieler</span>':'')+'</div>'+
+    (x.description_de?'<div class="steps">'+esc(x.description_de)+'</div>':'')+
+    (x.steps_de?'<div class="steps">'+esc(Array.isArray(x.steps_de)?x.steps_de.join('\n'):x.steps_de)+'</div>':'')+
+    (readOnly?'':'<div class="grid" style="margin-top:10px">'+
+      '<button class="ghost" data-lib-mark="'+esc(x.id)+'">Für nächste Einheit markieren</button>'+
+      '<button class="ghost" data-lib-plan="'+esc(x.id)+'">Zu Plan hinzufügen</button></div>')+
+    '</div>').join('')+(hits.length>60?'<div class="muted">Nur die ersten 60 – Suche eingrenzen.</div>':'')
+    :'<div class="muted">Keine Übung gefunden.</div>';
+  $('library').querySelectorAll('[data-lib-mark]').forEach(b=>b.onclick=()=>{
+    const drill=drills.find(x=>String(x.id)===b.dataset.libMark);
+    if(drill)save('custom_next',{drill:{id:drill.id,title:drill.title},
+      session_date:$('drillDate').value||null},'Übung markiert: '+drill.title);
+  });
+  $('library').querySelectorAll('[data-lib-plan]').forEach(b=>b.onclick=async()=>{
+    const drill=drills.find(x=>String(x.id)===b.dataset.libPlan);
+    const date=$('planDate').value;
+    if(!drill)return;
+    if(!date){err('mainErr','Bitte oben bei Trainingspläne ein Datum wählen.');scrollTo(0,0);return}
+    const plans=Array.isArray(data.u12_plans)?data.u12_plans.slice():[];
+    let plan=plans.find(p=>p.date===date);
+    if(!plan){plan={id:'plan-'+Date.now().toString(36),date,title:drill.title,focus:drill.category||'',
+      minutes:90,blocks:[],updated_at:new Date().toISOString()};plans.push(plan)}
+    plan.blocks=Array.isArray(plan.blocks)?plan.blocks:[];
+    plan.blocks.push({drill_id:drill.id,title:drill.title,minutes:drill.duration_min||15});
+    plan.updated_at=new Date().toISOString();
+    await save('u12_plans',plans,'„'+drill.title+'“ zum Plan '+date+' hinzugefügt.');
+    try{await api('coach-plan-publish',{row:{session_date:date,title:plan.title,plan}});
+      ok('mainOk','Plan '+date+' veröffentlicht.')}catch(e){}
+  });
+}
+$('libSearch').oninput=renderLibrary;
+$('libCategory').onchange=renderLibrary;
+let generated=null;
+$('genBtn').onclick=()=>{
+  err('mainErr','');ok('mainOk','');
+  const focus=$('genFocus').value,total=Number($('genMinutes').value)||90;
+  const pool=drills.filter(x=>!focus||x.category===focus);
+  const rest=drills.filter(x=>focus&&x.category!==focus);
+  const seed=($('genDate').value||new Date().toISOString().slice(0,10))
+    .split('').reduce((a,c)=>a+c.charCodeAt(0),0);
+  const rotate=(arr,n)=>arr.length?arr.slice(n%arr.length).concat(arr.slice(0,n%arr.length)):[];
+  const ordered=rotate(pool,seed).concat(rotate(rest,seed));
+  if(!ordered.length){err('mainErr','Bibliothek ist leer.');return}
+  const warm=Math.round(total*0.2),game=Math.round(total*0.3),main=total-warm-game;
+  const parts=[['Aufwärmen',warm],['Hauptteil: '+(focus||'Allgemein'),main],['Spielform',game]];
+  let i=0;
+  generated={date:$('genDate').value||null,focus,minutes:total,
+    blocks:parts.map(([label,minutes])=>{
+      const drill=ordered[i++%ordered.length];
+      return{label,minutes,drill_id:drill.id,title:drill.title};
+    })};
+  $('genOut').innerHTML=generated.blocks.map(b=>
+    '<div class="drill"><div class="row"><div><div class="name">'+esc(b.label)+'</div>'+
+    '<div class="muted">'+esc(b.title)+'</div></div><span class="pill">'+b.minutes+' Min.</span></div></div>').join('');
+  $('genSave').hidden=meta().role==='assistant_coach'||isPreview();
+};
+$('genSave').onclick=async()=>{
+  if(!generated)return;
+  if(!generated.date){err('mainErr','Bitte ein Datum für die Einheit wählen.');return}
+  const plans=Array.isArray(data.u12_plans)?data.u12_plans.slice():[];
+  const plan={id:'plan-'+Date.now().toString(36),date:generated.date,
+    title:(generated.focus||'Training')+' ('+generated.minutes+' Min.)',
+    focus:generated.focus,minutes:generated.minutes,blocks:generated.blocks,
+    updated_at:new Date().toISOString()};
+  plans.push(plan);
+  await save('u12_plans',plans,'Einheit gespeichert.');
+  try{await api('coach-plan-publish',{row:{session_date:plan.date,title:plan.title,plan}});
+    ok('mainOk','Einheit gespeichert und veröffentlicht.')}catch(e){}
+};
 async function loadGame(){
   try{
     const d=await api('coach-game-dashboard');
