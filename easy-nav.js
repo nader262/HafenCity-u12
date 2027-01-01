@@ -1700,7 +1700,13 @@
     return false;
   }
   var lastBadgeKey = '';
+  /* Scroll perf: never do DOM work mid-scroll (Brave Android jank);
+     the 500ms poll defers until 350ms after the last scroll frame. */
+  var lastScrollAt = 0;
+  addEventListener('scroll', function () { lastScrollAt = Date.now(); },
+    { passive: true });
   function tick() {
+    if (Date.now() - lastScrollAt < 350) return;
     if (!loggedIn()) {
       if (S.mounted) unmount();
       return;

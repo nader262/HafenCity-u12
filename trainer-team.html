@@ -96,7 +96,7 @@ border-top:1px solid rgba(125,211,252,.15);border-radius:0;font-weight:400}
 .thread:first-child{border-top:0}
 .monthnav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
 .monthnav button{width:auto;margin:0;padding:8px 14px}
-</style><link rel="stylesheet" href="dark-glass.css?v=20270101-dg3"><link rel="stylesheet" href="easy-nav.css?v=20270101-en3"></head><body><div class="wrap">
+</style><link rel="stylesheet" href="dark-glass.css?v=20270101-dg4"><link rel="stylesheet" href="easy-nav.css?v=20270101-en4"></head><body><div class="wrap">
 
 <section class="screen" id="login">
 <span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg>HafenCity FC</span>
@@ -1541,4 +1541,4 @@ HC_I18N.init({defaultLang:'de',user:(meta().name||null),
   onSave:code=>(token()&&!isPreview())?api('lang-pref',{lang:code}):Promise.resolve()})
   .then(()=>{HC_I18N.switcher($('langSwitch'));HC_I18N.switcher($('langSwitchLogin'));});
 if(token())load();else show('login');
-</script><script src="club-upgrades.js?v=20270101-up7" data-mode="coach"></script><script>(function(){var f=window.fetch;window.fetch=function(){return f.apply(this,arguments).then(function(r){try{var t=r.headers.get('X-Session-Token');if(t){['club_coach_token','club_parent_token','club_admin_token','u12_store_token'].forEach(function(k){if(localStorage.getItem(k))localStorage.setItem(k,t)})}}catch(e){}return r})}})();</script><script src="club-features7.js?v=20270101-f8" data-mode="coach"></script><script src="onboarding.js?v=20270101-guide1" data-role="coach"></script><script src="easy-nav.js?v=20270101-en2" data-role="coach"></script></body></html>
+</script><script src="club-upgrades.js?v=20270101-up7" data-mode="coach"></script><script>(function(){var f=window.fetch;window.fetch=function(){return f.apply(this,arguments).then(function(r){try{var t=r.headers.get('X-Session-Token');if(t){['club_coach_token','club_parent_token','club_admin_token','u12_store_token'].forEach(function(k){if(localStorage.getItem(k))localStorage.setItem(k,t)})}}catch(e){}return r})}})();</script><script src="club-features7.js?v=20270101-f8" data-mode="coach"></script><script src="onboarding.js?v=20270101-guide2" data-role="coach"></script><script src="easy-nav.js?v=20270101-en4" data-role="coach"></script></body></html>

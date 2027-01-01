@@ -267,3 +267,31 @@ html[data-theme=lux] .dateitem,html[data-theme=lux] .msgitem,html[data-theme=lux
 html[data-theme=lux] .deckcard,html[data-theme=lux] .eventcard,html[data-theme=lux] ol.steps li{
   background:rgba(19,30,49,.88);box-shadow:0 8px 24px rgba(0,0,0,.28)}
 .bottomnav,.bottombar,.en-bottomnav{transform:translateZ(0)}
+
+/* ---------- Scroll performance v2 (2027-01-01, after Nader: "ما تغير شي") ----------
+   v1 removed backdrop blur but the ghosting stayed on Brave Android.
+   Remaining per-frame costs at 1080x2340:
+   - body::before was a full-screen position:fixed gradient layer:
+     fixed layers repaint/resize as the browser toolbar collapses.
+   - cards were semi-transparent (rgba .88) with 24px-blur shadows:
+     every scroll tile blends + repaints shadow over the gradient.
+   - entrance animation (rise, fill both) + transform/box-shadow
+     transitions kept every card on its own layer.
+   v2: gradient is a static top band painted once into the page,
+   cards fully opaque with border only, no card animation/transition,
+   off-screen cards skipped with content-visibility. Same look. */
+html:not([data-theme]) body::before,
+html[data-theme=hafen] body::before,html[data-theme=lux] body::before{display:none!important}
+html:not([data-theme]) body,
+html[data-theme=hafen] body,html[data-theme=lux] body{
+  background:
+    radial-gradient(900px 420px at 80% -120px,var(--dg-glow),transparent) top/100% 520px no-repeat,
+    var(--dg-bg)}
+.card,.datecard,.msgcard,.nextcard,.hero,.coachcard,.kidtile,.namebtn,.avgbox,
+.dateitem,.msgitem,.choice,.deckcard,.eventcard,ol.steps li,
+.en-today,.en-quick,.en-attention,.en-items,.en-calbtn{
+  background:#131E31!important;box-shadow:none!important;
+  animation:none!important;transition:none!important}
+.en-searchbox,.en-bottomnav{box-shadow:none!important;background:#0B1220!important}
+.hc-guide-help{box-shadow:none!important}
+*{will-change:auto!important}

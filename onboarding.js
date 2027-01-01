@@ -464,7 +464,9 @@
   }
 
   function ensureHelp(s) {
-    if (helpBtn) { helpBtn.setAttribute('aria-label', UI[lang()].replay); return; }
+    if (helpBtn) { var lbl = UI[lang()].replay;
+      if (helpBtn.getAttribute('aria-label') !== lbl) helpBtn.setAttribute('aria-label', lbl);
+      return; }
     helpBtn = document.createElement('button');
     helpBtn.type = 'button';
     helpBtn.className = 'hc-guide-help';
@@ -499,6 +501,6 @@
     reset: function () { if (current) { try { localStorage.removeItem(seenKey(current)); } catch (e) {} } }
   };
 
-  setInterval(tick, 700);
+  setInterval(tick, 2000);
   tick();
 })();

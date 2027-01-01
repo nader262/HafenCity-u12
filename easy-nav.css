@@ -174,3 +174,8 @@ body.en-active [id]{scroll-margin-top:92px}
   box-shadow:0 8px 24px rgba(0,0,0,.28)}
 .en-searchbox{background:rgba(11,18,32,.96)}
 .en-bottomnav{background:rgba(11,18,32,.97);transform:translateZ(0)}
+
+/* Scroll perf v2: opaque, shadowless sticky/fixed chrome. */
+.en-searchbox{background:#0B1220;box-shadow:none}
+.en-bottomnav{background:#0B1220;box-shadow:none;transform:none}
+.en-today,.en-quick,.en-attention,.en-items{background:#131E31;box-shadow:none}
