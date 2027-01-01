@@ -1,0 +1,220 @@
+/* Dark Glass — unified design language for all HafenCity club pages.
+   Source values: bg #0B1220 + glow #164E63, card rgba(255,255,255,.055),
+   border rgba(125,211,252,.22), radius 22px, blur 14px, sky #38BDF8/#7DD3FC,
+   text #E2E8F0/#94A3B8, primary button sky with navy text, touch >= 44px.
+   Loaded after each page's own styles. CSS only — no logic. */
+:root{
+  --dg-bg:#0B1220;--dg-glow:#164E63;
+  --dg-card:rgba(255,255,255,0.055);--dg-card-hi:rgba(255,255,255,0.09);
+  --dg-line:rgba(125,211,252,0.22);
+  --dg-sky:#38BDF8;--dg-sky2:#7DD3FC;
+  --dg-text:#E2E8F0;--dg-muted:#94A3B8;
+  --dg-radius:22px;--dg-radius-ctl:12px;--dg-blur:14px;
+  --dg-shadow:0 18px 45px rgba(0,0,0,0.35);
+  color-scheme:dark;
+}
+:focus-visible{outline:2px solid var(--dg-sky);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
+}
+
+/* ---------- Pages without a theme system (signup, team, admin, parents,
+   usernames, owner club/control): unify remaining values ---------- */
+html:not([data-theme]) body{
+  background:radial-gradient(1000px 500px at 80% -10%,var(--dg-glow),transparent),var(--dg-bg);
+  color:var(--dg-text);
+}
+html:not([data-theme]) .card{
+  background:var(--dg-card);border:1px solid var(--dg-line);
+  border-radius:var(--dg-radius);backdrop-filter:blur(var(--dg-blur));
+  -webkit-backdrop-filter:blur(var(--dg-blur));box-shadow:var(--dg-shadow);
+}
+html:not([data-theme]) .tag{
+  background:var(--dg-card);border:1px solid var(--dg-line);color:var(--dg-sky2);
+  backdrop-filter:blur(var(--dg-blur));-webkit-backdrop-filter:blur(var(--dg-blur));
+}
+html:not([data-theme]) .sub,html:not([data-theme]) label{color:var(--dg-muted)}
+html:not([data-theme]) input,html:not([data-theme]) select,html:not([data-theme]) textarea{
+  background:var(--dg-card);border:1px solid var(--dg-line);color:var(--dg-text);
+  border-radius:var(--dg-radius-ctl);min-height:44px;
+}
+html:not([data-theme]) input:focus,html:not([data-theme]) select:focus,html:not([data-theme]) textarea:focus{
+  border-color:var(--dg-sky);outline:none;
+}
+html:not([data-theme]) ::placeholder{color:var(--dg-muted)}
+html:not([data-theme]) button,html:not([data-theme]) .btn{
+  border-radius:var(--dg-radius-ctl);min-height:44px;
+}
+html:not([data-theme]) button[type=submit],html:not([data-theme]) .btn:not(.ghost){
+  background:var(--dg-sky);color:var(--dg-bg);
+}
+html:not([data-theme]) button.ghost,html:not([data-theme]) .btn.ghost{
+  background:var(--dg-card);border:1px solid var(--dg-line);color:var(--dg-sky2);
+  backdrop-filter:blur(var(--dg-blur));-webkit-backdrop-filter:blur(var(--dg-blur));
+}
+html:not([data-theme]) .err,html:not([data-theme]) .ok,html:not([data-theme]) .note{
+  border-radius:var(--dg-radius);
+}
+html:not([data-theme]) .bottomnav,html:not([data-theme]) .bottombar{
+  background:rgba(11,18,32,.92);border-top:1px solid var(--dg-line);
+  backdrop-filter:blur(var(--dg-blur));-webkit-backdrop-filter:blur(var(--dg-blur));
+}
+html:not([data-theme]) .kpi{
+  background:var(--dg-card);border:1px solid var(--dg-line);border-radius:18px;
+}
+
+/* ---------- Themed apps: kids/player (hafen = forced default) and
+   trainer (lux) remapped onto the same language. Other saved themes
+   in the kids app stay untouched and selectable. ---------- */
+html[data-theme=hafen],html[data-theme=lux]{
+  --pagebg:var(--dg-bg);--g-bg:var(--dg-bg);--g-surface:var(--dg-card);
+  --g-container:var(--dg-card);--g-container-high:var(--dg-card-hi);
+  --g-text:var(--dg-text);--g-muted:var(--dg-muted);--g-outline:var(--dg-line);
+  --g-primary:var(--dg-sky);--g-focus:var(--dg-sky2);--g-gold:var(--dg-sky2);
+  --sky:var(--dg-sky);--sky2:var(--dg-sky2);
+  --navy:var(--dg-text);--ink:var(--dg-text);--muted:var(--dg-muted);
+  --glass:var(--dg-card);--stroke:var(--dg-line);--shadow:var(--dg-shadow);
+  --grad:var(--dg-sky);--grad-navy:var(--dg-card);
+  --neu-shadow:var(--dg-shadow);--neu-shadow-sm:0 10px 28px rgba(0,0,0,0.32);
+  --neu-inset:inset 0 0 0 1px var(--dg-line);
+}
+html[data-theme=hafen] body,html[data-theme=lux] body{
+  background:radial-gradient(1000px 500px at 80% -10%,var(--dg-glow),transparent),var(--dg-bg);
+  color:var(--dg-text);
+}
+html[data-theme=hafen] body::before,html[data-theme=hafen] body::after,
+html[data-theme=lux] body::before,html[data-theme=lux] body::after{display:none}
+html[data-theme=hafen] header,html[data-theme=lux] header{
+  background:rgba(11,18,32,.92);border-bottom:1px solid var(--dg-line);
+  backdrop-filter:blur(var(--dg-blur));-webkit-backdrop-filter:blur(var(--dg-blur));
+  box-shadow:0 14px 34px rgba(0,0,0,0.35)!important;
+}
+html[data-theme=hafen] header .club,html[data-theme=lux] header .club{color:var(--dg-sky2)}
+html[data-theme=hafen] .headsub,html[data-theme=lux] .headsub{color:var(--dg-muted);opacity:1}
+
+html[data-theme=hafen] .card,html[data-theme=hafen] .datecard,html[data-theme=hafen] .msgcard,
+html[data-theme=hafen] .nextcard,html[data-theme=hafen] .hero,html[data-theme=hafen] .coachcard,
+html[data-theme=hafen] .kidtile,html[data-theme=hafen] .namebtn,html[data-theme=hafen] .avgbox,
+html[data-theme=hafen] .dateitem,html[data-theme=hafen] .msgitem,html[data-theme=hafen] .choice,
+html[data-theme=hafen] .deckcard,html[data-theme=hafen] .eventcard,html[data-theme=hafen] ol.steps li,
+html[data-theme=lux] .card,html[data-theme=lux] .datecard,html[data-theme=lux] .msgcard,
+html[data-theme=lux] .nextcard,html[data-theme=lux] .hero,html[data-theme=lux] .coachcard,
+html[data-theme=lux] .kidtile,html[data-theme=lux] .namebtn,html[data-theme=lux] .avgbox,
+html[data-theme=lux] .dateitem,html[data-theme=lux] .msgitem,html[data-theme=lux] .choice,
+html[data-theme=lux] .deckcard,html[data-theme=lux] .eventcard,html[data-theme=lux] ol.steps li{
+  background:var(--dg-card);border:1px solid var(--dg-line);
+  border-radius:var(--dg-radius);backdrop-filter:blur(var(--dg-blur));
+  -webkit-backdrop-filter:blur(var(--dg-blur));
+  box-shadow:var(--dg-shadow)!important;color:var(--dg-text);
+}
+html[data-theme=hafen] .namegrid .namebtn:nth-child(n),
+html[data-theme=lux] .namegrid .namebtn:nth-child(n){border-color:var(--dg-line)}
+html[data-theme=hafen] .kidtile:active,html[data-theme=hafen] .namebtn:active,
+html[data-theme=lux] .kidtile:active,html[data-theme=lux] .namebtn:active{
+  background:var(--dg-card-hi);border-color:var(--dg-sky);
+}
+html[data-theme=hafen] .nextcard .badge,html[data-theme=lux] .nextcard .badge{
+  background:rgba(56,189,248,.16);border:1px solid var(--dg-line);color:var(--dg-sky2);
+}
+
+html[data-theme=hafen] .bigbtn,html[data-theme=hafen] .btn,
+html[data-theme=lux] .bigbtn,html[data-theme=lux] .btn{
+  background:var(--dg-sky);color:var(--dg-bg);border:1px solid transparent;
+  border-radius:var(--dg-radius);box-shadow:0 14px 34px rgba(56,189,248,.28)!important;
+  min-height:44px;
+}
+html[data-theme=hafen] .bigbtn.sky,html[data-theme=hafen] .bigbtn.navy,
+html[data-theme=hafen] .bigbtn.trainingbig,html[data-theme=hafen] .btn.blue,
+html[data-theme=lux] .bigbtn.sky,html[data-theme=lux] .bigbtn.navy,
+html[data-theme=lux] .bigbtn.trainingbig,html[data-theme=lux] .btn.blue{
+  background:var(--dg-card);color:var(--dg-sky2);border:1px solid var(--dg-line);
+  backdrop-filter:blur(var(--dg-blur));-webkit-backdrop-filter:blur(var(--dg-blur));
+  box-shadow:var(--dg-shadow)!important;
+}
+html[data-theme=hafen] .bigbtn.gamecard,html[data-theme=lux] .bigbtn.gamecard{
+  background:linear-gradient(120deg,#0EA5E9,var(--dg-sky));color:var(--dg-bg);
+  border:1px solid var(--dg-line);
+}
+html[data-theme=hafen] .bigbtn.gamecard small,html[data-theme=lux] .bigbtn.gamecard small{
+  color:rgba(11,18,32,.75);
+}
+html[data-theme=hafen] .btn.grey,html[data-theme=lux] .btn.grey,
+html[data-theme=hafen] .deckbtn.grey,html[data-theme=lux] .deckbtn.grey{
+  background:var(--dg-card);color:var(--dg-text);border:1px solid var(--dg-line);
+}
+html[data-theme=hafen] .deckbtn,html[data-theme=lux] .deckbtn{
+  background:var(--dg-sky);color:var(--dg-bg);box-shadow:none!important;
+}
+html[data-theme=hafen] .deckdot.on,html[data-theme=lux] .deckdot.on{background:var(--dg-sky)}
+html[data-theme=hafen] .deckstep,html[data-theme=lux] .deckstep{color:var(--dg-sky2)}
+
+html[data-theme=hafen] .back,html[data-theme=hafen] .logout,html[data-theme=hafen] .testbtn,
+html[data-theme=hafen] .chip,html[data-theme=hafen] .themeopt,
+html[data-theme=lux] .back,html[data-theme=lux] .logout,html[data-theme=lux] .testbtn,
+html[data-theme=lux] .chip,html[data-theme=lux] .themeopt{
+  background:var(--dg-card);border:1px solid var(--dg-line);color:var(--dg-text);
+  backdrop-filter:blur(var(--dg-blur));-webkit-backdrop-filter:blur(var(--dg-blur));
+  box-shadow:none!important;min-height:44px;
+}
+html[data-theme=hafen] .chip.on,html[data-theme=hafen] .rate button.on,
+html[data-theme=hafen] .attbtns button.on,html[data-theme=hafen] .rsvpbtns button.on,
+html[data-theme=lux] .chip.on,html[data-theme=lux] .rate button.on,
+html[data-theme=lux] .attbtns button.on,html[data-theme=lux] .rsvpbtns button.on{
+  background:var(--dg-sky);color:var(--dg-bg);border-color:transparent;box-shadow:none!important;
+}
+html[data-theme=hafen] .rate button,html[data-theme=hafen] .attbtns button,
+html[data-theme=hafen] .rsvpbtns button,html[data-theme=hafen] .pad button,
+html[data-theme=lux] .rate button,html[data-theme=lux] .attbtns button,
+html[data-theme=lux] .rsvpbtns button,html[data-theme=lux] .pad button{
+  background:var(--dg-card);border:1px solid var(--dg-line);color:var(--dg-text);
+  box-shadow:none!important;min-height:44px;
+}
+html[data-theme=hafen] .pad button{border-radius:18px}
+html[data-theme=hafen] .pad button:active,html[data-theme=lux] .pad button:active{
+  background:var(--dg-card-hi);border-color:var(--dg-sky);
+}
+html[data-theme=hafen] .pad button.fn,html[data-theme=lux] .pad button.fn{color:var(--dg-sky2)}
+html[data-theme=hafen] .pindots span,html[data-theme=lux] .pindots span{
+  background:var(--dg-card);border:1px solid var(--dg-line);box-shadow:none!important;
+}
+html[data-theme=hafen] .pindots span.on,html[data-theme=lux] .pindots span.on{
+  background:var(--dg-sky);border-color:transparent;
+}
+html[data-theme=hafen] .themeopt.on,html[data-theme=lux] .themeopt.on{
+  border-color:var(--dg-sky);box-shadow:0 0 0 3px rgba(56,189,248,.35)!important;
+}
+html[data-theme=hafen] .msgitem.unread,html[data-theme=lux] .msgitem.unread{border-color:var(--dg-sky)}
+html[data-theme=hafen] .testmode,html[data-theme=lux] .testmode{
+  border-color:var(--dg-line);color:var(--dg-sky2);
+}
+html[data-theme=hafen] .stars button.on,html[data-theme=lux] .stars button.on{
+  color:var(--dg-sky);border-color:var(--dg-sky);
+}
+
+html[data-theme=hafen] select,html[data-theme=hafen] input[type=text],
+html[data-theme=hafen] input[type=date],html[data-theme=hafen] input[type=number],
+html[data-theme=hafen] input[type=url],html[data-theme=hafen] input[type=password],
+html[data-theme=hafen] input[type=search],html[data-theme=hafen] textarea,
+html[data-theme=hafen] .fbtext,html[data-theme=hafen] .compose-text,
+html[data-theme=lux] select,html[data-theme=lux] input[type=text],
+html[data-theme=lux] input[type=date],html[data-theme=lux] input[type=number],
+html[data-theme=lux] input[type=url],html[data-theme=lux] input[type=password],
+html[data-theme=lux] input[type=search],html[data-theme=lux] textarea,
+html[data-theme=lux] .fbtext,html[data-theme=lux] .compose-text{
+  background:var(--dg-card);border:1px solid var(--dg-line);color:var(--dg-text);
+  border-radius:var(--dg-radius-ctl);box-shadow:none!important;min-height:44px;
+  color-scheme:dark;
+}
+html[data-theme=hafen] ::placeholder,html[data-theme=lux] ::placeholder{color:var(--dg-muted)}
+
+html[data-theme=hafen] .bottomnav,html[data-theme=lux] .bottomnav{
+  background:rgba(11,18,32,.92)!important;border-top:1px solid var(--dg-line);
+  backdrop-filter:blur(var(--dg-blur));-webkit-backdrop-filter:blur(var(--dg-blur));
+  box-shadow:0 -12px 34px rgba(0,0,0,0.4)!important;
+}
+html[data-theme=hafen] .bottomnav button,html[data-theme=lux] .bottomnav button{
+  color:var(--dg-muted);min-height:44px;
+}
+html[data-theme=hafen] .bottomnav button.on,html[data-theme=lux] .bottomnav button.on{
+  background:rgba(56,189,248,.18);color:var(--dg-sky2);box-shadow:none!important;
+}
