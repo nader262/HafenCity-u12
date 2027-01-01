@@ -3815,6 +3815,32 @@ module.exports = async (req, res) => {
       }
       if (acc && pinLocked(acc)) return json(res, 429, { error: 'locked' });
       if (!acc || acc.pin_hash !== hash || acc.active === false) {
+        /* The club owner is also head coach of the first team, but his
+           PIN lives in trainer_server_pin_v1 (private-link login), not
+           in club_coaches_v1 — so his own PIN was rejected here.
+           Accept it for his name only, with the same lockout record,
+           and issue the same session his private login issues. */
+        const normName = String(name).trim().toLowerCase().replace(/\s+/g, ' ');
+        if ((normName === 'nader' || normName === 'nader alsrraj') &&
+            /^[a-f0-9]{64}$/.test(hash)) {
+          const pinRec = await sbGet('trainer_server_pin_v1');
+          if (pinRec && pinRec.hash) {
+            if (pinLocked(pinRec)) return json(res, 429, { error: 'locked' });
+            if (pinRec.hash === hash) {
+              if (pinOk(pinRec)) await sbSet('trainer_server_pin_v1', pinRec);
+              const registry = (await sbGet('club_teams_v1')) || [];
+              const teamRow = registry.find((t) => t.slug === DEFAULT_TEAM);
+              return json(res, 200, { ok: true, name: 'Nader Alsrraj',
+                team: DEFAULT_TEAM, role: 'head_coach',
+                lang: pinRec.lang || null,
+                team_name: teamRow ? teamRow.name : '1./2. D-Jugend (U12)',
+                token: sign({ role: 'coach', name: 'Trainer', team: DEFAULT_TEAM,
+                  teams: [DEFAULT_TEAM], roles: ['head_coach', 'club_admin', 'owner'],
+                  sv: accountSv(pinRec), exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+            }
+            pinFail(pinRec); await sbSet('trainer_server_pin_v1', pinRec);
+          }
+        }
         if (acc && acc.active !== false) { pinFail(acc); await sbSet('club_coaches_v1', coaches); }
         return json(res, 401, { error: 'wrong pin' });
       }

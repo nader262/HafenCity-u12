@@ -351,7 +351,7 @@ async function load(){
     if(m.role!=='assistant_coach')keys.push('u12_kasse');
     data=await getKeys(keys);
   }catch(e){
-    if(e.status===403||e.status===401){show('login');return}
+    if(e.status===403||e.status===401){if(!isPreview()){localStorage.removeItem('club_coach_token');localStorage.removeItem('club_coach_meta')}show('login');return}
     show('main');err('mainErr','Laden fehlgeschlagen: '+e.message);return;
   }
   show('main');
@@ -1470,11 +1470,14 @@ $('loginBtn').onclick=async()=>{
   $('loginBtn').disabled=true;err('loginErr','');
   try{
     const d=await api('coach2',{name,pinHash:await pinHash(pin)});
+    sessionStorage.removeItem('club_coach_preview_token');
+    sessionStorage.removeItem('club_coach_preview_meta');
     localStorage.setItem('club_coach_token',d.token);
     localStorage.setItem('club_coach_meta',JSON.stringify({name:d.name,team:d.team,team_name:d.team_name,role:d.role}));
     await HC_I18N.setUser(d.name,d.lang);
     await load();
-  }catch(e){err('loginErr',e.status===403?'Dein Team ist aktuell gesperrt. Bitte Clubleitung fragen.'
+  }catch(e){err('loginErr',e.status===429?'Zu viele Versuche. Bitte 15 Minuten warten und dann erneut versuchen.'
+    :e.status===403?'Dein Team ist aktuell gesperrt. Bitte Clubleitung fragen.'
     :/wrong/.test(e.message)?'Name oder PIN falsch.':'Login fehlgeschlagen: '+e.message)}
   $('loginBtn').disabled=false;
 };
