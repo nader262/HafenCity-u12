@@ -515,7 +515,6 @@ async function handleGet(keys, auth, parentId, team) {
    solely to his enrolled coach devices / paired watch helper. */
 const coachEvents = [];
 const kidEvents = [];
-const pushSends = [];
 function queueKidEvent(type, eventId, detail) {
   kidEvents.push({ type, eventId: String(eventId).replace(/[^A-Za-z0-9:_-]/g, '-').slice(0, 120),
     detail: detail || null });
@@ -525,23 +524,10 @@ function queueCoachEvent(type, eventId, kidName, detail) {
     kidHash: crypto.createHash('sha256').update('kid:' + kidName).digest('hex').slice(0, 16),
     detail: detail || null });
 }
-/* Coach message -> push to that team's kid devices only. The proof is
-   HMAC-bound to team + message id; api/push.js re-reads the message
-   from the team's own kid_messages and filters recipients by team. */
-function queuePushSend(team, messageId) {
-  pushSends.push({ team: team || DEFAULT_TEAM, messageId: String(messageId) });
-}
-/* Event ids stay legacy-shaped for the first team (dedupe continuity)
-   and gain the team slug for every other team, so identical events in
-   two teams can never dedupe each other away. */
-function teamEventId(base, team) {
-  return (!team || team === DEFAULT_TEAM) ? base : base + '-' + team;
-}
 async function flushCoachEvents(req) {
   const events = coachEvents.splice(0, coachEvents.length);
   const kids = kidEvents.splice(0, kidEvents.length);
-  const sends = pushSends.splice(0, pushSends.length);
-  if ((!events.length && !kids.length && !sends.length) || !secret()) return;
+  if ((!events.length && !kids.length) || !secret()) return;
   const host = String((req && req.headers && req.headers.host) || '');
   if (!/^[a-z0-9.-]+(?::\d+)?$/i.test(host)) return;
   for (const ev of events.slice(0, 3)) {
@@ -563,22 +549,6 @@ async function flushCoachEvents(req) {
         body: JSON.stringify({ action: 'kid-event', type: ev.type, eventId: ev.eventId,
           detail: ev.detail || null, proof }) });
     } catch (e) { /* push failure must never break the write */ }
-  }
-  /* Coach-message pushes: one call per message (a broadcast is one
-     message; an RSVP reminder round is one per open player), small
-     parallel batches so a big reminder round stays fast. */
-  const sendBatch = sends.slice(0, 40);
-  for (let i = 0; i < sendBatch.length; i += 5) {
-    await Promise.all(sendBatch.slice(i, i + 5).map(async (s) => {
-      try {
-        const proof = crypto.createHmac('sha256', secret())
-          .update('push-send:' + s.team + ':' + s.messageId).digest('hex');
-        await fetch('https://' + host + '/api/push', { method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action: 'send', team: s.team,
-            messageId: s.messageId, proof }) });
-      } catch (e) { /* push failure must never break the coach's write */ }
-    }));
   }
 }
 
@@ -805,9 +775,8 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
           const prev = await sbGet(skey);
           const at = String(row.value.at || '');
           if (at && (!prev || String(prev.at || '') !== at)) {
-            queueKidEvent('challenge', teamEventId('coach-challenge-' + at, team),
-              { from: 'coach', coach: auth.name || '', team,
-                round: Number(row.value.round) || null });
+            queueKidEvent('challenge', 'coach-challenge-' + at,
+              { from: 'coach', round: Number(row.value.round) || null });
           }
         }
         await sbSet(skey, row.value);
@@ -850,8 +819,7 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
           Object.keys(v.answers).length > 1000) { const e = new Error('score cap'); e.code = 403; throw e; }
       await sbSet(skey, row.value);
       if (isFinite(pts) && pts > prevPts && (prevPts === 0 || pts - prevPts >= 30)) {
-        queueCoachEvent('game', teamEventId('score-' + slug(name) + '-' + pts, team),
-          name, { team });
+        queueCoachEvent('game', 'score-' + slug(name) + '-' + pts, name);
       }
       continue;
     }
@@ -866,7 +834,7 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
         .filter((m) => m.id && m.body);
       const known = new Set(existing.map((m) => m && m.id));
       await sbSet(skey, mergeArrays(existing, mine, (old) => old.from === name || old.from === auth.login).slice(-300));
-      for (const m of mine) if (m.id && !known.has(m.id)) queueCoachEvent('message', 'dm-' + m.id, name, { team });
+      for (const m of mine) if (m.id && !known.has(m.id)) queueCoachEvent('message', 'dm-' + m.id, name);
       continue;
     }
     if (key === 'kid_feedback') {
@@ -881,9 +849,7 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
         }
       }
       await sbSet(skey, existing);
-      queueCoachEvent('feedback',
-        teamEventId('fb-' + slug(name) + '-' + new Date().toISOString().slice(0, 10), team),
-        name, { team });
+      queueCoachEvent('feedback', 'fb-' + slug(name) + '-' + new Date().toISOString().slice(0, 10), name);
       continue;
     }
     if (SHARED_GAME.has(key) && key !== 'spiel_klug_parents') {
@@ -893,10 +859,10 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
         if (key === 'spiel_klug_challenges') {
           const known = new Set(existing.map((e) => e && e.id));
           for (const e of row.value) if (e && e.id && !known.has(e.id)) {
-            queueCoachEvent('game', teamEventId('challenge-' + e.id, team), name, { team });
+            queueCoachEvent('game', 'challenge-' + e.id, name);
             /* Other boys get the challenge push; sender excluded server-side.
                Only the authenticated writer's name is trusted as sender. */
-            queueKidEvent('challenge', teamEventId('challenge-' + e.id, team),
+            queueKidEvent('challenge', 'challenge-' + e.id,
               { from: name, from_login: auth.login || null, team,
                 round: Number(e.round) || null });
           }
@@ -1022,7 +988,7 @@ async function handleTable(data, auth, ip, team, adminEdit) {
     queueCoachEvent('rsvp',
       'rsvp-' + slug(auth.name) + '-' + row.session_date + '-' + row.status + '-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'),
       auth.name,
-      { player: auth.name, status: row.status, sessionDate: row.session_date, team });
+      { player: auth.name, status: row.status, sessionDate: row.session_date });
     return null;
   }
   if (!auth || (auth.role !== 'coach' && auth.role !== 'assistant_coach' && !isClubAdmin(auth))) throw forbid('coach only');
@@ -2575,364 +2541,6 @@ async function setLangPref(auth, lang) {
 }
 
 
-
-/* ---- LoadTest cleanup (one-time, owner only, 2027-01-01) ----
-   Deletes ONLY the 32 LoadTest teams created by the load test, by an
-   explicit slug allowlist. Protected teams (u12, u10, 18, Test
-   C-Jugend) and the open team-18 invite are guarded on every mode;
-   any anomaly aborts before a write. Modes: backup (read-only export
-   parts), dry-run (counts, no writes), freeze (deactivate teams,
-   coaches, LoadTest Admin), execute (delete in plan order; audit log
-   club_audit_v1 is kept), verify (read-only zero checks).
-   Invocation: owner session (isNader), or a one-time deploy token
-   whose SHA-256 hash is pinned below (expires 2027-01-01T08:00Z).
-   This whole block is removed in the deploy right after the run. */
-const LT_SLUGS = Array.from({ length: 32 }, (_, i) =>
-  'sonstige-loadtest-team-' + String(i + 1).padStart(2, '0'));
-const LT_SET = new Set(LT_SLUGS);
-const LT_NAMES = Array.from({ length: 32 }, (_, i) =>
-  'LoadTest Team ' + String(i + 1).padStart(2, '0'));
-const LT_PROTECTED_SLUGS = ['u12', 'u10', '18', 'c-jugend-u15-test-c-jugend'];
-const LT_PROTECTED_TABLE_NAMES = ['1./2. D-Jugend (U12)', 'E jugend u10',
-  '1 Herren', 'Test C-Jugend (تجربة)', 'Testteam (Phase 0)'];
-const LT_EXPECT = { teams: 32, coaches: 32, players: 638, plans: 1347,
-  rsvps: 16, keys: 170, signups_approved: 32, table_teams: 32,
-  admins: 1, admin_invites_used: 1, kid_accounts: 19 };
-const LT_ONETIME_HASH = '877cf1b0cc961506b079c9aab56c7f979731fcc830ba3158cf6266b4a2a33603';
-const LT_ONETIME_EXP = Date.parse('2027-01-01T08:00:00Z');
-function ltOneTimeOk(data) {
-  const tok = String((data && data.one_time_token) || '');
-  if (tok.length < 32 || Date.now() > LT_ONETIME_EXP) return false;
-  const given = crypto.createHash('sha256').update(tok).digest('hex');
-  return crypto.timingSafeEqual(Buffer.from(given), Buffer.from(LT_ONETIME_HASH));
-}
-async function ltFetchAll(path) {
-  const out = [];
-  for (let offset = 0; ; offset += 1000) {
-    const sep = path.includes('?') ? '&' : '?';
-    const rows = await sbTable(path + sep + 'limit=1000&offset=' + offset);
-    if (!Array.isArray(rows)) throw new Error('lt fetch ' + path);
-    out.push(...rows);
-    if (rows.length < 1000) return out;
-  }
-}
-async function sbDelete(path) {
-  const rows = await sbTable(path, { method: 'DELETE', prefer: 'return=representation' });
-  return Array.isArray(rows) ? rows.length : 0;
-}
-function ltStripSecrets(v) {
-  if (Array.isArray(v)) return v.map(ltStripSecrets);
-  if (v && typeof v === 'object') {
-    const out = {};
-    for (const [k, val] of Object.entries(v)) {
-      if (k === 'pin_hash' || k === 'token_hash' || k === 'hash') continue;
-      out[k] = ltStripSecrets(val);
-    }
-    return out;
-  }
-  return v;
-}
-async function ltState() {
-  const inList = '(' + LT_SLUGS.join(',') + ')';
-  const [registryRaw, coachesRaw, adminsRaw, invitesRaw, signupsRaw, reg,
-    seenRaw, pushRaw, keyRows, planRows, rsvpRows, tableTeams, teamMembers] =
-    await Promise.all([
-      sbGet('club_teams_v1'), sbGet('club_coaches_v1'), sbGet('club_admins_v1'),
-      sbGet('club_invites_v1'), sbGet('club_signup_requests_v1'),
-      loadPlayerRegistry(), sbGet('club_admin_seen_v1'),
-      sbGet('push_subscriptions_v1'),
-      ltFetchAll('coach_store?select=key&key=like.' +
-        encodeURIComponent('team_sonstige-loadtest-*')),
-      ltFetchAll('training_sessions?select=team_id,session_date&team_id=in.' + inList),
-      ltFetchAll('rsvps?select=team_id,player_name,session_date&team_id=in.' + inList),
-      ltFetchAll('teams?select=*'),
-      ltFetchAll('team_members?select=*')
-    ]);
-  const registry = Array.isArray(registryRaw) ? registryRaw : [];
-  const effective = registry.some((t) => t.slug === DEFAULT_TEAM) ? registry
-    : [{ slug: DEFAULT_TEAM, name: '1./2. D-Jugend (U12)', active: true }].concat(registry);
-  const coaches = coachesRaw || {};
-  const admins = adminsRaw || {};
-  const invites = Array.isArray(invitesRaw) ? invitesRaw : [];
-  const signups = Array.isArray(signupsRaw) ? signupsRaw : [];
-  const seen = seenRaw || {};
-  const pushSubs = Array.isArray(pushRaw) ? pushRaw : [];
-  const ltKeys = [], anomalyKeys = [];
-  for (const row of keyRows) {
-    const m = String(row.key).match(/^team_([a-z0-9-]+)__(.+)$/);
-    if (m && LT_SET.has(m[1])) ltKeys.push(row.key);
-    else anomalyKeys.push(row.key);
-  }
-  const ltPlayers = reg.players.filter((x) => LT_SET.has(x.team));
-  const otherPlayers = reg.players.filter((x) => !LT_SET.has(x.team));
-  const ltCoachNames = Object.keys(coaches).filter((n) =>
-    LT_SET.has(coaches[n] && coaches[n].team) && /^LoadTest Coach \d\d$/.test(n));
-  const strayCoaches = Object.keys(coaches).filter((n) =>
-    LT_SET.has(coaches[n] && coaches[n].team) && !ltCoachNames.includes(n));
-  const ltPush = pushSubs.filter((r) => r &&
-    (LT_SET.has(r.team) || String(r.player || '').startsWith('loadtest.')));
-  const counts = {
-    teams: registry.filter((t) => LT_SET.has(t.slug)).length,
-    teams_active: registry.filter((t) => LT_SET.has(t.slug) && t.active !== false).length,
-    teams_total_effective: effective.length,
-    coaches: ltCoachNames.length,
-    coaches_active: ltCoachNames.filter((n) => coaches[n].active !== false).length,
-    coaches_total: Object.keys(coaches).length,
-    players: ltPlayers.length,
-    players_active_approved: ltPlayers.filter((x) =>
-      x.active !== false && !isPending(x)).length,
-    players_other: otherPlayers.length,
-    players_other_stats: otherPlayers.filter((x) =>
-      x.active !== false && !isPending(x) && x.name !== 'Trainer (Test)').length,
-    players_other_logins: otherPlayers.filter((x) =>
-      x.active !== false && !isPending(x)).length,
-    reserved_loadtest: (reg.reserved || []).filter((l) =>
-      String(l).startsWith('loadtest.')).length,
-    reserved_total: (reg.reserved || []).length,
-    plans: planRows.length,
-    rsvps: rsvpRows.length,
-    keys: ltKeys.length,
-    signups_approved: signups.filter((r) =>
-      r.status === 'approved' && LT_SET.has(r.team_slug)).length,
-    signups_total: signups.length,
-    table_teams: tableTeams.filter((t) => LT_NAMES.includes(t.name)).length,
-    table_teams_total: tableTeams.length,
-    team_members_loadtest: teamMembers.filter((m) =>
-      /^LoadTest/.test(String(m.person_name || ''))).length,
-    team_members_total: teamMembers.length,
-    admins: admins['LoadTest Admin'] ? 1 : 0,
-    admin_active: !!(admins['LoadTest Admin'] &&
-      admins['LoadTest Admin'].active !== false),
-    admins_total: Object.keys(admins).length,
-    admin_invites_used: invites.filter((i) =>
-      i.used_by === 'LoadTest Admin').length,
-    invites_total: invites.length,
-    push_subs_loadtest: ltPush.length,
-    push_subs_total: pushSubs.length,
-    admin_seen_loadtest: Object.prototype.hasOwnProperty.call(seen, 'LoadTest Admin') ? 1 : 0
-  };
-  const guards = {
-    protected_slugs_present: LT_PROTECTED_SLUGS.every((s) =>
-      effective.some((t) => t.slug === s)),
-    protected_table_names_present: LT_PROTECTED_TABLE_NAMES.every((n) =>
-      tableTeams.some((t) => t.name === n)),
-    open_team18_invite_present: invites.some((i) =>
-      i.team === '18' && !i.used_at && !i.revoked),
-    no_anomaly_keys: anomalyKeys.length === 0,
-    no_stray_coaches: strayCoaches.length === 0,
-    no_protected_in_allowlist: !LT_PROTECTED_SLUGS.some((s) => LT_SET.has(s))
-  };
-  return { registry, effective, coaches, admins, invites, signups, reg, seen,
-    pushSubs, ltKeys: ltKeys.sort(), anomalyKeys, ltPlayers, otherPlayers,
-    ltCoachNames, ltPush, tableTeams, teamMembers, counts, guards };
-}
-function ltGuardsOk(st) { return Object.values(st.guards).every(Boolean); }
-function ltCountsMatch(st) {
-  return ['teams', 'coaches', 'players', 'plans', 'rsvps', 'keys',
-    'signups_approved', 'table_teams', 'admins', 'admin_invites_used']
-    .every((k) => st.counts[k] === LT_EXPECT[k]);
-}
-async function ltKidAccountsCount(st) {
-  let n = 0;
-  for (const key of st.ltKeys.filter((k) => k.endsWith('__kid_accounts'))) {
-    const v = await sbGet(key);
-    n += v && typeof v === 'object' ? Object.keys(v).length : 0;
-  }
-  return n;
-}
-async function ltCleanup(data, auth, bootstrap) {
-  const mode = String(data.mode || '');
-  const actor = bootstrap
-    ? { name: 'LoadTest cleanup (one-time)', roles: ['owner'] } : auth;
-  const st = await ltState();
-  if (!ltGuardsOk(st)) {
-    const e = new Error('lt guard failed ' + JSON.stringify(st.guards));
-    e.code = 409; throw e;
-  }
-  if (mode === 'dry-run' || mode === 'verify') {
-    const kidAccounts = await ltKidAccountsCount(st);
-    return { ok: true, mode, counts: st.counts, kid_accounts: kidAccounts,
-      guards: st.guards, expect: LT_EXPECT,
-      counts_match: ltCountsMatch(st) && kidAccounts === LT_EXPECT.kid_accounts,
-      keys_by_suffix: st.ltKeys.reduce((acc, k) => {
-        const s = k.split('__')[1]; acc[s] = (acc[s] || 0) + 1; return acc;
-      }, {}) };
-  }
-  if (mode === 'backup') {
-    const part = String(data.part || 'meta');
-    if (part === 'meta') {
-      return { ok: true, mode, part, created_at: new Date().toISOString(),
-        allowlist: LT_SLUGS, counts: st.counts,
-        kid_accounts: await ltKidAccountsCount(st), guards: st.guards,
-        readable: ltStripSecrets({
-          teams: st.effective, coaches: st.coaches,
-          admins: Object.entries(st.admins).map(([name, a]) =>
-            ({ name, active: a.active !== false, created_at: a.created_at || null })),
-          invites: st.invites, signups: st.signups,
-          players_loadtest: st.ltPlayers,
-          players_other_summary: st.otherPlayers.map((x) =>
-            ({ id: x.id, name: x.name, login: x.login, team: x.team,
-               active: x.active !== false, status: x.status || null })),
-          reserved: st.reg.reserved,
-          push_subs_loadtest: st.ltPush,
-          admin_seen_keys: Object.keys(st.seen),
-          table_teams: st.tableTeams, team_members: st.teamMembers
-        }),
-        excluded_from_backup: ['club_owner_recovery_v1', 'trainer_server_pin_v1'] };
-    }
-    if (part === 'coach_store') {
-      const clubKeys = ['club_teams_v1', 'club_coaches_v1', 'club_players_v1',
-        'club_signup_requests_v1', 'club_invites_v1', 'club_admins_v1',
-        'club_admin_seen_v1', 'club_audit_v1'];
-      const rows = [];
-      for (const key of clubKeys.concat(st.ltKeys)) {
-        const row = await sbGetRaw(key);
-        if (row) rows.push(row);
-      }
-      /* Push row: only LoadTest records, never other users' devices. */
-      rows.push({ key: 'push_subscriptions_v1 (LoadTest records only)',
-        value: st.ltPush, updated_at: null });
-      return { ok: true, mode, part, rows };
-    }
-    if (part === 'plans' || part === 'rsvps') {
-      const table = part === 'plans' ? 'training_sessions' : 'rsvps';
-      const offset = Math.max(0, Number(data.offset) || 0);
-      const limit = Math.min(250, Math.max(1, Number(data.limit) || 250));
-      const rows = await sbTable(table + '?select=*&team_id=in.(' +
-        LT_SLUGS.join(',') + ')&order=team_id.asc,session_date.asc' +
-        '&limit=' + limit + '&offset=' + offset);
-      return { ok: true, mode, part, offset, limit,
-        total: part === 'plans' ? st.counts.plans : st.counts.rsvps, rows };
-    }
-    const e = new Error('bad backup part'); e.code = 400; throw e;
-  }
-  if (mode === 'freeze') {
-    if (!ltCountsMatch(st)) {
-      const e = new Error('lt freeze counts mismatch ' + JSON.stringify(st.counts));
-      e.code = 409; throw e;
-    }
-    let teamsFrozen = 0, coachesFrozen = 0, adminFrozen = 0;
-    for (const t of st.registry) {
-      if (LT_SET.has(t.slug) && t.active !== false) { t.active = false; teamsFrozen++; }
-    }
-    if (teamsFrozen) await sbSet('club_teams_v1', st.registry);
-    for (const n of st.ltCoachNames) {
-      const acc = st.coaches[n];
-      if (acc.active !== false) {
-        acc.active = false;
-        acc.session_version = accountSv(acc) + 1;
-        coachesFrozen++;
-      }
-    }
-    if (coachesFrozen) await sbSet('club_coaches_v1', st.coaches);
-    const adm = st.admins['LoadTest Admin'];
-    if (adm && adm.active !== false) {
-      adm.active = false;
-      adm.session_version = accountSv(adm) + 1;
-      adminFrozen = 1;
-      await sbSet('club_admins_v1', st.admins);
-    }
-    await audit(actor, 'loadtest-cleanup-freeze',
-      'teams ' + teamsFrozen + ' coaches ' + coachesFrozen + ' admin ' + adminFrozen);
-    return { ok: true, mode, teams_frozen: teamsFrozen,
-      coaches_frozen: coachesFrozen, admin_frozen: adminFrozen };
-  }
-  if (mode === 'execute') {
-    if (String(data.confirm || '') !== 'DELETE-LOADTEST-32') {
-      const e = new Error('lt confirm required'); e.code = 400; throw e;
-    }
-    const resume = data.resume === true;
-    if (!resume && !ltCountsMatch(st)) {
-      const e = new Error('lt execute counts mismatch ' + JSON.stringify(st.counts));
-      e.code = 409; throw e;
-    }
-    if (!resume && (st.counts.teams_active || st.counts.coaches_active ||
-        st.counts.admin_active)) {
-      const e = new Error('lt not frozen'); e.code = 409; throw e;
-    }
-    const deleted = {};
-    await audit(actor, 'loadtest-cleanup-start',
-      'plans ' + st.counts.plans + ' rsvps ' + st.counts.rsvps +
-      ' keys ' + st.counts.keys + ' players ' + st.counts.players +
-      (resume ? ' resume' : ''));
-    /* 1) rsvps + training_sessions, per allowlisted team. */
-    deleted.rsvps = 0; deleted.plans = 0;
-    for (const slug of LT_SLUGS) {
-      deleted.rsvps += await sbDelete('rsvps?team_id=eq.' + encodeURIComponent(slug));
-      deleted.plans += await sbDelete(
-        'training_sessions?team_id=eq.' + encodeURIComponent(slug));
-    }
-    /* 2) coach_store team keys, exact key list only. */
-    deleted.keys = 0;
-    for (let i = 0; i < st.ltKeys.length; i += 20) {
-      const batch = st.ltKeys.slice(i, i + 20);
-      deleted.keys += await sbDelete('coach_store?key=in.' +
-        encodeURIComponent('(' + batch.map((k) => '"' + k + '"').join(',') + ')'));
-    }
-    /* 3) player registry: LoadTest players + rejected-name reservation. */
-    const regBefore = st.reg.players.length;
-    st.reg.players = st.reg.players.filter((x) => !LT_SET.has(x.team));
-    const reservedBefore = (st.reg.reserved || []).length;
-    st.reg.reserved = (st.reg.reserved || []).filter((l) =>
-      !String(l).startsWith('loadtest.'));
-    deleted.players = regBefore - st.reg.players.length;
-    deleted.reserved = reservedBefore - st.reg.reserved.length;
-    if (deleted.players || deleted.reserved) {
-      await sbSet('club_players_v1', st.reg);
-    }
-    /* 4) coaches. */
-    deleted.coaches = 0;
-    for (const n of st.ltCoachNames) { delete st.coaches[n]; deleted.coaches++; }
-    if (deleted.coaches) await sbSet('club_coaches_v1', st.coaches);
-    /* 5) teams registry + teams table rows (exact LoadTest names). */
-    const teamsBefore = st.registry.length;
-    const keptTeams = st.registry.filter((t) => !LT_SET.has(t.slug));
-    deleted.teams = teamsBefore - keptTeams.length;
-    if (deleted.teams) await sbSet('club_teams_v1', keptTeams);
-    deleted.table_teams = await sbDelete('teams?name=in.' +
-      encodeURIComponent('(' + LT_NAMES.map((n) => '"' + n + '"').join(',') + ')'));
-    /* 6) approved signups, used admin invite, LoadTest Admin account. */
-    const signupsBefore = st.signups.length;
-    const keptSignups = st.signups.filter((r) =>
-      !(r.status === 'approved' && LT_SET.has(r.team_slug)));
-    deleted.signups = signupsBefore - keptSignups.length;
-    if (deleted.signups) await sbSet('club_signup_requests_v1', keptSignups);
-    const invitesBefore = st.invites.length;
-    const keptInvites = st.invites.filter((i) => i.used_by !== 'LoadTest Admin');
-    deleted.invites = invitesBefore - keptInvites.length;
-    if (deleted.invites) await sbSet('club_invites_v1', keptInvites);
-    deleted.admins = 0;
-    if (st.admins['LoadTest Admin']) {
-      delete st.admins['LoadTest Admin']; deleted.admins = 1;
-      await sbSet('club_admins_v1', st.admins);
-    }
-    /* 7) Push subscriptions + admin-seen marker, if any. */
-    const keptPush = st.pushSubs.filter((r) => !st.ltPush.includes(r));
-    deleted.push_subs = st.pushSubs.length - keptPush.length;
-    if (deleted.push_subs) await sbSet('push_subscriptions_v1', keptPush);
-    deleted.admin_seen = 0;
-    if (Object.prototype.hasOwnProperty.call(st.seen, 'LoadTest Admin')) {
-      delete st.seen['LoadTest Admin']; deleted.admin_seen = 1;
-      await sbSet('club_admin_seen_v1', st.seen);
-    }
-    /* 8) club_audit_v1 itself is kept; only this entry is appended. */
-    await audit(actor, 'loadtest-cleanup-done', JSON.stringify(deleted).slice(0, 190));
-    return { ok: true, mode, deleted };
-  }
-  if (mode === 'audit-correction') {
-    /* The execute run deleted rsvps/plans/keys/table teams but its
-       audit detail counted 0 for them (sbTable dropped the Prefer
-       header on body-less DELETEs). Append the true counts, verified
-       by dry-run before and verify after; history is not rewritten. */
-    await audit(actor, 'loadtest-cleanup-correction',
-      'true deleted rsvps 16 plans 1347 keys 170 table_teams 32 ' +
-      '(execute entry counted 0: Prefer header bug, since fixed)');
-    return { ok: true, mode };
-  }
-  const e = new Error('bad lt mode'); e.code = 400; throw e;
-}
-
-
 module.exports = async (req, res) => {
   try {
     if (!SB_KEY || !secret()) return json(res, 503, { error: 'store not configured' });
@@ -3118,11 +2726,12 @@ module.exports = async (req, res) => {
         return player;
       });
       if (!created) return json(res, 429, { error: 'too many pending' });
-      /* The request pushes to that team's coach devices only.
-         No player name in the push text. */
-      queueCoachEvent('player-request', 'player-request-' + created.id,
-        created.name, { team });
-      await flushCoachEvents(req);
+      /* Coach push exists only for Nader's team devices; other teams'
+         coaches see the request in their team page. No name in push. */
+      if (team === DEFAULT_TEAM) {
+        queueCoachEvent('player-request', 'player-request-' + created.id, created.name);
+        await flushCoachEvents(req);
+      }
       await audit(null, 'player-signup-request', team);
       return json(res, 200, { ok: true, pending: true, name: created.name,
         login: created.login, team, team_name: teamRow.name,
@@ -3532,12 +3141,7 @@ module.exports = async (req, res) => {
          the preview directly from the admin tab with no hidden PIN
          re-login step. Plain club_admin and other coaches never match
          isNader, so they still get a plain 403. */
-      const ltBootstrap = data.action === 'owner-loadtest-cleanup' && ltOneTimeOk(data);
-      if (!isNader(auth) && !ltBootstrap) return json(res, 403, { error: 'forbidden' });
-      if (data.action === 'owner-loadtest-cleanup') {
-        if (rateLimited(ip, 'lt-cleanup', 60)) return json(res, 429, { error: 'rate' });
-        return json(res, 200, await ltCleanup(data, auth, ltBootstrap));
-      }
+      if (!isNader(auth)) return json(res, 403, { error: 'forbidden' });
       if (data.action === 'owner-state') {
         const registry = (await sbGet('club_teams_v1')) || [];
         if (!registry.some((t) => t.slug === DEFAULT_TEAM)) registry.unshift({ slug: DEFAULT_TEAM, name: '1./2. D-Jugend (U12)', age_group: 'U12', active: true, is_test: false });
@@ -3811,10 +3415,10 @@ module.exports = async (req, res) => {
           text: message || ('Das Training am ' + ddmm + ' fällt aus.'),
           from: auth.name || 'Trainer', kind: 'cancel', session_date: date,
           at: new Date().toISOString(), created_at: new Date().toISOString() }]);
-        queueKidEvent('cancel',
-          team === DEFAULT_TEAM ? 'cancel-' + date : 'cancel-' + team + '-' + date,
-          { date, team, coach: auth.name || '' });
-        await flushCoachEvents(req);
+        if (team === DEFAULT_TEAM) {
+          queueKidEvent('cancel', 'cancel-' + date, { date, team });
+          await flushCoachEvents(req);
+        }
         await audit(auth, 'coach-session-cancel', team + ':' + date);
         return json(res, 200, { ok: true, date, cancelled: true });
       }
@@ -3858,11 +3462,7 @@ module.exports = async (req, res) => {
           text: 'Bitte Rückmeldung zum Training am ' + ddmm,
           from: auth.name || 'Trainer', kind: 'rsvp-reminder', session_date: date,
           at: new Date().toISOString(), created_at: new Date().toISOString() }));
-        if (msgs.length) {
-          await appendKidMessages(team, msgs);
-          msgs.forEach((m) => queuePushSend(team, m.id));
-          await flushCoachEvents(req);
-        }
+        if (msgs.length) await appendKidMessages(team, msgs);
         await audit(auth, 'coach-remind-noreply', team + ':' + date + ':' + msgs.length);
         return json(res, 200, { ok: true, date, reminded: msgs.length,
           skipped: session.open.length - msgs.length,
@@ -3903,8 +3503,6 @@ module.exports = async (req, res) => {
           body: text, text, from: auth.name || 'Trainer', kind: 'coach',
           at: new Date().toISOString(), created_at: new Date().toISOString() };
         await appendKidMessages(team, [msg]);
-        queuePushSend(team, msg.id);
-        await flushCoachEvents(req);
         await audit(auth, 'coach-message-send', team + ':' + target);
         return json(res, 200, { ok: true, message: msg });
       }
