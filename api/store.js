@@ -67,6 +67,34 @@ function isOwner(auth) {
    Issued only by owner-coach-preview below; never carries owner/admin
    roles, so every owner/admin action answers it a plain 403. */
 function isPreview(auth) { return !!(auth && auth.preview === true); }
+/* Coach/admin session revocation: every account carries session_version;
+   tokens carry sv at issue. Owner reset/revoke/disable/move/delete bumps
+   or removes it, so already-issued tokens die on their next request.
+   Legacy tokens without sv count as 0 and keep working until a bump. */
+function accountSv(acc) { return Number(acc && acc.session_version) || 0; }
+async function revalidateAuth(auth) {
+  if (!auth || isOwner(auth)) return auth;
+  if (auth.role === 'club_admin') {
+    const admins = (await sbGet('club_admins_v1')) || {};
+    const acc = admins[auth.name];
+    if (!acc || acc.active === false || accountSv(acc) !== (Number(auth.sv) || 0)) return null;
+    return auth;
+  }
+  if ((auth.role === 'coach' || auth.role === 'assistant_coach') && auth.name && auth.name !== 'Trainer') {
+    const coaches = (await sbGet('club_coaches_v1')) || {};
+    const acc = coaches[auth.name];
+    if (!acc || acc.active === false) return null;
+    if (isPreview(auth)) {
+      /* Owner preview stays bound to the coach's current team/role. */
+      if (acc.team !== auth.team || acc.role !== (auth.roles || [])[0]) return null;
+      return auth;
+    }
+    if (accountSv(acc) !== (Number(auth.sv) || 0)) return null;
+    if (acc.team !== auth.team) return null;
+    return auth;
+  }
+  return auth;
+}
 /* Nader's own session: new tokens carry owner; his pre-owner saved
    session (coach + club_admin on the first team) keeps working for his
    personal keys until he re-logs in. A standalone club_admin (role
@@ -1713,6 +1741,7 @@ module.exports = async (req, res) => {
     /* A pending-signup status token is never a session: as an auth
        header it counts as anonymous everywhere. */
     if (auth && auth.role === 'pending') auth = null;
+    auth = await revalidateAuth(auth);
     if (isPreview(auth) && !['get','coach-rsvps','coach-drills','coach-game-dashboard','team-players','player-requests'].includes(data.action)) {
       return json(res, 403, { error: 'preview read-only' });
     }
@@ -2103,7 +2132,7 @@ module.exports = async (req, res) => {
         await sbSet('club_invites_v1', invites);
         await audit({ name, role: 'club_admin' }, 'admin-account-created', name);
         return json(res, 200, { ok: true, name, role: 'club_admin',
-          token: sign({ role: 'club_admin', name, team: null, teams: [], roles: ['club_admin'],
+          token: sign({ role: 'club_admin', name, team: null, teams: [], roles: ['club_admin'], sv: 0,
             exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
       }
       const registry = (await sbGet('club_teams_v1')) || [];
@@ -2120,7 +2149,7 @@ module.exports = async (req, res) => {
       return json(res, 200, { ok: true, name, team: invite.team, role: invite.role,
         team_name: teamRow ? teamRow.name : invite.team,
         token: sign({ role: invite.role === 'assistant_coach' ? 'assistant_coach' : 'coach',
-          name, team: invite.team, teams: [invite.team], roles: [invite.role],
+          name, team: invite.team, teams: [invite.team], roles: [invite.role], sv: 0,
           exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
     }
     if (data.action === 'coach2') {
@@ -2136,7 +2165,7 @@ module.exports = async (req, res) => {
       return json(res, 200, { ok: true, name, team: acc.team, role: acc.role,
         team_name: teamRow ? teamRow.name : acc.team,
         token: sign({ role: acc.role === 'assistant_coach' ? 'assistant_coach' : 'coach',
-          name, team: acc.team, teams: [acc.team], roles: [acc.role],
+          name, team: acc.team, teams: [acc.team], roles: [acc.role], sv: accountSv(acc),
           exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
     }
 
@@ -2148,7 +2177,7 @@ module.exports = async (req, res) => {
       const acc = admins[name];
       if (!acc || acc.pin_hash !== hash || acc.active === false) return json(res, 401, { error: 'wrong pin' });
       return json(res, 200, { ok: true, name, role: 'club_admin',
-        token: sign({ role: 'club_admin', name, team: null, teams: [], roles: ['club_admin'],
+        token: sign({ role: 'club_admin', name, team: null, teams: [], roles: ['club_admin'], sv: accountSv(acc),
           exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
     }
     /* ---- Owner (Nader only, hidden) ----
@@ -2200,6 +2229,68 @@ module.exports = async (req, res) => {
             name, team: acc.team, teams: [acc.team], roles: [acc.role],
             preview: true, exp: Date.now() + 30 * 60 * 1000 }) });
       }
+      if (data.action.startsWith('owner-coach-') && data.action !== 'owner-coach-preview') {
+        /* Full control over coach accounts, owner session only (the
+           owner- gate above already answered everyone else a plain
+           403). Nader's own account is not in club_coaches_v1 and is
+           additionally name-protected here. Every action is audited
+           with before/after; a reset PIN itself is never logged. */
+        const name = String(data.name || '').trim();
+        if (!name || name === 'Nader Alsrraj' || name === 'Trainer')
+          return json(res, 403, { error: 'forbidden' });
+        const coaches = (await sbGet('club_coaches_v1')) || {};
+        const acc = coaches[name];
+        if (!acc) return json(res, 404, { error: 'coach not found' });
+        const before = acc.team + ':' + acc.role + ':' + (acc.active !== false);
+        if (data.action === 'owner-coach-set-active') {
+          acc.active = data.active !== false;
+          if (!acc.active) acc.session_version = accountSv(acc) + 1;
+          acc.updated_at = new Date().toISOString();
+          await sbSet('club_coaches_v1', coaches);
+          await audit(auth, 'owner-coach-set-active', name + ' ' + before + ' -> ' + acc.team + ':' + acc.role + ':' + acc.active);
+          return json(res, 200, { ok: true, name, active: acc.active });
+        }
+        if (data.action === 'owner-coach-revoke-sessions') {
+          acc.session_version = accountSv(acc) + 1;
+          acc.updated_at = new Date().toISOString();
+          await sbSet('club_coaches_v1', coaches);
+          await audit(auth, 'owner-coach-revoke-sessions', name + ' ' + before);
+          return json(res, 200, { ok: true, name });
+        }
+        if (data.action === 'owner-coach-reset-pin') {
+          const pin = String(crypto.randomInt(100000, 1000000));
+          acc.pin_hash = crypto.createHash('sha256').update('u12team:' + pin).digest('hex');
+          acc.session_version = accountSv(acc) + 1;
+          acc.updated_at = new Date().toISOString();
+          await sbSet('club_coaches_v1', coaches);
+          await audit(auth, 'owner-coach-reset-pin', name + ' ' + before);
+          return json(res, 200, { ok: true, name, pin });
+        }
+        if (data.action === 'owner-coach-update') {
+          const team = String(data.team || '');
+          const role = String(data.role || '');
+          if (role !== 'head_coach' && role !== 'assistant_coach')
+            return json(res, 400, { error: 'bad role' });
+          const registry = (await sbGet('club_teams_v1')) || [];
+          if (team !== DEFAULT_TEAM && !registry.some((t) => t.slug === team))
+            return json(res, 400, { error: 'bad team' });
+          acc.team = team; acc.role = role;
+          acc.session_version = accountSv(acc) + 1;
+          acc.updated_at = new Date().toISOString();
+          await sbSet('club_coaches_v1', coaches);
+          await audit(auth, 'owner-coach-update', name + ' ' + before + ' -> ' + team + ':' + role + ':' + (acc.active !== false));
+          return json(res, 200, { ok: true, name, team, role });
+        }
+        if (data.action === 'owner-coach-delete') {
+          if (data.confirm2 !== true || String(data.confirm_name || '').trim() !== name)
+            return json(res, 400, { error: 'confirm name' });
+          delete coaches[name];
+          await sbSet('club_coaches_v1', coaches);
+          await audit(auth, 'owner-coach-delete', name + ' ' + before);
+          return json(res, 200, { ok: true, name, deleted: true });
+        }
+        return json(res, 400, { error: 'unknown action' });
+      }
       if (data.action === 'owner-admin-invite-create') {
         const invites = (await sbGet('club_invites_v1')) || [];
         const token = crypto.randomBytes(24).toString('base64url');
@@ -2218,6 +2309,7 @@ module.exports = async (req, res) => {
         const acc = admins[String(data.name || '')];
         if (!acc) return json(res, 404, { error: 'not found' });
         acc.active = data.active !== false;
+        if (!acc.active) acc.session_version = accountSv(acc) + 1;
         await sbSet('club_admins_v1', admins);
         await audit(auth, 'admin-set-active', String(data.name) + ':' + acc.active);
         return json(res, 200, { ok: true, name: data.name, active: acc.active });
@@ -2298,7 +2390,9 @@ module.exports = async (req, res) => {
         const coaches = (await sbGet('club_coaches_v1')) || {};
         const acc = coaches[String(data.name || '')];
         if (!acc) return json(res, 404, { error: 'coach not found' });
-        acc.active = data.active !== false; await sbSet('club_coaches_v1', coaches);
+        acc.active = data.active !== false;
+        if (!acc.active) acc.session_version = accountSv(acc) + 1;
+        await sbSet('club_coaches_v1', coaches);
         await audit(auth, 'coach-set-active', String(data.name) + ':' + acc.active);
         return json(res, 200, { ok: true, name: data.name, active: acc.active });
       }

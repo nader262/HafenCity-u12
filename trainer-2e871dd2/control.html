@@ -51,6 +51,11 @@ label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
 .nav{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
 .nav a{display:flex;align-items:center;justify-content:center;min-height:44px;background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);color:#7DD3FC;text-decoration:none;font-weight:800;padding:13px;border-radius:12px;backdrop-filter:blur(14px)}
 .audit{font-size:13px;line-height:1.9}.audit .when{color:#94A3B8}
+.manage{margin-top:14px;border-top:1px solid rgba(148,163,184,0.18);padding-top:4px}
+.confirmbox{background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.4);color:#FBBF24;border-radius:16px;padding:14px;line-height:1.7;margin-top:12px;font-size:14px}
+.pinbox{background:rgba(52,211,153,0.12);border:1px solid rgba(52,211,153,0.4);color:#34D399;border-radius:16px;padding:14px;line-height:1.7;margin-top:12px;text-align:center}
+.pinbox b{font-size:34px;letter-spacing:6px;display:block;direction:ltr}
+[hidden]{display:none!important}
 </style></head><body><div class="wrap">
 
 <section class="screen" id="login">
@@ -133,7 +138,9 @@ let state=null,lastAdminInviteId=null;
 const ACTION_AR={'team-create':'إنشاء فريق','team-set-active':'تفعيل/إيقاف فريق','coach-set-active':'تفعيل/إيقاف مدرب',
 'invite-create':'إنشاء دعوة مدرب','invite-revoke':'إلغاء دعوة','coach-account-created':'حساب مدرب جديد',
 'admin-invite-create':'إنشاء دعوة إدارة','admin-account-created':'حساب إدارة جديد','admin-set-active':'تفعيل/إيقاف إدارة',
-'owner-coach-preview':'معاينة صفحة مدرب','signup-approve':'قبول طلب تسجيل','signup-reject':'رفض طلب تسجيل','admin-edit-write':'تعديل إدارة على فريق','owner-fix':'أداة إصلاح'};
+'owner-coach-preview':'معاينة صفحة مدرب','signup-approve':'قبول طلب تسجيل','signup-reject':'رفض طلب تسجيل','admin-edit-write':'تعديل إدارة على فريق','owner-fix':'أداة إصلاح',
+'owner-coach-set-active':'تفعيل/إيقاف مدرب','owner-coach-reset-pin':'إعادة تعيين PIN مدرب','owner-coach-revoke-sessions':'إنهاء جلسات مدرب',
+'owner-coach-update':'تغيير فريق/دور مدرب','owner-coach-delete':'حذف حساب مدرب'};
 function teamName(slug){const t=(state.teams||[]).find(t=>t.slug===slug);return t?t.name:(slug||'إدارة النادي')}
 async function load(){
   err('mainErr','');ok('mainOk','');
@@ -157,12 +164,31 @@ function render(){
      <span class="pill${t.active===false?' off':''}">${t.active===false?'موقوف':'فعّال'}</span></div></div>`).join('');
   $('coaches').innerHTML=
     `<div class="card"><div class="row"><div><div class="name">نادر السراج</div>
-     <div class="muted">مدرب رئيسي · ${esc(teamName('u12'))}</div></div><span class="pill">فعّال</span></div></div>`
+     <div class="muted">مدرب رئيسي · ${esc(teamName('u12'))} · حسابك محمي من الإيقاف والحذف وتغيير الدور من هنا</div></div><span class="pill">فعّال</span></div></div>`
     +((state.coaches||[]).map(c=>
-    `<div class="card"><div class="row"><div><div class="name">${esc(c.name)}</div>
+    `<div class="card" data-coach-card="${esc(c.name)}"><div class="row"><div><div class="name">${esc(c.name)}</div>
      <div class="muted">${c.role==='assistant_coach'?'مساعد مدرب':'مدرب رئيسي'} · ${esc(teamName(c.team))}</div></div>
      <span class="pill${c.active===false?' off':''}">${c.active===false?'موقوف':'فعّال'}</span></div>
-     ${c.active===false?'':`<button class="ghost" data-coach-preview="${esc(c.name)}">👁 معاينة كمدرب — متل ما بتطلع عندو</button>`}</div>`).join('')
+     ${c.active===false?'':`<button class="ghost" data-coach-preview="${esc(c.name)}">👁 معاينة كمدرب — متل ما بتطلع عندو</button>`}
+     <button class="ghost" data-coach-manage>التحكم بالحساب</button>
+     <div class="manage" hidden>
+       <label>الفريق</label>
+       <select data-coach-team>${(state.teams||[]).map(t=>`<option value="${esc(t.slug)}"${t.slug===c.team?' selected':''}>${esc(t.name)}</option>`).join('')}</select>
+       <label>الدور</label>
+       <select data-coach-role>
+         <option value="head_coach"${c.role!=='assistant_coach'?' selected':''}>مدرب رئيسي</option>
+         <option value="assistant_coach"${c.role==='assistant_coach'?' selected':''}>مساعد مدرب</option>
+       </select>
+       <button data-coach-act="update">حفظ الفريق والدور</button>
+       <div class="grid" style="margin-top:12px">
+         <button class="${c.active===false?'ghost':'danger'}" data-coach-act="toggle">${c.active===false?'تفعيل الحساب':'إيقاف الحساب'}</button>
+         <button class="ghost" data-coach-act="revoke">إنهاء جلساته فوراً</button>
+       </div>
+       <button class="ghost" data-coach-act="reset-pin">إعادة تعيين PIN (عند الضياع)</button>
+       <button class="danger" data-coach-act="delete">حذف الحساب نهائياً</button>
+       <div class="confirmbox" data-confirm hidden></div>
+       <div class="pinbox" data-pinbox hidden></div>
+     </div></div>`).join('')
     ||'<div class="card"><div class="muted">لا مدربون آخرون بعد.</div></div>');
   $('admins').innerHTML=(state.admins||[]).length?(state.admins||[]).map(a=>
     `<div class="card"><div class="row"><div><div class="name">${esc(a.name)}</div>
@@ -191,6 +217,78 @@ function render(){
       const meta=encodeURIComponent(JSON.stringify({name:d.name,team:d.team,team_name:d.team_name,role:d.role}));
       location.href='/trainer-team.html#preview='+encodeURIComponent(d.token)+'&meta='+meta;
     }catch(e){err('mainErr','تعذّرت المعاينة: '+e.message);b.disabled=false}
+  });
+  document.querySelectorAll('[data-coach-manage]').forEach(b=>b.onclick=()=>{
+    const m=b.closest('[data-coach-card]').querySelector('.manage');
+    m.hidden=!m.hidden;b.textContent=m.hidden?'التحكم بالحساب':'إغلاق التحكم';
+  });
+  document.querySelectorAll('[data-coach-act]').forEach(b=>b.onclick=()=>{
+    const card=b.closest('[data-coach-card]'),name=card.dataset.coachCard;
+    const coach=(state.coaches||[]).find(c=>c.name===name)||{};
+    const box=card.querySelector('[data-confirm]');err('mainErr','');ok('mainOk','');
+    const ask=(text,fn,danger)=>{
+      box.hidden=false;
+      box.innerHTML=`<div>${esc(text)}</div><div class="grid" style="margin-top:12px">
+        <button class="${danger?'danger':''}" data-confirm-yes>نعم، نفّذ</button>
+        <button class="ghost" data-confirm-no>إلغاء</button></div>`;
+      box.querySelector('[data-confirm-no]').onclick=()=>{box.hidden=true;box.innerHTML=''};
+      box.querySelector('[data-confirm-yes]').onclick=async ev=>{
+        ev.target.disabled=true;
+        try{await fn();box.hidden=true;box.innerHTML=''}
+        catch(e){err('mainErr','تعذّر: '+e.message);ev.target.disabled=false}
+      };
+      box.scrollIntoView({behavior:'smooth',block:'nearest'});
+    };
+    const act=b.dataset.coachAct;
+    if(act==='update'){
+      const team=card.querySelector('[data-coach-team]').value;
+      const role=card.querySelector('[data-coach-role]').value;
+      if(team===coach.team&&role===coach.role){err('mainErr','ما تغيّر شي: نفس الفريق والدور.');return}
+      ask(`نقل ${name} من ${teamName(coach.team)} (${coach.role==='assistant_coach'?'مساعد':'رئيسي'}) إلى ${teamName(team)} (${role==='assistant_coach'?'مساعد':'رئيسي'})؟ جلساته الحالية بتنتهي فوراً وبيسجل دخول من جديد على فريقه الجديد.`,
+        async()=>{await api('owner-coach-update',{name,team,role});await load();ok('mainOk','تم نقل '+name+' إلى '+teamName(team)+'.')});
+    }else if(act==='toggle'){
+      const toActive=coach.active===false;
+      ask(toActive?`تفعيل حساب ${name}؟ بيقدر يسجل دخول من جديد بـPINه.`
+                  :`إيقاف حساب ${name}؟ ما بيقدر يسجل دخول، وجلساته الحالية بتنتهي فوراً. بيانات فريقه بتبقى.`,
+        async()=>{await api('owner-coach-set-active',{name,active:toActive});await load();
+          ok('mainOk',(toActive?'تم تفعيل ':'تم إيقاف ')+name+'.')},!toActive);
+    }else if(act==='revoke'){
+      ask(`إنهاء كل جلسات ${name} فوراً؟ بينطرد من كل أجهزته وبيسجل دخول من جديد بنفس PINه.`,
+        async()=>{await api('owner-coach-revoke-sessions',{name});await load();ok('mainOk','انتهت جلسات '+name+'.')},true);
+    }else if(act==='reset-pin'){
+      ask(`إعادة تعيين PIN ${name}؟ PINه الحالي بيبطل فوراً وجلساته بتنتهي، وبيطلع PIN جديد مرة وحدة هون لتبعته إلو.`,
+        async()=>{
+          const d=await api('owner-coach-reset-pin',{name});
+          const pinbox=card.querySelector('[data-pinbox]');
+          pinbox.hidden=false;
+          pinbox.innerHTML=`<div>PIN الجديد لـ${esc(name)} — بينعرض مرة وحدة، ابعته إلو هلق:</div><b>${esc(d.pin)}</b>
+            <div class="grid"><button class="ghost" data-pin-copy>نسخ PIN</button>
+            <button class="ghost" data-pin-close>أغلق وحدّث</button></div>`;
+          pinbox.querySelector('[data-pin-copy]').onclick=async ev=>{
+            try{await navigator.clipboard.writeText(d.pin);ev.target.textContent='اننسخ ✓'}
+            catch(e){err('mainErr','انسخ PIN يدوياً من الصندوق.')}};
+          pinbox.querySelector('[data-pin-close]').onclick=()=>load();
+          pinbox.scrollIntoView({behavior:'smooth',block:'nearest'});
+        },true);
+    }else if(act==='delete'){
+      box.hidden=false;
+      box.innerHTML=`<div>حذف حساب ${esc(name)} نهائياً؟ ما بيقدر يسجل دخول بعدها أبداً. فريقه وبياناته بيبقوا، والحساب وحده بينحذف.</div>
+        <label>للتأكيد الثاني اكتب اسم المدرب بالضبط: ${esc(name)}</label>
+        <input data-delete-name autocomplete="off" placeholder="${esc(name)}">
+        <div class="grid" style="margin-top:12px">
+          <button class="danger" data-delete-yes disabled>حذف نهائياً</button>
+          <button class="ghost" data-confirm-no>إلغاء</button></div>`;
+      const input=box.querySelector('[data-delete-name]'),yes=box.querySelector('[data-delete-yes]');
+      input.oninput=()=>{yes.disabled=input.value.trim()!==name};
+      box.querySelector('[data-confirm-no]').onclick=()=>{box.hidden=true;box.innerHTML=''};
+      yes.onclick=async()=>{
+        yes.disabled=true;
+        try{await api('owner-coach-delete',{name,confirm_name:input.value.trim(),confirm2:true});
+          await load();ok('mainOk','انحذف حساب '+name+'. فريقه وبياناته بقوا.')}
+        catch(e){err('mainErr','تعذّر الحذف: '+e.message);yes.disabled=false}
+      };
+      box.scrollIntoView({behavior:'smooth',block:'nearest'});
+    }
   });
   document.querySelectorAll('[data-admin-toggle]').forEach(b=>b.onclick=async()=>{
     b.disabled=true;
