@@ -70,6 +70,9 @@ textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1
 <div class="err" id="mainErr"></div>
 <div class="ok" id="mainOk"></div>
 
+<h2>Anfragen</h2>
+<div class="card" id="requests"><div class="muted">Lädt …</div></div>
+
 <h2>Spieler</h2>
 <div class="card"><div id="roster"></div>
 <div class="muted">Jeder Spieler bekommt automatisch einen eigenen Benutzernamen (z. B. ali.u12) für die Anmeldung mit PIN. Gleicher Name zweimal ist okay – der Benutzername macht den Unterschied.</div>
@@ -178,19 +181,27 @@ async function load(){
   document.querySelectorAll('.write-only').forEach(e=>e.style.display=(m.role==='assistant_coach'||isPreview())?'none':'');
   $('previewBanner').style.display=isPreview()?'block':'none';
   if(isPreview())$('logoutBtn').textContent='إنهاء المعاينة والرجوع لصفحتي';
-  render();loadRsvps();loadDrills();loadGame();
+  render();loadRsvps();loadDrills();loadGame();loadRequests();
 }
 function render(){
   const entries=rosterEntries(data.team_roster);
   const names=entries.map(x=>x.name);
   const dupes=names.filter((n,i)=>names.indexOf(n)!==i);
   $('roster').innerHTML=(entries.length?entries.map(x=>
-    '<div class="row"><div><div class="name">'+esc(x.name)+'</div>'+
+    '<div style="padding:10px 0;border-top:1px solid rgba(125,211,252,0.15)"><div class="row"><div><div class="name">'+esc(x.name)+'</div>'+
     (x.login?'<div class="muted">Benutzername: <b>'+esc(x.login)+'</b></div>':'')+
-    '</div>'+(dupes.includes(x.name)?'<span class="pill warn">Name doppelt</span>':'')+'</div>').join('')
+    '</div>'+(dupes.includes(x.name)?'<span class="pill warn">Name doppelt</span>':'')+'</div>'+
+    (x.login?'<div class="grid write-only" style="margin-top:10px">'+
+      '<button class="ghost" data-copy="'+esc(x.login)+'" data-name="'+esc(x.name)+'">Kopieren</button>'+
+      '<button data-send="'+esc(x.login)+'" data-name="'+esc(x.name)+'">Senden</button></div>':'')+
+    '</div>').join('')
     :'<div class="muted">Noch keine Spieler eingetragen.</div>')+
     (dupes.length?'<div class="note">⚠ Gleicher Name mehrmals: Bitte die Benutzernamen an die Spieler/Eltern weitergeben, damit sich jeder richtig anmeldet.</div>':'');
   $('rosterEdit').value=names.join('\n');
+  const m2=meta();
+  document.querySelectorAll('#roster .write-only').forEach(e=>e.style.display=(m2.role==='assistant_coach'||isPreview())?'none':'');
+  document.querySelectorAll('#roster [data-copy]').forEach(b=>b.onclick=()=>copyLogin(b.dataset.name,b.dataset.copy));
+  document.querySelectorAll('#roster [data-send]').forEach(b=>b.onclick=()=>sendLogin(b.dataset.name,b.dataset.send));
   const plans=Array.isArray(data.u12_plans)?data.u12_plans:[];
   $('plans').innerHTML=plans.length?plans.slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)))
     .map(p=>`<div class="row"><div><div class="name">${esc(p.title||'Training')}</div>
@@ -219,6 +230,68 @@ function render(){
     <div class="muted">${esc(k.note||'')}</div>`;
   $('kasseAmount').value=k.eur!=null?k.eur:'';
   $('kasseNote').value=k.note||'';
+}
+function loginText(name,login){
+  return 'Hallo '+name+'! Dein Benutzername für die Team-App: '+login+'\n'+
+    'Anmelden: '+location.origin+'/\n'+
+    'Gib dort deine eigene PIN ein. Die PIN kennt nur du.';
+}
+async function copyLogin(name,login){
+  try{await navigator.clipboard.writeText(loginText(name,login));
+    ok('mainOk','Benutzername von '+name+' kopiert – bereit zum Einfügen.');}
+  catch(e){err('mainErr','Kopieren ging nicht. Benutzername: '+login);}
+}
+async function sendLogin(name,login){
+  const text=loginText(name,login);
+  if(navigator.share){try{await navigator.share({title:'Team-App Anmeldung',text});return}catch(e){if(e&&e.name==='AbortError')return}}
+  copyLogin(name,login);
+}
+async function loadRequests(){
+  const box=$('requests');const m=meta();
+  try{
+    const d=await api('player-requests',{team:m.team});
+    const list=d.requests||[];
+    if(!list.length){box.innerHTML='<div class="muted">Keine offenen Anfragen. '+
+      'Wenn ein Spieler ein Profil erstellt, erscheint er hier und wartet auf deine Freigabe.</div>';return}
+    box.innerHTML=list.map(x=>{
+      const when=x.requested_at?new Date(x.requested_at).toLocaleString('de-DE',
+        {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+      return '<div style="padding:12px 0;border-top:1px solid rgba(125,211,252,0.15)">'+
+        '<div class="row"><div><div class="name">'+esc(x.name)+'</div>'+
+        '<div class="muted">'+esc(x.team_name||'')+(when?' · '+esc(when):'')+'</div></div>'+
+        (x.duplicate?'<span class="pill warn">Name doppelt</span>':'')+'</div>'+
+        (m.role==='assistant_coach'||isPreview()
+          ?'<div class="muted">Nur der Trainer dieses Teams kann freigeben oder ablehnen.</div>'
+          :'<div class="grid" style="margin-top:10px">'+
+           '<button data-approve="'+esc(x.id)+'" data-name="'+esc(x.name)+'">✓ Annehmen</button>'+
+           '<button class="danger" data-reject="'+esc(x.id)+'" data-name="'+esc(x.name)+'">Ablehnen</button></div>')+
+        '</div>'}).join('')+
+      '<div class="muted">Ablehnen löscht das Konto und die PIN. '+
+      'Kein anderer Trainer sieht diese Anfragen.</div>';
+    box.querySelectorAll('[data-approve]').forEach(b=>b.onclick=()=>decideRequest(b,'approve'));
+    box.querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>decideRequest(b,'reject'));
+  }catch(e){
+    box.innerHTML='<div class="muted">Anfragen konnten nicht geladen werden.</div>';
+  }
+}
+async function decideRequest(btn,decision){
+  const name=btn.dataset.name;
+  if(decision==='reject'&&btn.dataset.armed!=='1'){
+    btn.dataset.armed='1';btn.textContent='Wirklich ablehnen? Konto wird gelöscht';
+    setTimeout(()=>{btn.dataset.armed='';btn.textContent='Ablehnen'},6000);return;
+  }
+  btn.disabled=true;err('mainErr','');ok('mainOk','');
+  try{
+    const d=await api('player-request-decide',{id:btn.dataset.approve||btn.dataset.reject,decision});
+    await load();
+    ok('mainOk',decision==='approve'
+      ?name+' ist freigegeben. Benutzername: '+d.login+' – steht jetzt auch in der Spielerliste.'
+      :'Anfrage von '+name+' abgelehnt. Konto und PIN sind gelöscht.');
+  }catch(e){
+    btn.disabled=false;
+    err('mainErr',e.status===403?'Nur der Trainer dieses Teams kann das entscheiden.'
+      :'Das hat nicht geklappt: '+e.message);
+  }
 }
 async function loadRsvps(){
   try{

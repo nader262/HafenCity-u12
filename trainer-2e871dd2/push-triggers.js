@@ -245,3 +245,159 @@
     obs.observe(document.documentElement, { childList: true, subtree: true });
   }
 })();
+
+/* Player account requests (2027-01-01). Arabic card for Nader: pending
+   self-signups of HIS team only (server enforces it), approve/reject,
+   and his players' login names with copy/send. PINs never appear. */
+(function () {
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function token() {
+    try { return localStorage.getItem('u12_coach_store_token') || ''; } catch (e) { return ''; }
+  }
+  function call(action, extra) {
+    var body = { action: action };
+    Object.keys(extra || {}).forEach(function (k) { body[k] = extra[k]; });
+    return fetch('/api/store', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.json().then(function (j) { return { ok: r.ok, status: r.status, j: j }; });
+    });
+  }
+  function loginText(name, login) {
+    return 'Hallo ' + name + '! Dein Benutzername für die Team-App: ' + login + '\n' +
+      'Anmelden: ' + location.origin + '/\n' +
+      'Gib dort deine eigene PIN ein. Die PIN kennt nur du.';
+  }
+  function render(box, requests, players, note) {
+    var h = '<h3 style="margin-top:0">🧑‍🤝‍🧑 حسابات اللاعبين — قبول المدرب</h3>';
+    if (note) h += '<p><b>' + esc(note) + '</b></p>';
+    h += '<h4>طلبات بانتظار القبول (' + requests.length + ')</h4>';
+    if (!requests.length) {
+      h += '<p>ما في طلبات معلّقة. أي لاعب بيعمل بروفايل لفريقك بيظهر هون، ' +
+        'وما بيقدر يدخل ولا يشوف بيانات الفريق قبل ما تقبله أنت.</p>';
+    }
+    requests.forEach(function (x) {
+      var when = x.requested_at ? new Date(x.requested_at).toLocaleString('de-DE',
+        { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+      h += '<div style="padding:10px 0;border-top:1px solid #26334d"><b>' + esc(x.name) + '</b>' +
+        ' <small>' + esc(x.team_name || '') + (when ? ' · ' + esc(when) : '') +
+        (x.duplicate ? ' · ⚠ Name doppelt (الاسم مكرر)' : '') + '</small>' +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">' +
+        '<button class="btn" data-approve="' + esc(x.id) + '" data-name="' + esc(x.name) + '">✓ قبول</button>' +
+        '<button class="btn" data-reject="' + esc(x.id) + '" data-name="' + esc(x.name) +
+        '" style="background:#7a1f1f">رفض</button></div></div>';
+    });
+    h += '<p><small>الرفض بيحذف الحساب وPIN، واسم الدخول بيبقى محجوزاً ما بينورث. ' +
+      'مدرب أي فريق تاني ما بيشوف طلبات فريقك ولا بيقدر يقبلها.</small></p>';
+    h += '<h4>أسماء دخول لاعبيك</h4>';
+    if (!players.length) h += '<p>ما قدرت أحمّل قائمة اللاعبين.</p>';
+    players.forEach(function (x) {
+      h += '<div style="padding:8px 0;border-top:1px solid #26334d"><b>' + esc(x.name) + '</b>' +
+        '<br><small dir="ltr">' + esc(x.login) + '</small>' +
+        (x.registered ? ' <small>· PIN محطوطة ✓</small>' : ' <small>· لسا ما حط PIN</small>') +
+        '<div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px">' +
+        '<button class="btn" data-copy="' + esc(x.login) + '" data-name="' + esc(x.name) + '">Kopieren نسخ</button>' +
+        '<button class="btn" data-send="' + esc(x.login) + '" data-name="' + esc(x.name) + '">Senden إرسال</button>' +
+        '</div></div>';
+    });
+    h += '<p><small>النص الجاهز فيه اسم الدخول ورابط الدخول وتذكير إنو PINه هو — ' +
+      'PIN ما بتظهر ولا بتنبعت أبداً.</small></p><div id="pa-msg"></div>';
+    box.innerHTML = h;
+    function msg(t) { var m = box.querySelector('#pa-msg'); if (m) m.innerHTML = '<p>' + esc(t) + '</p>'; }
+    box.querySelectorAll('[data-approve]').forEach(function (b) {
+      b.addEventListener('click', function () { decide(box, b, 'approve'); });
+    });
+    box.querySelectorAll('[data-reject]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        if (b.dataset.armed !== '1') {
+          b.dataset.armed = '1';
+          b.textContent = 'متأكد؟ بينحذف الحساب وPIN';
+          setTimeout(function () { b.dataset.armed = ''; b.textContent = 'رفض'; }, 6000);
+          return;
+        }
+        decide(box, b, 'reject');
+      });
+    });
+    box.querySelectorAll('[data-copy]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var text = loginText(b.dataset.name, b.dataset.copy);
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            msg('اننسخ نص اسم دخول ' + b.dataset.name + ' — جاهز للصق.');
+          }).catch(function () { msg('ما زبط النسخ. اسم الدخول: ' + b.dataset.copy); });
+        } else msg('ما زبط النسخ. اسم الدخول: ' + b.dataset.copy);
+      });
+    });
+    box.querySelectorAll('[data-send]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        var text = loginText(b.dataset.name, b.dataset.send);
+        if (navigator.share) {
+          navigator.share({ title: 'Team-App Anmeldung', text: text }).catch(function () {});
+        } else if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(text).then(function () {
+            msg('اننسخ النص — الصقه وابعته لـ' + b.dataset.name + '.');
+          }).catch(function () { msg('ما زبط النسخ. اسم الدخول: ' + b.dataset.send); });
+        }
+      });
+    });
+  }
+  function decide(box, btn, decision) {
+    btn.disabled = true;
+    call('player-request-decide', { id: btn.dataset.approve || btn.dataset.reject, decision: decision })
+      .then(function (res) {
+        if (res.ok && res.j && res.j.ok) {
+          load(box, decision === 'approve'
+            ? '✅ انقبل ' + btn.dataset.name + ' وصار يقدر يدخل بـPINه. اسم دخوله: ' + res.j.login
+            : 'انرفض طلب ' + btn.dataset.name + ' وانحذف الحساب وPIN.');
+        } else {
+          btn.disabled = false;
+          load(box, 'ما زبط القرار. سجّل دخولك كمدرب من جديد وجرّب.');
+        }
+      }).catch(function () {
+        btn.disabled = false;
+        load(box, 'ما زبط القرار. تحقق من الإنترنت.');
+      });
+  }
+  function load(box, note) {
+    Promise.all([
+      call('player-requests', { team: 'u12' }),
+      call('team-players', { team: 'u12' })
+    ]).then(function (res) {
+      var requests = (res[0].ok && res[0].j && res[0].j.requests) || [];
+      var players = (res[1].ok && res[1].j && res[1].j.players) || [];
+      render(box, requests, players, note || '');
+    }).catch(function () {
+      box.innerHTML = '<h3 style="margin-top:0">🧑‍🤝‍🧑 حسابات اللاعبين — قبول المدرب</h3>' +
+        '<p>ما قدرت أحمّل الطلبات. تحقق من الإنترنت وسجّل دخولك كمدرب.</p>';
+    });
+  }
+  function inject() {
+    if (document.getElementById('player-approval-card')) return true;
+    var anchor = document.getElementById('club-admin-card') ||
+      document.getElementById('cancel-session-card');
+    if (!anchor || !anchor.parentElement) return false;
+    var box = document.createElement('div');
+    box.className = 'card';
+    box.id = 'player-approval-card';
+    box.setAttribute('dir', 'rtl');
+    box.innerHTML = '<h3 style="margin-top:0">🧑‍🤝‍🧑 حسابات اللاعبين — قبول المدرب</h3><p>عم نحمّل…</p>';
+    anchor.parentElement.insertBefore(box, anchor.nextSibling);
+    load(box, '');
+    return true;
+  }
+  var tries = 0;
+  var timer = setInterval(function () {
+    tries++;
+    if (inject() || tries > 600) clearInterval(timer);
+  }, 1000);
+  if (window.MutationObserver) {
+    var obs = new MutationObserver(function () { inject(); });
+    obs.observe(document.documentElement, { childList: true, subtree: true });
+  }
+})();

@@ -205,16 +205,18 @@ const COACH_TITLE = {
   feedback: 'HafenCity U12 — إجابة بعد التمرين',
   rsvp: 'HafenCity U12 — رد حضور جديد',
   game: 'HafenCity U12 — نشاط بلعبة التكتيك',
-  test: 'HafenCity U12 — اختبار إشعارات المدرب'
+  test: 'HafenCity U12 — اختبار إشعارات المدرب',
+  'player-request': 'HafenCity U12 — طلب حساب لاعب جديد'
 };
 const COACH_TEXT = {
   message: 'أحد لاعبي فريقك بعتلك رسالة. افتح تطبيق المدرب لقراءتها.',
   feedback: 'أحد لاعبي فريقك جاوب على أسئلة ما بعد التمرين.',
   rsvp: 'أحد لاعبي فريقك رد على حضور التمرين الجاي.',
   game: 'أحد لاعبي فريقك لعب بلعبة التكتيك Spiel klug.',
-  test: 'هاد إشعار اختبار طلبتو أنت من تطبيق المدرب، والإشعارات شغالة.'
+  test: 'هاد إشعار اختبار طلبتو أنت من تطبيق المدرب، والإشعارات شغالة.',
+  'player-request': 'في لاعب عمل بروفايل وبانتظار قبولك. افتح تطبيق المدرب لقبول الطلب أو رفضه.'
 };
-const COACH_THROTTLE_MS = { message: 2 * 60000, feedback: 10 * 60000, rsvp: 0, game: 6 * 3600000, test: 60000 };
+const COACH_THROTTLE_MS = { message: 2 * 60000, feedback: 10 * 60000, rsvp: 0, game: 6 * 3600000, test: 60000, 'player-request': 0 };
 function coachNotification(type, detail) {
   if (type === 'rsvp' && detail && PLAYERS.includes(detail.player) &&
       ['zusage', 'absage'].includes(detail.status) &&
@@ -495,7 +497,7 @@ module.exports = async (req, res) => {
     if (data.action === 'coach-event') {
       const type = String(data.type || '');
       const eventId = String(data.eventId || '');
-      if (!['message', 'rsvp', 'game', 'feedback'].includes(type) || !/^[A-Za-z0-9:_-]{4,120}$/.test(eventId)) {
+      if (!['message', 'rsvp', 'game', 'feedback', 'player-request'].includes(type) || !/^[A-Za-z0-9:_-]{4,120}$/.test(eventId)) {
         return json(res, 400, { error: 'bad event' });
       }
       const detail = data.detail || null;

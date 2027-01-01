@@ -39,7 +39,7 @@ function storeCall(data){
  var headers={'Content-Type':'application/json'};var t=storeToken();
  if(t)headers['Authorization']='Bearer '+t;
  return fetch('/api/store',{method:'POST',headers:headers,body:JSON.stringify(data)}).then(function(r){
-  return r.text().then(function(x){var j=x?JSON.parse(x):null;if(!r.ok)throw new Error('HTTP '+r.status);return j})});
+  return r.text().then(function(x){var j=x?JSON.parse(x):null;if(!r.ok){var e=new Error('HTTP '+r.status);e.status=r.status;e.body=j;throw e}return j})});
 }
 function storeRoute(path,opts){
  opts=opts||{};
@@ -606,7 +606,7 @@ function trainingDates(){
 
 /* ================= Navigation with history stack ================= */
 var me=lsGet('u12kids_session',null);
-if(me&&PLAYERS.indexOf(me)<0&&me!==TEST_NAME){me=null;lsDel('u12kids_session')}
+if(me&&PLAYERS.indexOf(me)<0&&me!==TEST_NAME&&!(lsGet('u12kids_saved_login',null)&&lsGet('u12kids_saved_login',null).name===me)){me=null;lsDel('u12kids_session')}
 if(me&&!storeToken()){me=null;lsDel('u12kids_session')}
 var _wantMessages=/[?&]nachrichten=1/.test(location.search);
 var stack=(function(){
@@ -654,7 +654,7 @@ window.addEventListener('popstate',function(ev){
  if(!st||!st.u12nav||!Array.isArray(st.stack)||!st.stack.length)return;
  _histDepth=st.depth||0;_histPop=true;
  var snap=st.stack.map(function(e){return {name:e.name,param:e.param||null,scroll:e.scroll||0}});
- if(!me&&snap[snap.length-1].name!=='who'&&snap[snap.length-1].name!=='pin')snap=[{name:'who',param:null,scroll:0}];
+ if(!me&&['who','pin','signup','waiting'].indexOf(snap[snap.length-1].name)<0)snap=[{name:'who',param:null,scroll:0}];
  stack=snap;
  render('back');
 });
@@ -739,6 +739,8 @@ function render(dir){
  var restoreScroll=function(){window.scrollTo(0,e.scroll||0)};
  if(e.name==='who'){who(done)}
  else if(e.name==='pin'){pinScreen(e.param);restoreScroll();done()}
+ else if(e.name==='signup'){signupScreen();restoreScroll();done()}
+ else if(e.name==='waiting'){waitingScreen();restoreScroll();done()}
  else if(e.name==='home'){home();restoreScroll();done()}
  else if(e.name==='training'){training(done,restoreScroll)}
  else if(e.name==='anmeldung'){anmeldung(done,restoreScroll)}
@@ -828,6 +830,7 @@ function who(done){
  var show=function(map){
   app.innerHTML='<img class="coachwho" src="coach.jpg" alt="Trainer Nader"><h2 style="text-align:center">Wer bist du? 👋</h2>'+
   '<p class="muted" style="text-align:center">Tippe auf deinen Namen!</p>'+
+  savedLoginCardHtml()+pendingCardHtml()+
   gameCardHtml('661 Aufgaben · Melde dich an und sammle Punkte! ⭐')+
   '<div class="names">'+PLAYERS.map(function(n,i){
    var reg=!!(map&&map[n]);
@@ -848,7 +851,12 @@ function who(done){
   '<input id="loginname" autocomplete="username" autocapitalize="none" placeholder="benutzername.u12" '+
   'style="width:100%;padding:13px;min-height:44px;border-radius:12px;font-size:16px;text-align:center">'+
   '<div id="loginname-msg"></div>'+
-  '<button class="bigbtn" onclick="pickLogin()">Weiter</button></div>';
+  '<button class="bigbtn" onclick="pickLogin()">Weiter</button></div>'+
+  '<div class="card" style="text-align:center"><h3>✨ Neu hier? Profil erstellen</h3>'+
+  '<p class="muted">Dein Name, dein Team und deine eigene PIN. '+
+  'Deinen Benutzernamen erstellt das System automatisch – er wird auf deinem Handy gespeichert. '+
+  'Dein Trainer muss dein Profil erst freigeben.</p>'+
+  '<button class="bigbtn sky" onclick="go(\'signup\')">Profil erstellen</button></div>';
   if(done)done();
  };
  var shown=false;
@@ -867,6 +875,132 @@ function who(done){
   if(cur().name!=='who'||shown)return;
   app.innerHTML='<div class="err">😕 Keine Verbindung.<br>Bitte Internet prüfen.</div>'+
   '<button class="bigbtn" onclick="accountsCache=null;render(\'fwd\')">↻ Nochmal versuchen</button>';
+ });
+}
+function savedLogin(){return lsGet('u12kids_saved_login',null)}
+function savedLoginCardHtml(){
+ var sv=savedLogin();
+ if(!sv||!sv.login||!sv.name)return '';
+ return '<div class="card" style="text-align:center"><h3>👋 Weiter als '+esc(sv.name)+'</h3>'+
+ '<p class="muted">Benutzername: <b>'+esc(sv.login)+'</b> · nur noch deine PIN</p>'+
+ '<button class="bigbtn" onclick="continueSaved()">Weiter als '+esc(sv.name)+'</button></div>';
+}
+function continueSaved(){
+ var sv=savedLogin();if(!sv)return;
+ go('pin',{name:sv.name,login:sv.login,mode:'login'});
+}
+function pendingProfile(){return lsGet('u12kids_pending',null)}
+function pendingCardHtml(){
+ var pp=pendingProfile();
+ if(!pp||!pp.status_token)return '';
+ return '<div class="card" style="text-align:center"><h3>⏳ Wartet auf Freigabe</h3>'+
+ '<p class="muted">Hallo '+esc(pp.name)+'! Dein Trainer muss dein Profil erst freigeben.</p>'+
+ '<button class="bigbtn sky" onclick="go(\'waiting\')">Status prüfen</button></div>';
+}
+/* ===== Player profile signup (coach approval) ===== */
+var signupTeams=null;
+function signupScreen(){
+ app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+ '<div class="card"><h2 style="text-align:center">✨ Profil erstellen</h2>'+
+ '<p class="muted" style="text-align:center">Deinen Benutzernamen erstellt das System automatisch. '+
+ 'Er wird auf deinem Handy gespeichert – du musst ihn dir nicht merken.</p>'+
+ '<label>Dein Name</label>'+
+ '<input id="su-name" autocomplete="name" placeholder="z. B. Ali" maxlength="40" '+
+ 'style="width:100%;padding:13px;min-height:44px;border-radius:12px;font-size:16px;margin:6px 0 12px">'+
+ '<label>Dein Team</label>'+
+ '<select id="su-team" style="width:100%;padding:13px;min-height:44px;border-radius:12px;font-size:16px;margin:6px 0 12px">'+
+ '<option value="">Team lädt …</option></select>'+
+ '<label>Deine PIN (selbst wählen, 4 Zahlen)</label>'+
+ '<input id="su-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="4" placeholder="••••" '+
+ 'style="width:100%;padding:13px;min-height:44px;border-radius:12px;font-size:16px;text-align:center;margin:6px 0 12px">'+
+ '<label>PIN nochmal</label>'+
+ '<input id="su-pin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="4" placeholder="••••" '+
+ 'style="width:100%;padding:13px;min-height:44px;border-radius:12px;font-size:16px;text-align:center;margin:6px 0 12px">'+
+ '<input id="su-website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" '+
+ 'style="position:absolute;left:-9999px;width:1px;height:1px;opacity:0">'+
+ '<div id="su-msg"></div>'+
+ '<button class="bigbtn" id="su-btn" onclick="submitSignup()">Profil erstellen</button>'+
+ '<p class="muted">Danach muss dein Trainer dein Profil freigeben. '+
+ 'Bis dahin siehst du keine Team-Daten.</p></div>';
+ var fill=function(teams){
+  var sel=document.getElementById('su-team');if(!sel)return;
+  sel.innerHTML=teams.map(function(t){
+   return '<option value="'+esc(t.slug)+'">'+esc(t.name)+'</option>'}).join('')||
+   '<option value="">Kein Team gefunden</option>';
+ };
+ if(signupTeams){fill(signupTeams);return}
+ storeCall({action:'player-teams'}).then(function(j){
+  signupTeams=j.teams||[];fill(signupTeams);
+ }).catch(function(){
+  var sel=document.getElementById('su-team');
+  if(sel)sel.innerHTML='<option value="">Keine Verbindung – bitte neu laden</option>';
+ });
+}
+function submitSignup(){
+ var name=String((document.getElementById('su-name')||{}).value||'').trim();
+ var team=String((document.getElementById('su-team')||{}).value||'');
+ var pin=String((document.getElementById('su-pin')||{}).value||'');
+ var pin2=String((document.getElementById('su-pin2')||{}).value||'');
+ var website=String((document.getElementById('su-website')||{}).value||'');
+ var msg=document.getElementById('su-msg');
+ var btn=document.getElementById('su-btn');
+ var err=function(t){if(msg)msg.innerHTML='<div class="err">'+esc(t)+'</div>'};
+ if(name.length<2){err('Bitte deinen Namen eingeben.');return}
+ if(!team){err('Bitte dein Team wählen.');return}
+ if(!/^\d{4}$/.test(pin)){err('Deine PIN braucht genau 4 Zahlen.');return}
+ if(pin!==pin2){err('Die PINs sind nicht gleich. Versuch es nochmal!');return}
+ if(btn)btn.disabled=true;
+ if(msg)msg.innerHTML='<div class="card loadwrap"><div class="spinner"></div><div>Profil wird erstellt …</div></div>';
+ storeCall({action:'player-signup',name:name,team:team,pin:pin,website:website}).then(function(j){
+  if(btn)btn.disabled=false;
+  if(!j||!j.status_token){err('Das hat nicht geklappt. Bitte nochmal versuchen.');return}
+  lsSet('u12kids_pending',{name:j.name,login:j.login,team:j.team,team_name:j.team_name,status_token:j.status_token});
+  lsSet('u12kids_saved_login',{name:j.name,login:j.login,team:j.team});
+  resetTo('waiting');
+ }).catch(function(e){
+  if(btn)btn.disabled=false;
+  if(e&&e.status===429)err('Zu viele Versuche. Warte kurz und versuch es dann nochmal.');
+  else err('Keine Verbindung. Bitte Internet prüfen und nochmal versuchen.');
+ });
+}
+function waitingScreen(){
+ var pp=pendingProfile();
+ if(!pp){resetTo('who');return}
+ app.innerHTML='<button class="back" onclick="resetTo(\'who\')">‹ Zurück</button>'+
+ '<div class="card" style="text-align:center"><h2>🎉 Fast geschafft!</h2>'+
+ '<p><span class="badge">⏳ Wartet auf Freigabe</span></p>'+
+ '<p>Hallo '+esc(pp.name)+'! Dein Profil ist erstellt.<br>'+
+ 'Dein Trainer muss es erst freigeben'+(pp.team_name?' ('+esc(pp.team_name)+')':'')+'.</p>'+
+ '<p class="muted">Danach kannst du dich mit deiner PIN anmelden. '+
+ 'Bis dahin siehst du keine Team-Daten.</p>'+
+ '<div id="wait-msg"></div>'+
+ '<button class="bigbtn sky" id="wait-btn" onclick="checkPendingStatus()">Status prüfen</button></div>';
+}
+function checkPendingStatus(){
+ var pp=pendingProfile();if(!pp)return;
+ var msg=document.getElementById('wait-msg');
+ var btn=document.getElementById('wait-btn');
+ if(btn)btn.disabled=true;
+ storeCall({action:'player-status',status_token:pp.status_token}).then(function(j){
+  if(btn)btn.disabled=false;
+  if(j.status==='approved'){
+   lsDel('u12kids_pending');
+   lsSet('u12kids_saved_login',{name:j.name,login:j.login,team:j.team});
+   if(msg)msg.innerHTML='<div class="card"><b>✅ Dein Trainer hat dich freigegeben!</b><br>'+
+    'Dein Benutzername: <b>'+esc(j.login)+'</b><br>Gib jetzt deine PIN ein.</div>';
+   setTimeout(function(){go('pin',{name:j.name,login:j.login,mode:'login'})},900);
+  }else if(j.status==='gone'){
+   lsDel('u12kids_pending');
+   if(msg)msg.innerHTML='<div class="err">Dein Profil wurde nicht freigegeben. '+
+    'Frag deinen Trainer oder erstelle ein neues Profil.</div>';
+   setTimeout(function(){resetTo('who')},1600);
+  }else{
+   if(msg)msg.innerHTML='<div class="card">⏳ Noch nicht freigegeben. '+
+    'Frag deinen Trainer beim Training und prüfe dann nochmal.</div>';
+  }
+ }).catch(function(){
+  if(btn)btn.disabled=false;
+  if(msg)msg.innerHTML='<div class="err">Keine Verbindung. Bitte Internet prüfen.</div>';
  });
 }
 function pickName(name){
@@ -946,8 +1080,13 @@ function pinSubmit(p,pin){
  var payload=p.login?{action:'kid-login',login:p.login,pin:pin}:{action:'login',name:p.name,pin:pin};
  storeCall(payload).then(function(j){
   try{localStorage.setItem('u12_store_token',j.token)}catch(e){}
-  loginOk(j.name||p.name);
- }).catch(function(){pinError('Falsche PIN. Frag deinen Trainer!')});
+  loginOk(j.name||p.name,j.login);
+ }).catch(function(e){
+  if(e&&e.body&&e.body.pending){
+   lsSet('u12kids_saved_login',{name:e.body.name||p.name,login:p.login||'',team:e.body.team||''});
+   pinError('Dein Trainer muss dein Profil erst freigeben. ⏳');
+  }else pinError('Falsche PIN. Frag deinen Trainer!');
+ });
 }
 function resetPinToSetup(name){
  stack.pop();
@@ -960,7 +1099,7 @@ function register(name,pin){
  storeCall({action:'register',name:name,pin:pin}).then(function(j){
   try{localStorage.setItem('u12_store_token',j.token)}catch(e){}
   if(accountsCache)accountsCache[name]={registered:true};
-  loginOk(name);
+  loginOk(name,j.login);
  }).catch(function(e){
   if(String(e&&e.message).indexOf('409')>=0){
    if(msg)msg.innerHTML='<div class="err">Dieser Name ist schon angemeldet. Gib deine PIN ein!</div>';
@@ -968,8 +1107,11 @@ function register(name,pin){
   }else pinError('Keine Verbindung. Bitte Internet prüfen und nochmal versuchen.');
  });
 }
-function loginOk(name){
+function loginOk(name,login){
  me=name;lsSet('u12kids_session',name);
+ var lg=login||playerLogins[name]||(savedLogin()&&savedLogin().name===name?savedLogin().login:'');
+ if(lg)lsSet('u12kids_saved_login',{name:name,login:lg,team:(savedLogin()||{}).team||''});
+ lsDel('u12kids_pending');
  trainingCache=null;planCache=null;myRsvps=null;messagesCache=null;
  resetTo('home');
 }
@@ -1174,6 +1316,15 @@ function loadEventsHome(){
   }).join('');
  }).catch(function(){});
 }
+function profileCardHtml(){
+ var sv=savedLogin();
+ var lg=(sv&&sv.name===me&&sv.login)?sv.login:(playerLogins[me]||'');
+ if(!lg)return '';
+ return '<div class="card" style="text-align:center"><h3>👤 Mein Profil</h3>'+
+ '<p>'+esc(me)+'<br>Benutzername: <b>'+esc(lg)+'</b></p>'+
+ '<p class="muted">Dein Benutzername ist auf diesem Handy gespeichert. '+
+ 'Wenn du ihn mal brauchst, steht er hier.</p></div>';
+}
 function home(){
  var dates=trainingDates();
  var next=dates.length?dates[0]:null;
@@ -1194,7 +1345,8 @@ function home(){
  '<button class="kidtile" onclick="go(\'plan\')"><span class="tileicon">🗓️</span><span class="tilelabel">Mein Plan</span><small>Was machen wir beim Training?</small></button>'+
  '<button class="kidtile" onclick="go(\'messages\')"><span class="tileicon">✉️</span><span class="tilelabel">Nachrichten</span><small>Nachrichten von deinem Trainer</small></button>'+
  '</div><div id="msg-home"></div><div id="fb-home"></div><div id="team-week-home"></div>'+pushCardHtml()+
-  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.28</p>';
+  profileCardHtml()+
+  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.30</p>';
  loadGamePointsHome();
  loadEventsHome();
  loadTeamWeekHome();
