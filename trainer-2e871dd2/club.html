@@ -72,6 +72,13 @@ label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
 <div class="ok" id="adminOk"></div>
 <div id="teams"></div>
 
+<h2>أسماء دخول اللاعبين</h2>
+<div class="card">
+<div class="name">قائمة أسماء دخول كل الفرق</div>
+<div class="muted">بحث فوري ونسخ/إرسال لكل لاعب، مرتبة بالفريق. PIN ما بتظهر أبداً.</div>
+<button onclick="location.href='../usernames.html'">فتح قائمة أسماء الدخول</button>
+</div>
+
 <h2>طلبات بانتظار الموافقة</h2>
 <div id="signupRequests"></div>
 <div class="card">
@@ -318,4 +325,11 @@ $('acceptBtn').onclick=async()=>{
 if(new URLSearchParams(location.search).get('invite'))show('accept');
 else if(token())loadAdmin();
 else show('login');
-</script></body></html>
+</script><nav aria-label="التنقل" style="position:fixed;inset-inline:0;bottom:0;z-index:50;display:flex;gap:4px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:rgba(11,18,32,0.92);border-top:1px solid rgba(125,211,252,0.22);backdrop-filter:blur(14px)">
+<a href="./" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:52px;justify-content:center;color:#94A3B8;text-decoration:none;font-size:12px;font-weight:700;border-radius:14px"><svg viewBox="0 0 24 24" style="width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round"><circle cx="12" cy="12" r="9"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg><span>فريقي</span></a>
+<a href="../usernames.html" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:52px;justify-content:center;color:#94A3B8;text-decoration:none;font-size:12px;font-weight:700;border-radius:14px"><svg viewBox="0 0 24 24" style="width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-5 6-5s6 1.7 6 5M16 5.5a3.5 3.5 0 0 1 0 5.6M18.5 15.4c1.6.7 2.5 2.2 2.5 4.6"/></svg><span>اللاعبون</span></a>
+<a href="./" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:52px;justify-content:center;color:#94A3B8;text-decoration:none;font-size:12px;font-weight:700;border-radius:14px"><svg viewBox="0 0 24 24" style="width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg><span>الرسائل</span></a>
+<a href="club.html" aria-current="page" style="flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:52px;justify-content:center;color:#7DD3FC;background:rgba(56,189,248,0.16);text-decoration:none;font-size:12px;font-weight:700;border-radius:14px"><svg viewBox="0 0 24 24" style="width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h20M9 7h2M9 11h2M9 15h2"/></svg><span>الإدارة</span></a>
+</nav>
+<style>body{padding-bottom:92px}</style>
+</body></html>

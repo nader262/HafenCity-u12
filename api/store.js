@@ -1847,6 +1847,26 @@ module.exports = async (req, res) => {
         .map((x) => ({ id: x.id, name: x.name, login: x.login,
           registered: !!accountEntryFor(x, accounts) })) });
     }
+    if (data.action === 'all-player-logins') {
+      /* Owner + club admin only: login names of every team's approved
+         players, grouped by team. A team coach gets a plain 403 here
+         and uses team-players for his own team only. PIN hashes are
+         never included for anyone. */
+      if (!isClubAdmin(auth)) return json(res, 403, { error: 'forbidden' });
+      await ensureU12Players();
+      const reg = await loadPlayerRegistry();
+      const teams = await clubTeams();
+      const out = [];
+      for (const t of teams) {
+        const players = reg.players
+          .filter((x) => x.team === t.slug && x.active !== false && !isPending(x))
+          .map((x) => ({ id: x.id, name: x.name, login: x.login }))
+          .sort((a, b) => a.name.localeCompare(b.name) || a.login.localeCompare(b.login));
+        out.push({ slug: t.slug, name: t.name, age_group: t.age_group || '',
+          active: t.active !== false, players });
+      }
+      return json(res, 200, { ok: true, scope: 'all', teams: out });
+    }
     if (data.action === 'player-teams') {
       /* Public team picker for the player profile form: team names and
          age groups only, never players or logins of other teams. */

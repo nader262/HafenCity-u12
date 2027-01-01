@@ -1,0 +1,141 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>أسماء دخول اللاعبين</title>
+<meta name="theme-color" content="#0B1220">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;color:#E2E8F0;
+background:radial-gradient(1000px 500px at 80% -10%,#164E63,transparent),#0B1220;min-height:100vh}
+main{max-width:1100px;margin:0 auto;padding:28px 18px 110px}
+h1{font-size:clamp(28px,5vw,44px);margin:0 0 6px}
+.sub{opacity:.7;margin:0 0 22px;line-height:1.8}
+.card{background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);
+border-radius:22px;padding:20px;box-shadow:0 18px 45px rgba(0,0,0,0.35);backdrop-filter:blur(14px)}
+input[type=search]{width:100%;min-height:48px;padding:12px 14px;margin:0 0 16px;font-size:16px;
+color:#E2E8F0;background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);border-radius:12px}
+input[type=search]:focus{outline:2px solid #38BDF8;border-color:#38BDF8}
+h2{font-size:19px;margin:22px 0 6px;color:#7DD3FC}
+h2:first-child{margin-top:0}
+.row{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid rgba(148,163,184,0.18)}
+.row:last-child{border-bottom:0}
+.who{flex:1;min-width:0}
+.name{font-weight:700;font-size:16px}
+.login{color:#7DD3FC;font-size:14px;direction:ltr;text-align:right;unicode-bidi:embed}
+button{min-height:44px;padding:10px 16px;border-radius:12px;font-size:14px;font-weight:700;cursor:pointer;
+background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);color:#E2E8F0}
+button:active{transform:translateY(1px)}
+.note{font-size:12px;opacity:.6;line-height:1.8;margin-top:14px}
+.msg{line-height:1.8}
+.bottombar{position:fixed;inset-inline:0;bottom:0;z-index:50;display:flex;gap:4px;
+padding:8px 10px calc(8px + env(safe-area-inset-bottom));
+background:rgba(11,18,32,0.92);border-top:1px solid rgba(125,211,252,0.22);backdrop-filter:blur(14px)}
+.bottombar a{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:52px;
+justify-content:center;color:#94A3B8;text-decoration:none;font-size:12px;font-weight:700;border-radius:14px}
+.bottombar a.on{background:rgba(56,189,248,0.16);color:#7DD3FC}
+.bottombar svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style></head><body>
+<main>
+<h1>أسماء دخول اللاعبين</h1>
+<p class="sub" id="sub">قائمة مستقلة بتدخلها وقت تحتاجها: بحث فوري، مرتبة بالفريق، نسخ أو إرسال. PIN ما بتظهر ولا بتنبعت أبداً.</p>
+<input type="search" id="q" placeholder="ابحث بالاسم أو اسم الدخول…" autocomplete="off">
+<div class="card" id="list"><p class="msg">عم نحمّل…</p></div>
+<p class="note" id="msg"></p>
+</main>
+<nav class="bottombar" id="bar" aria-label="التنقل"></nav>
+<script>
+'use strict';
+var $=function(id){return document.getElementById(id)};
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){
+  return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]})}
+function token(){
+  try{return localStorage.getItem('club_admin_token')||
+    localStorage.getItem('u12_coach_store_token')||
+    localStorage.getItem('club_coach_token')||''}catch(e){return ''}
+}
+function call(action,extra){
+  var body={action:action};Object.keys(extra||{}).forEach(function(k){body[k]=extra[k]});
+  return fetch('/api/store',{method:'POST',
+    headers:{'Content-Type':'application/json',Authorization:'Bearer '+token()},
+    body:JSON.stringify(body)}).then(function(r){
+      return r.json().then(function(j){return {ok:r.ok,status:r.status,j:j}})});
+}
+var ICONS={
+ home:'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg>',
+ players:'<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-5 6-5s6 1.7 6 5M16 5.5a3.5 3.5 0 0 1 0 5.6M18.5 15.4c1.6.7 2.5 2.2 2.5 4.6"/></svg>',
+ msg:'<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg>',
+ admin:'<svg viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h20M9 7h2M9 11h2M9 15h2"/></svg>'};
+function renderBar(scope){
+  var tabs=[
+    {href:scope==='all'?'trainer-2e871dd2/':'trainer-team.html',icon:ICONS.home,label:'فريقي',on:false},
+    {href:'usernames.html',icon:ICONS.players,label:'اللاعبون',on:true},
+    {href:scope==='all'?'trainer-2e871dd2/':'trainer-team.html',icon:ICONS.msg,label:'الرسائل',on:false}];
+  if(scope==='all')tabs.push({href:'trainer-2e871dd2/club.html',icon:ICONS.admin,label:'الإدارة',on:false});
+  $('bar').innerHTML=tabs.map(function(t){
+    return '<a href="'+t.href+'"'+(t.on?' class="on" aria-current="page"':'')+'>'+t.icon+'<span>'+t.label+'</span></a>'}).join('');
+}
+var TEAMS=[];
+function render(){
+  var q=$('q').value.trim().toLowerCase();
+  var html='',shown=0;
+  TEAMS.forEach(function(t){
+    var players=(t.players||[]).filter(function(p){
+      return !q||p.name.toLowerCase().indexOf(q)>=0||p.login.toLowerCase().indexOf(q)>=0});
+    if(!players.length)return;
+    shown+=players.length;
+    html+='<h2>'+esc(t.name)+' — '+players.length+' لاعباً</h2>';
+    var counts={};(t.players||[]).forEach(function(p){counts[p.name]=(counts[p.name]||0)+1});
+    players.forEach(function(p){
+      var label=p.name+(counts[p.name]>1?' (مكرر)':'');
+      html+='<div class="row"><div class="who"><div class="name">'+esc(label)+'</div>'+
+        '<div class="login">'+esc(p.login)+'</div></div>'+
+        '<button type="button" data-copy="'+esc(p.login)+'">نسخ</button>'+
+        '<button type="button" data-send="'+esc(p.login)+'" data-name="'+esc(p.name)+'">إرسال</button></div>';
+    });
+  });
+  $('list').innerHTML=html||'<p class="msg">ما في نتائج مطابقة.</p>';
+  $('list').querySelectorAll('[data-copy]').forEach(function(b){
+    b.addEventListener('click',function(){copyText(b.dataset.copy,b)})});
+  $('list').querySelectorAll('[data-send]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var text='Hallo '+b.dataset.name+', dein Benutzername für die Anmeldung ist: '+b.dataset.send+
+        '. Melde dich damit und deiner PIN an.';
+      if(navigator.share){navigator.share({text:text}).catch(function(){})}
+      else copyText(text,b);
+    })});
+}
+function copyText(text,btn){
+  function done(){$('msg').textContent='اننسخ ✓';if(btn){var old=btn.textContent;btn.textContent='اننسخ ✓';
+    setTimeout(function(){btn.textContent=old},1600)}}
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(text).then(done).catch(function(){$('msg').textContent=text});
+  }else $('msg').textContent=text;
+}
+$('q').addEventListener('input',render);
+if(!token()){
+  $('list').innerHTML='<p class="msg">سجّل دخولك أولاً من تطبيق المدرب أو صفحة فريقك، بعدين ارجع لهالقائمة.</p>';
+  renderBar('team');
+}else{
+  call('all-player-logins').then(function(res){
+    if(res.ok&&res.j&&res.j.ok){
+      TEAMS=res.j.teams||[];renderBar('all');render();return null;
+    }
+    /* Team coach: his own team only, and no admin tab. */
+    return call('team-players').then(function(r2){
+      if(r2.ok&&r2.j&&r2.j.ok){
+        var meta={};try{meta=JSON.parse(localStorage.getItem('club_coach_meta')||'{}')}catch(e){}
+        TEAMS=[{name:meta.team_name||'فريقي',players:r2.j.players||[]}];
+        $('sub').textContent='أسماء دخول لاعبي فريقك فقط: بحث فوري، نسخ أو إرسال. PIN ما بتظهر ولا بتنبعت أبداً.';
+        renderBar('team');render();
+      }else{
+        $('list').innerHTML='<p class="msg">جلستك خلصت أو ما عندك صلاحية. سجّل دخولك من جديد وجرّب.</p>';
+        renderBar('team');
+      }
+    });
+  }).catch(function(){
+    $('list').innerHTML='<p class="msg">ما زبط التحميل. تحقق من الإنترنت وجرّب مرة تانية.</p>';
+    renderBar('team');
+  });
+}
+</script></body></html>
