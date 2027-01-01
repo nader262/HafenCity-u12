@@ -59,7 +59,7 @@ label{font-size:13px;color:#B6C2D2;display:block;margin-top:12px}
 color:#0B1220;font-size:12px;font-weight:800;align-items:center;justify-content:center;vertical-align:middle;margin-inline-start:6px}
 [hidden]{display:none!important}
 .topbar{display:flex;justify-content:space-between;align-items:center;gap:10px}
-</style><link rel="stylesheet" href="dark-glass.css?v=20270101-dg2"></head><body><div class="wrap">
+</style><link rel="stylesheet" href="dark-glass.css?v=20270101-dg2"><link rel="stylesheet" href="easy-nav.css?v=20270101-en1"></head><body><div class="wrap">
 <div class="topbar"><span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg><span data-i18n="admin.title">Clubleitung</span></span><span id="langSwitch"></span></div>
 
 <section class="screen" id="login">
@@ -433,4 +433,4 @@ document.addEventListener('hc-lang',()=>{if(state&&$('admin').classList.contains
   else if(token())loadAdmin();
   else show('login');
 })();
-</script><script src="club-upgrades.js?v=20270101-up7" data-mode="admin"></script><script>(function(){var f=window.fetch;window.fetch=function(){return f.apply(this,arguments).then(function(r){try{var t=r.headers.get('X-Session-Token');if(t){['club_coach_token','club_parent_token','club_admin_token','u12_store_token'].forEach(function(k){if(localStorage.getItem(k))localStorage.setItem(k,t)})}}catch(e){}return r})}})();</script><script src="onboarding.js?v=20270101-guide1" data-role="admin"></script></body></html>
+</script><script src="club-upgrades.js?v=20270101-up7" data-mode="admin"></script><script>(function(){var f=window.fetch;window.fetch=function(){return f.apply(this,arguments).then(function(r){try{var t=r.headers.get('X-Session-Token');if(t){['club_coach_token','club_parent_token','club_admin_token','u12_store_token'].forEach(function(k){if(localStorage.getItem(k))localStorage.setItem(k,t)})}}catch(e){}return r})}})();</script><script src="onboarding.js?v=20270101-guide1" data-role="admin"></script><script src="easy-nav.js?v=20270101-en1" data-role="admin"></script></body></html>

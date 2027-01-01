@@ -9,7 +9,7 @@
 (function () {
   var script = document.currentScript;
   var PAGE_ROLE = (script && script.getAttribute('data-role')) || '';
-  var VERSION = 'v1';
+  var VERSION = 'v2'; /* v2: easy-nav, calendar link, assistant permissions */
 
   var UI = {
     de: { skip: 'Überspringen', back: 'Zurück', next: 'Weiter', done: 'Los geht’s', guide: 'Anleitung', of: 'von', replay: 'Anleitung ansehen' },
@@ -235,6 +235,42 @@
     en: ['trophy', 'Play smart!', 'The tactics game belongs to your team: decide fast, collect points and challenge your teammates – with no sound.']
   };
 
+
+  /* v2 additions: easy navigation + calendar link (+ assistant rights
+     for coach/assistant). Inserted before each role's last card. */
+  var NAV_CARDS = {
+    kid: {
+      de: ['list', 'Suchen, Schnellzugriff & Kalender', 'Oben kannst du alles suchen – auch auf Arabisch oder Englisch. In „Mehr“ heftest du mit dem Stern deine Lieblinge an den Schnellzugriff. Dort findest du auch deinen privaten Kalender-Link fürs Handy.'],
+      ar: ['list', 'البحث والوصول السريع والتقويم', 'من فوق فيك تدوّر على كل شي، بالعربي أو الألماني أو الإنجليزي. وبـ«المزيد» ثبّت بالنجمة شغلاتك المفضلة بالوصول السريع، وهنيك رابط تقويمك الخاص للموبايل.'],
+      en: ['list', 'Search, quick access & calendar', 'Search everything at the top – in German, Arabic or English. In “More”, pin your favourites to quick access with the star. Your private calendar link for your phone is there too.']
+    },
+    parent: {
+      de: ['list', 'Suchen, Schnellzugriff & Kalender', 'Oben suchen Sie alles – auch auf Arabisch oder Englisch. In „Mehr“ heften Sie mit dem Stern Ihre Favoriten an den Schnellzugriff. Dort steht auch Ihr privater Kalender-Link: einmal ins Handy eintragen, Termine erscheinen automatisch.'],
+      ar: ['list', 'البحث والوصول السريع والتقويم', 'من فوق بتدوّروا على كل شي بالعربي أو الألماني أو الإنجليزي. وبـ«المزيد» ثبّتوا بالنجمة المفضلة بالوصول السريع، وهنيك رابط تقويمكن الخاص: مرة وحدة بالموبايل والمواعيد بتظهر لحالها.'],
+      en: ['list', 'Search, quick access & calendar', 'Search everything at the top – in German, Arabic or English. In “More”, pin your favourites to quick access with the star. Your private calendar link is there too: add it once to your phone and dates appear automatically.']
+    },
+    coach: {
+      de: ['list', 'Suchen, Schnellzugriff, Kalender & Rechte', 'Oben suchst du alles („Kasse“, „تمرين“, „fees“). „Start“ zeigt heute: nächstes Training, Schnellzugriff (Stern in „Mehr“ heftet an) und was Aufmerksamkeit braucht. In „Mehr“ stehen auch dein privater Kalender-Link und die Rechte deiner Co-Trainer – Standard ist nur Lesen, du schaltest frei, was sie brauchen.'],
+      ar: ['list', 'البحث والوصول السريع والتقويم والصلاحيات', 'من فوق بتدوّر على كل شي («كاسة»، Kasse، fees). «البداية» بتفرجي اليوم: التمرين الجاي والوصول السريع (النجمة بـ«المزيد» بتثبّت) وشو بيحتاج انتباهك. وبـ«المزيد» رابط تقويمك الخاص وصلاحيات مساعدينك، الأصل قراءة بس وانت بتفعّل يلي بيحتاجوه.'],
+      en: ['list', 'Search, quick access, calendar & rights', 'Search everything at the top (“cash”, “تمرين”, “fees”). “Start” shows today: next training, quick access (star in “More” pins items) and what needs attention. “More” also holds your private calendar link and your assistant coaches’ permissions – read-only by default, you enable what they need.']
+    },
+    assistant: {
+      de: ['list', 'Suchen & deine Rechte', 'Oben suchst du alles in deinem Team. Du liest standardmäßig nur mit; dein Cheftrainer kann dir einzelne Rechte freischalten (z. B. Anwesenheit eintragen). Was du ändern darfst, siehst du direkt an den Knöpfen. Deinen privaten Kalender-Link findest du in „Mehr“.'],
+      ar: ['list', 'البحث وصلاحياتك', 'من فوق بتدوّر على كل شي بفريقك. الأصل إنك تقرأ بس، ومدربك الرئيسي بيقدر يفعّلك صلاحيات معينة (مثلاً تسجيل الحضور). يلي بتقدر تعدّله بيبين من الأزرار نفسها، ورابط تقويمك الخاص بـ«المزيد».'],
+      en: ['list', 'Search & your permissions', 'Search everything in your team at the top. You are read-only by default; your head coach can enable single permissions for you (e.g. recording attendance). What you may change shows directly on the buttons. Your private calendar link is in “More”.']
+    },
+    admin: {
+      de: ['list', 'Suchen & Schnellzugriff', 'Oben suchst du alles – auch auf Arabisch oder Englisch. „Start“ zeigt, was Aufmerksamkeit braucht, die Tabs unten bleiben immer gleich, und in „Mehr“ heftest du mit dem Stern deine Favoriten an den Schnellzugriff.'],
+      ar: ['list', 'البحث والوصول السريع', 'من فوق بتدوّر على كل شي بالعربي أو الألماني أو الإنجليزي. «البداية» بتفرجي شو بيحتاج انتباهك، التبويبات تحت ثابتة، وبـ«المزيد» ثبّت بالنجمة مفضلتك بالوصول السريع.'],
+      en: ['list', 'Search & quick access', 'Search everything at the top – in German, Arabic or English. “Start” shows what needs attention, the bottom tabs never move, and in “More” you pin favourites to quick access with the star.']
+    },
+    owner: {
+      de: ['list', 'Suchen & Schnellzugriff', 'Oben suchst du alles – auch auf Arabisch oder Englisch. „Start“ zeigt offene Anfragen, die Tabs unten bleiben gleich, und in „Mehr“ heftest du mit dem Stern deine Favoriten an.'],
+      ar: ['list', 'البحث والوصول السريع', 'من فوق بتدوّر على كل شي بالعربي أو الألماني أو الإنجليزي. «البداية» بتفرجي الطلبات المفتوحة، التبويبات تحت ثابتة، وبـ«المزيد» ثبّت بالنجمة مفضلتك.'],
+      en: ['list', 'Search & quick access', 'Search everything at the top – in German, Arabic or English. “Start” shows open requests, the bottom tabs never move, and in “More” you pin your favourites with the star.']
+    }
+  };
+
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
   function payload(token) {
@@ -334,6 +370,8 @@
     var cards = (CARDS[s.role] && (CARDS[s.role][l] || CARDS[s.role].de)) || [];
     cards = cards.slice();
     if (s.role === 'kid' && s.home) cards.splice(cards.length - 1, 0, GAME_CARD[l] || GAME_CARD.de);
+    var nav = NAV_CARDS[s.role];
+    if (nav) cards.splice(cards.length - 1, 0, nav[l] || nav.de);
     return cards;
   }
 

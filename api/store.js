@@ -86,6 +86,86 @@ const ASSISTANT_BLOCKED = new Set(['u12_kasse','team_settings_v1','u12_profiles'
   'drill_link_requests','trainer_inbox_read','trainer_server_pin_v1','coach_helper_v1',
   'coach_notify_v1','prompt_photo_requests','push_subscriptions_v1','push_sent_v1','kid_notify_v1','coach_inbox_read',
   'fees_v1','development_v1','player_evaluations_v1']);
+/* ---- Assistant permissions (2027-01-01, head-coach controlled) ----
+   Stored per assistant account on club_coaches_v1 (<name>.permissions),
+   default all-off = read-only exactly as before. The head coach of the
+   SAME team lists/sets them (assistant-permissions-list/-set); an
+   assistant can never change his own flags, invite coaches, or reach
+   admin/owner paths. Flags are re-read from the account record on
+   every request (revalidateAuth attaches auth.permissions; gates call
+   hasPerm), so a change hits existing sessions on their next request
+   without logging the assistant out. Write implies view for the three
+   view/write pairs (fees/kasse/evaluations): a save returns the read
+   view, so write-without-view would write and then fail. The session
+   meta / login responses carry the EFFECTIVE flags (implied included).
+   Paths with no fitting flag stay head-coach-only and are documented
+   at their gates: dfb-save, archive-create, coach game dashboard,
+   analyzer/prompt/drill-link queues, custom_drills, u12_profiles,
+   u12_tasks writes, spiel_klug_* writes, invites, club/owner actions. */
+const ASSISTANT_PERMISSIONS = ['attendance_write','plans_write','messages_write',
+  'players_write','matchday_write','fees_view','fees_write','kasse_view',
+  'kasse_write','evaluations_view','evaluations_write','export'];
+function normalizePermissions(raw) {
+  const out = {};
+  for (const f of ASSISTANT_PERMISSIONS)
+    out[f] = !!(raw && typeof raw === 'object' && raw[f] === true);
+  return out;
+}
+function effectivePermissions(raw) {
+  const p = normalizePermissions(raw);
+  if (p.fees_write) p.fees_view = true;
+  if (p.kasse_write) p.kasse_view = true;
+  if (p.evaluations_write) p.evaluations_view = true;
+  return p;
+}
+function allPermissions() {
+  const out = {};
+  for (const f of ASSISTANT_PERMISSIONS) out[f] = true;
+  return out;
+}
+/* Generic set keys an assistant may write with the named flag; every
+   key not listed here stays blocked for assistants (fail closed). */
+const ASSISTANT_SET_PERMS = {
+  team_roster: 'players_write',
+  u12_plans: 'plans_write', u12_sessions: 'plans_write',
+  u12_session_draft: 'plans_write', u12_cancelled_sessions: 'plans_write',
+  coach_calendar_sessions: 'plans_write', custom_next: 'plans_write',
+  episode_visible: 'plans_write',
+  kid_messages: 'messages_write', kid_direct_messages: 'messages_write',
+  u12_events: 'matchday_write', u12_events_public: 'matchday_write',
+  u12_lineup_current: 'matchday_write', u12_lineups: 'matchday_write',
+  u12_kasse: 'kasse_write', team_settings_v1: 'kasse_write'
+};
+async function loadAssistantPermissions(auth) {
+  if (!auth || auth.role !== 'assistant_coach') return null;
+  if (auth.permissions) return auth.permissions;
+  try {
+    const coaches = (await sbGet('club_coaches_v1')) || {};
+    const acc = coaches[auth.name];
+    auth.permissions = (acc && acc.role === 'assistant_coach' &&
+      acc.active !== false && acc.team === (auth.team || DEFAULT_TEAM))
+      ? effectivePermissions(acc.permissions) : normalizePermissions(null);
+  } catch (e) { auth.permissions = normalizePermissions(null); }
+  return auth.permissions;
+}
+async function hasPerm(auth, flag) {
+  if (!auth || isPreview(auth)) return false;
+  if (auth.role === 'coach') return true;
+  if (auth.role !== 'assistant_coach') return false;
+  const perms = await loadAssistantPermissions(auth);
+  return !!(perms && perms[flag]);
+}
+function permSync(auth, flag) {
+  return !!(auth && auth.role === 'assistant_coach' && !isPreview(auth) &&
+    auth.permissions && auth.permissions[flag]);
+}
+/* Assistant-only gate for read paths the head coach/admin already pass
+   through their own checks: a non-assistant is untouched here. */
+async function assistantGate(auth, ...flags) {
+  if (!auth || auth.role !== 'assistant_coach') return;
+  for (const f of flags)
+    if (!(await hasPerm(auth, f))) throw forbid('assistant forbidden');
+}
 function baseKey(key) { return String(key).replace(/^team_[a-z0-9-]+__/, ''); }
 function teamKey(key, team) {
   const k = baseKey(key);
@@ -222,10 +302,19 @@ async function revalidateAuth(auth) {
     if (isPreview(auth)) {
       /* Owner preview stays bound to the coach's current team/role. */
       if (acc.team !== auth.team || acc.role !== (auth.roles || [])[0]) return null;
+      if (auth.role === 'assistant_coach')
+        auth.permissions = effectivePermissions(acc.permissions);
       return auth;
     }
     if (accountSv(acc) !== (Number(auth.sv) || 0)) return null;
     if (acc.team !== auth.team) return null;
+    /* A role change (assistant <-> head coach) kills old sessions even
+       if a future path forgets the sv bump; legacy records without a
+       role keep working. Assistant flags attach fresh per request. */
+    const wantRole = auth.role === 'coach' ? 'head_coach' : 'assistant_coach';
+    if (acc.role && acc.role !== wantRole) return null;
+    if (auth.role === 'assistant_coach')
+      auth.permissions = effectivePermissions(acc.permissions);
     return auth;
   }
   return auth;
@@ -343,7 +432,7 @@ async function sbGetLarge(key) {
   return value;
 }
 async function sbSet(key, value) {
-  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' || baseKey(key) === 'club_signup_requests_v1' || baseKey(key) === 'club_audit_v1' || baseKey(key) === 'club_admins_v1' || baseKey(key) === 'club_players_v1' || baseKey(key) === 'club_parents_v1' || baseKey(key) === 'club_owner_recovery_v1' || baseKey(key) === 'club_admin_seen_v1' || baseKey(key).startsWith('club_backup') ? encryptValue(value) : value;
+  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' || baseKey(key) === 'club_signup_requests_v1' || baseKey(key) === 'club_audit_v1' || baseKey(key) === 'club_admins_v1' || baseKey(key) === 'club_players_v1' || baseKey(key) === 'club_parents_v1' || baseKey(key) === 'club_owner_recovery_v1' || baseKey(key) === 'club_admin_seen_v1' || baseKey(key) === 'club_calendar_tokens_v1' || baseKey(key).startsWith('club_backup') ? encryptValue(value) : value;
   const r = await fetch(SB + 'coach_store?on_conflict=key', {
     method: 'POST',
     headers: sbHeaders({ 'Content-Type': 'application/json',
@@ -494,7 +583,11 @@ function canRead(rawKey, auth, parentId) {
   if (PERSONAL_COACH_KEYS.has(key)) return isNader(auth);
   if (PUBLIC_KEYS.has(key)) return true;
   if (!auth) return false;
-  if (auth.role === 'assistant_coach') return !ASSISTANT_BLOCKED.has(key);
+  if (auth.role === 'assistant_coach') {
+    if (key === 'u12_kasse' || key === 'team_settings_v1')
+      return permSync(auth, 'kasse_view');
+    return !ASSISTANT_BLOCKED.has(key);
+  }
   if (auth.role === 'coach' || isClubAdmin(auth)) return true;
   if (COACH_ONLY.has(key)) return false;
   if (key.startsWith('spiel_klug_score_') || SHARED_GAME.has(key)) return true;
@@ -537,6 +630,7 @@ async function rosterForTeam(team, rawEntries) {
   return JSON.parse(JSON.stringify(out));
 }
 async function handleGet(keys, auth, parentId, team) {
+  await loadAssistantPermissions(auth);
   /* Keys fetched in parallel (order preserved); each key's checks and
      filtering are unchanged, so team_roster no longer waits behind
      every other key's round-trip. */
@@ -926,8 +1020,13 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
       const e = new Error('forbidden'); e.code = 403; throw e;
     }
     if (JSON.stringify(row.value).length > 900000) { const e = new Error('too big'); e.code = 413; throw e; }
-    if (auth && auth.role === 'assistant_coach') { const e = new Error('assistant read-only'); e.code = 403; throw e; }
-    if (auth && (auth.role === 'coach' || isClubAdmin(auth))) {
+    if (auth && auth.role === 'assistant_coach') {
+      const flag = ASSISTANT_SET_PERMS[key];
+      if (!flag || !(await hasPerm(auth, flag))) {
+        const e = new Error('assistant forbidden'); e.code = 403; throw e;
+      }
+    }
+    if (auth && (auth.role === 'coach' || auth.role === 'assistant_coach' || isClubAdmin(auth))) {
       if ((PERSONAL_COACH_KEYS.has(key) || key === 'custom_drills') && !isNader(auth)) {
         const e = new Error('forbidden'); e.code = 403; throw e;
       }
@@ -979,6 +1078,7 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
         await sbSet(skey, row.value);
       }
       if (adminEdit && !authTeams(auth).includes(team)) await audit(auth, 'admin-edit-write', team + ':' + key);
+      if (auth.role === 'assistant_coach') await audit(auth, 'assistant-set', team + ':' + key);
       continue;
     }
     const skey = teamKey(key, team);
@@ -1195,8 +1295,9 @@ async function handleTable(data, auth, ip, team, adminEdit) {
   if (!auth || (auth.role !== 'coach' && auth.role !== 'assistant_coach' && !isClubAdmin(auth))) throw forbid('coach only');
   /* Assistant reads tools/library; publishing a plan or marking a drill
      is the head coach's alone. */
-  if (auth.role === 'assistant_coach' && (action === 'coach-plan-publish' || action === 'coach-drill-next'))
-    throw forbid('assistant read-only');
+  if (auth.role === 'assistant_coach' && (action === 'coach-plan-publish' || action === 'coach-drill-next') &&
+      !(await hasPerm(auth, 'plans_write')))
+    throw forbid('assistant forbidden');
   /* Club admin publishing a plan / marking a drill for a team that is
      not his own needs the explicit adminEdit flag, and is audited (H6). */
   const adminOutside = isClubAdmin(auth) && !authTeams(auth).includes(team) &&
@@ -2123,7 +2224,8 @@ async function coachGameAddDrill(data, auth) {
 /* ---- Coach full page (2027-01-01): calendar, RSVP board, two-way
    messages, in-page badges, club stats. Fail-closed: a coach/assistant
    only ever resolves his own team (another team = 403), the assistant
-   reads but never cancels/sends/reminds, club admin + owner read every
+   cancels only with plans_write and sends/reminds only with
+   messages_write, club admin + owner read every
    team and the stats; a plain coach gets 403 on stats. Calendar
    appointments live in the coach-only coach_calendar_sessions key, so
    kids/parents see nothing new except their coach's messages; a
@@ -2145,6 +2247,16 @@ function requireTeamReader(auth, team) {
 function requireHeadCoach(auth, team) {
   if (!auth || auth.role !== 'coach' || isPreview(auth)) throw forbid('head coach only');
   if (!authTeams(auth).includes(team)) throw forbid('team forbidden');
+}
+/* Head coach of the team, or his assistant with the named flag.
+   Club admin is deliberately NOT a writer here (same as
+   requireHeadCoach before); fees keep their admin exception. */
+async function requireWriter(auth, team, flag) {
+  if (!auth || isPreview(auth)) throw forbid('head coach only');
+  if (!authTeams(auth).includes(team)) throw forbid('team forbidden');
+  if (auth.role === 'coach') return;
+  if (auth.role === 'assistant_coach' && (await hasPerm(auth, flag))) return;
+  throw forbid('assistant forbidden');
 }
 async function approvedPlayers(team) {
   const reg = isHomeTeam(team) ? await ensureU12Players()
@@ -2490,8 +2602,8 @@ async function issueRecoveryCode() {
    development, training tracking, per-user language preference.
    Fail-closed like the rest: a coach/assistant only ever resolves his
    own team (another team = 403), club admin + owner read every team,
-   player development excludes the assistant, and only the head coach
-   of the player's own team writes an evaluation. Every number comes
+   player development needs evaluations_view for an assistant and an
+   evaluation write needs evaluations_write. Every number comes
    from real RSVPs / game scores / recorded sessions; missing data is
    returned as null/empty, never invented. ---- */
 function latestRsvpMap(rows, players) {
@@ -2519,6 +2631,7 @@ async function markedDrillFor(team) {
 }
 async function coachInsights(auth, team, monthIn) {
   requireTeamReader(auth, team);
+  await loadAssistantPermissions(auth);
   const today = berlinTodayIso();
   const from30 = addDaysIso(today, -30), to30 = addDaysIso(today, -1);
   const boardFrom = addDaysIso(today, -14), boardTo = addDaysIso(today, 60);
@@ -2601,12 +2714,13 @@ async function coachInsights(auth, team, monthIn) {
   return { team, today, players: players.map((pl) => ({ id: pl.id, name: pl.name, login: pl.login })),
     donut_next: donutNext, donut_30: donut30, tracking,
     can_write: !!(auth && auth.role === 'coach' && !isPreview(auth) && authTeams(auth).includes(team)),
-    can_evaluate: !!(auth && auth.role === 'coach' && !isPreview(auth) && authTeams(auth).includes(team)) };
+    can_evaluate: canWriteTeam(auth, team, 'evaluations_write') };
 }
 
 async function playerDevelopment(auth, team, playerId) {
   requireTeamReader(auth, team);
-  if (auth.role === 'assistant_coach') throw forbid('coach only');
+  /* Evaluations + game + attendance of one player: evaluations_view. */
+  await assistantGate(auth, 'evaluations_view');
   const players = await approvedPlayers(team);
   const player = players.find((p) => p.id === String(playerId || '') || p.login === String(playerId || ''));
   if (!player) { const e = new Error('player not found'); e.code = 404; throw e; }
@@ -2677,10 +2791,10 @@ async function playerDevelopment(auth, team, playerId) {
       last_reply: last ? { at: last.created_at || null, status: last.status,
         session_date: last.session_date } : null },
     game, evaluations: entries,
-    can_evaluate: !!(auth && auth.role === 'coach' && !isPreview(auth) && authTeams(auth).includes(team)) };
+    can_evaluate: canWriteTeam(auth, team, 'evaluations_write') };
 }
 async function playerEvaluationAdd(data, auth, team) {
-  requireHeadCoach(auth, team);
+  await requireWriter(auth, team, 'evaluations_write');
   const players = await approvedPlayers(team);
   const player = players.find((p) => p.id === String(data.player_id || '') ||
     p.login === String(data.player_id || ''));
@@ -2765,9 +2879,10 @@ async function setLangPref(auth, lang) {
    owner preview read; only the team's own head coach writes; club
    admin/owner read every team but never write another team's plan.
    Another team's coach gets 403 from resolveTeam before any data. */
-function canWriteTeam(auth, team) {
-  return !!(auth && auth.role === 'coach' && !isPreview(auth) &&
-    authTeams(auth).includes(team));
+function canWriteTeam(auth, team, flag) {
+  if (!auth || isPreview(auth) || !authTeams(auth).includes(team)) return false;
+  if (auth.role === 'coach') return true;
+  return !!(flag && permSync(auth, flag));
 }
 function sanitizeBlocks(blocks) {
   return (Array.isArray(blocks) ? blocks : []).slice(0, 8).map((b) => ({
@@ -2805,6 +2920,7 @@ async function publishTrainingSession(team, date, title, plan) {
 }
 async function adaptiveSession(auth, team, dateIn) {
   requireTeamReader(auth, team);
+  await loadAssistantPermissions(auth);
   const today = berlinTodayIso();
   let date = isIsoDate(dateIn) ? dateIn : null;
   if (!date) {
@@ -2847,10 +2963,10 @@ async function adaptiveSession(auth, team, dateIn) {
     roster_count: players.length, coming, absent, open,
     counts: { coming: coming.length, absent: absent.length,
       open: open.length },
-    current, can_write: canWriteTeam(auth, team) };
+    current, can_write: canWriteTeam(auth, team, 'plans_write') };
 }
 async function adaptiveSessionApply(data, auth, team) {
-  requireHeadCoach(auth, team);
+  await requireWriter(auth, team, 'plans_write');
   const date = data.date;
   const today = berlinTodayIso();
   if (!isIsoDate(date) || date < today ||
@@ -2901,6 +3017,7 @@ function sanitizeSeasonPlan(raw) {
 }
 async function seasonPlanRead(auth, team) {
   requireTeamReader(auth, team);
+  await loadAssistantPermissions(auth);
   const [stored, teams, sessions] = await Promise.all([
     sbGet(teamKey('season_plan_v1', team)), clubTeams(),
     teamSessions(team, berlinTodayIso(), addDaysIso(berlinTodayIso(), 60))]);
@@ -2919,10 +3036,10 @@ async function seasonPlanRead(auth, team) {
   return { team, team_name: row.name || team,
     age_group: row.age_group || '', suggested_days: suggestedDays,
     plan: stored && Array.isArray(stored.weeks) ? stored : null,
-    can_write: canWriteTeam(auth, team) };
+    can_write: canWriteTeam(auth, team, 'plans_write') };
 }
 async function seasonPlanSave(data, auth, team) {
-  requireHeadCoach(auth, team);
+  await requireWriter(auth, team, 'plans_write');
   const plan = sanitizeSeasonPlan(data.plan);
   await sbSet(teamKey('season_plan_v1', team), plan);
   await audit(auth, 'season-plan-save',
@@ -2930,7 +3047,7 @@ async function seasonPlanSave(data, auth, team) {
   return { ok: true, plan };
 }
 async function seasonPlanPublish(data, auth, team) {
-  requireHeadCoach(auth, team);
+  await requireWriter(auth, team, 'plans_write');
   const date = data.date;
   if (!isIsoDate(date) || date < berlinTodayIso()) throw forbid('bad date');
   const stored = await sbGet(teamKey('season_plan_v1', team));
@@ -2957,9 +3074,9 @@ async function seasonPlanPublish(data, auth, team) {
    Fees, one-tap register, director weekly report, daily backup,
    full matches, periodic development. Every value lives in an
    encrypted per-team coach_store key served only through these
-   actions; generic get/set refuse the keys. The assistant never
-   reads fees, periodic development or individual evaluations (403);
-   only the team's head coach writes (club
+   actions; generic get/set refuse the keys. The assistant reads
+   fees/development/evaluations only with the matching view flag and
+   writes only with the matching write flag (club
    admin may set fees / read the report; backup is owner-only).
    Another team's coach, a kid and a parent get 403 before data,
    except my-club which serves exactly the caller's own child/self. */
@@ -2971,8 +3088,9 @@ function money(v) {
   return isFinite(n) && n >= 0 && n <= 10000 ? n : null;
 }
 async function feesRead(auth, team, monthIn) {
-  /* Assistant never reads fees (Beiträge), even of his own team. */
-  if (auth && auth.role === 'assistant_coach') throw forbid('assistant forbidden');
+  /* Assistant reads fees (Beiträge) only with fees_view (fees_write
+     implies it). */
+  await assistantGate(auth, 'fees_view');
   requireTeamReader(auth, team);
   const month = validMonth(monthIn) ? monthIn : thisMonth();
   const [players, raw] = await Promise.all([
@@ -2993,14 +3111,14 @@ async function feesRead(auth, team, monthIn) {
     rows, totals: { players: rows.length, paid, open: rows.length - paid,
       received: Math.round(paid * amount * 100) / 100,
       outstanding: Math.round((rows.length - paid) * amount * 100) / 100 },
-    can_write: canWriteTeam(auth, team) || isClubAdmin(auth) };
+    can_write: canWriteTeam(auth, team, 'fees_write') || (isClubAdmin(auth) && !isPreview(auth)) };
 }
-function requireFeesWriter(auth, team) {
-  if (isClubAdmin(auth) && !isPreview(auth)) return;
-  requireHeadCoach(auth, team);
+async function requireFeesWriter(auth, team) {
+  if (isClubAdmin(auth) && !isPreview(auth) && auth.role !== 'assistant_coach') return;
+  await requireWriter(auth, team, 'fees_write');
 }
 async function feesSave(data, auth, team) {
-  requireFeesWriter(auth, team);
+  await requireFeesWriter(auth, team);
   const month = validMonth(data.month) ? data.month : thisMonth();
   const key = teamKey('fees_v1', team);
   const fees = (await sbGet(key)) || {};
@@ -3040,7 +3158,15 @@ async function feesSave(data, auth, team) {
   return Object.assign({ ok: true }, await feesRead(auth, team, month));
 }
 async function feesRemind(data, auth, team) {
-  requireFeesWriter(auth, team);
+  /* Preparing the list is a fees read; actually sending also needs
+     messages_write for an assistant. Head coach/admin unchanged. */
+  if (data.send === true) {
+    await requireFeesWriter(auth, team);
+    await assistantGate(auth, 'messages_write');
+  } else {
+    await assistantGate(auth, 'fees_view');
+    requireTeamReader(auth, team);
+  }
   const month = validMonth(data.month) ? data.month : thisMonth();
   const view = await feesRead(auth, team, month);
   const open = view.rows.filter((r) => r.status === 'open');
@@ -3071,6 +3197,7 @@ async function feesRemind(data, auth, team) {
 }
 async function registerRead(auth, team, dateIn) {
   requireTeamReader(auth, team);
+  await loadAssistantPermissions(auth);
   const today = berlinTodayIso();
   let date = isIsoDate(dateIn) ? dateIn : null;
   if (!date) {
@@ -3098,10 +3225,10 @@ async function registerRead(auth, team, dateIn) {
   return { team, date, today, players: list,
     difficulty: saved ? saved.difficulty || null : null,
     saved_at: saved ? saved.saved_at || null : null,
-    can_write: canWriteTeam(auth, team) };
+    can_write: canWriteTeam(auth, team, 'attendance_write') };
 }
 async function registerSave(data, auth, team) {
-  requireHeadCoach(auth, team);
+  await requireWriter(auth, team, 'attendance_write');
   const date = data.date;
   const today = berlinTodayIso();
   if (!isIsoDate(date) || date > today || date < addDaysIso(today, -365))
@@ -3477,16 +3604,17 @@ function matchView(m, players) {
 }
 async function matchesRead(auth, team) {
   requireTeamReader(auth, team);
+  await loadAssistantPermissions(auth);
   const [players, raw] = await Promise.all([
     approvedPlayers(team), sbGet(teamKey('matches_v1', team))]);
   const list = (raw && Array.isArray(raw.matches) ? raw.matches : [])
     .slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
   return { team, players: players.map((p) => ({ id: p.id, name: p.name })),
     matches: list.map((m) => matchView(m, players)),
-    can_write: canWriteTeam(auth, team) };
+    can_write: canWriteTeam(auth, team, 'matchday_write') };
 }
 async function matchSave(data, auth, team) {
-  requireHeadCoach(auth, team);
+  await requireWriter(auth, team, 'matchday_write');
   const players = await approvedPlayers(team);
   const key = teamKey('matches_v1', team);
   const raw = (await sbGet(key)) || {};
@@ -3506,8 +3634,8 @@ async function matchSave(data, auth, team) {
 }
 const DEV_SKILLS = ['passen','erste_beruehrung','entscheidung','tempo_mit_ball'];
 async function developmentRead(auth, team) {
-  /* Assistant never reads periodic development / individual ratings. */
-  if (auth && auth.role === 'assistant_coach') throw forbid('assistant forbidden');
+  /* Periodic development / individual ratings: evaluations_view. */
+  await assistantGate(auth, 'evaluations_view');
   requireTeamReader(auth, team);
   const [players, raw] = await Promise.all([
     approvedPlayers(team), sbGet(teamKey('development_v1', team))]);
@@ -3526,10 +3654,10 @@ async function developmentRead(auth, team) {
   });
   return { team, skills: DEV_SKILLS, rows,
     due_count: rows.filter((r) => r.due).length,
-    can_write: canWriteTeam(auth, team) };
+    can_write: canWriteTeam(auth, team, 'evaluations_write') };
 }
 async function developmentSave(data, auth, team) {
-  requireHeadCoach(auth, team);
+  await requireWriter(auth, team, 'evaluations_write');
   const players = await approvedPlayers(team);
   const player = players.find((p) => p.id === String(data.player_id || ''));
   if (!player) { const e = new Error('player not found'); e.code = 404; throw e; }
@@ -3601,8 +3729,9 @@ async function myClub(auth) {
    waiting list, 5 attendance/fees export data, 6 season archive,
    7 voice session assistant (UI; reuses adaptive-session).
    One encrypted per-team key features7_v1, actions only. Assistant
-   reads dfb/absences/trials/matchday, never fees export or archive
-   player rows. Head coach of the team writes; club admin reads. */
+   reads dfb/absences/trials/matchday; absence writes need
+   attendance_write, trial writes players_write, export/archive-read
+   their export flags, dfb-save and archive-create stay head-only. */
 function absenceFor(f7, playerId, date) {
   const list = f7 && Array.isArray(f7.absences) ? f7.absences : [];
   return list.find((a) => a && a.player_id === playerId &&
@@ -3619,6 +3748,7 @@ async function features7Raw(team) {
 }
 async function features7Read(auth, team) {
   requireTeamReader(auth, team);
+  await loadAssistantPermissions(auth);
   const [players, f] = await Promise.all([approvedPlayers(team), features7Raw(team)]);
   const byId = new Map(players.map((p) => [p.id, p.name]));
   const today = berlinTodayIso();
@@ -3631,7 +3761,10 @@ async function features7Read(auth, team) {
     archives: f.archives.map((a) => ({ id: a.id, label: a.label,
       created_at: a.created_at, players: (a.rows || []).length,
       totals: a.totals || null })),
-    can_write: canWriteTeam(auth, team) };
+    /* Writes here are split: absences = attendance_write, trials =
+       players_write, dfb widget stays head-coach-only. */
+    can_write: canWriteTeam(auth, team) || permSync(auth, 'attendance_write') ||
+      permSync(auth, 'players_write') };
 }
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function dfbId(v) {
@@ -3640,6 +3773,7 @@ function dfbId(v) {
   return m ? m[0].toLowerCase() : '';
 }
 async function dfbSave(data, auth, team) {
+  /* No fitting assistant flag for the DFB widget ids: head-only. */
   requireHeadCoach(auth, team);
   const f = await features7Raw(team);
   f.dfb = { spielplan_id: dfbId(data.spielplan_id),
@@ -3652,7 +3786,7 @@ async function dfbSave(data, auth, team) {
   return Object.assign({ ok: true }, await features7Read(auth, team));
 }
 async function absenceSave(data, auth, team) {
-  requireHeadCoach(auth, team);
+  await requireWriter(auth, team, 'attendance_write');
   const f = await features7Raw(team);
   if (data.delete_id) {
     f.absences = f.absences.filter((a) => a.id !== String(data.delete_id));
@@ -3674,7 +3808,7 @@ async function absenceSave(data, auth, team) {
   return Object.assign({ ok: true }, await features7Read(auth, team));
 }
 async function trialSave(data, auth, team) {
-  requireHeadCoach(auth, team);
+  await requireWriter(auth, team, 'players_write');
   const f = await features7Raw(team);
   if (data.delete_id) {
     f.trials = f.trials.filter((t) => t.id !== String(data.delete_id));
@@ -3711,7 +3845,8 @@ async function trialSave(data, auth, team) {
   return Object.assign({ ok: true }, await features7Read(auth, team));
 }
 async function exportData(auth, team, monthIn) {
-  if (auth && auth.role === 'assistant_coach') throw forbid('assistant forbidden');
+  /* Export contains the fees view, so an assistant needs both flags. */
+  await assistantGate(auth, 'export', 'fees_view');
   requireTeamReader(auth, team);
   const today = berlinTodayIso();
   const from = addDaysIso(today, -180);
@@ -3732,6 +3867,8 @@ async function exportData(auth, team, monthIn) {
     sessions: past.length, attendance, fees };
 }
 async function archiveCreate(data, auth, team) {
+  /* Head-only even with export: create can reset register/matches/
+     development (data.reset), which no flag should unlock. */
   requireHeadCoach(auth, team);
   const label = String(data.label || '').trim().slice(0, 60) ||
     ('Saison ' + berlinTodayIso().slice(0, 4));
@@ -3773,7 +3910,8 @@ async function archiveCreate(data, auth, team) {
     await features7Read(auth, team));
 }
 async function archiveRead(auth, team, id) {
-  if (auth && auth.role === 'assistant_coach') throw forbid('assistant forbidden');
+  /* Archive rows carry fee status + development entries. */
+  await assistantGate(auth, 'export', 'fees_view', 'evaluations_view');
   requireTeamReader(auth, team);
   const f = await features7Raw(team);
   const a = f.archives.find((x) => x.id === String(id || ''));
@@ -3781,7 +3919,7 @@ async function archiveRead(auth, team, id) {
   return { archive: a };
 }
 async function matchdaySave(data, auth, team) {
-  requireHeadCoach(auth, team);
+  await requireWriter(auth, team, 'matchday_write');
   const players = await approvedPlayers(team);
   const key = teamKey('matches_v1', team);
   const raw = (await sbGet(key)) || {};
@@ -3827,6 +3965,381 @@ async function matchdaySave(data, auth, team) {
     await matchesRead(auth, team));
 }
 
+/* ---- Subscribable calendar (#7) + assistant permission admin ----
+   Calendar: every signed-in coach/assistant (own team), player (own
+   team) and parent (child's team only) can hold ONE private feed
+   token for exactly that team. Only the SHA-256 hash is stored
+   (encrypted club_calendar_tokens_v1), so the token/link is shown
+   once at create/rotate; status can never re-show it, rotate is the
+   way to get a fresh link, revoke/rotate kill the old one at once.
+   GET /api/calendar?token=... (api/calendar.js) answers text/calendar
+   with the team's upcoming trainings + matches, Europe/Berlin times
+   (VTIMEZONE + TZID), cancellations as STATUS:CANCELLED, and no
+   player names (free-text titles/places are scrubbed against the
+   roster). Invalid/revoked/orphaned tokens all get the same plain
+   404; the subject account is revalidated on every fetch, so a
+   deactivated/moved account's feed dies with it. */
+const CALENDAR_TOKEN_KEY = 'club_calendar_tokens_v1';
+let calendarQueue = Promise.resolve();
+function withCalendarLock(fn) {
+  const run = calendarQueue.then(fn, fn);
+  calendarQueue = run.then(() => {}, () => {});
+  return run;
+}
+function calendarTokenHash(token) {
+  return crypto.createHash('sha256')
+    .update('calendar-token-v1:' + String(token || '')).digest('hex');
+}
+function calendarSubject(auth) {
+  if (!auth || isPreview(auth)) return null;
+  if (auth.role === 'coach') {
+    if (isNader(auth)) return { kind: 'coach', name: 'Nader Alsrraj', team: DEFAULT_TEAM };
+    if (!auth.name || auth.name === 'Trainer') return null;
+    return { kind: 'coach', name: auth.name, team: auth.team || DEFAULT_TEAM };
+  }
+  if (auth.role === 'assistant_coach') {
+    if (!auth.name || auth.name === 'Trainer') return null;
+    return { kind: 'assistant', name: auth.name, team: auth.team || DEFAULT_TEAM };
+  }
+  if (auth.role === 'kid') {
+    if (!auth.player_id && !auth.login && !auth.name) return null;
+    return { kind: 'kid', player_id: auth.player_id || null,
+      login: auth.login || null, name: auth.name || null,
+      team: auth.team || DEFAULT_TEAM };
+  }
+  if (auth.role === 'parent') {
+    if (!auth.parent_id) return null;
+    return { kind: 'parent', parent_id: auth.parent_id, team: auth.team || '' };
+  }
+  return null;
+}
+function calendarSubjectKey(x) {
+  return x.kind + ':' + (x.name && x.kind !== 'kid' ? x.name
+    : (x.player_id || x.parent_id || x.login || x.name || '')) + ':' + x.team;
+}
+async function loadCalendarTokens() {
+  const raw = await sbGet(CALENDAR_TOKEN_KEY);
+  const list = raw && Array.isArray(raw.tokens) ? raw.tokens : [];
+  return list.filter((t) => t && t.hash && t.team && t.kind);
+}
+async function saveCalendarTokens(list) {
+  const cutoff = Date.now() - 90 * 24 * 3600 * 1000;
+  const kept = list.filter((t) => !t.revoked_at ||
+    Date.parse(t.revoked_at) > cutoff).slice(-1000);
+  await sbSet(CALENDAR_TOKEN_KEY, { tokens: kept });
+}
+function activeCalendarToken(list, subject) {
+  const key = calendarSubjectKey(subject);
+  return list.find((t) => !t.revoked_at &&
+    calendarSubjectKey(t) === key) || null;
+}
+async function calendarTokenAction(action, auth, data) {
+  const subject = calendarSubject(auth);
+  if (!subject) throw forbid('forbidden');
+  if (data && data.team && String(data.team) !== subject.team)
+    throw forbid('team forbidden');
+  return withCalendarLock(async () => {
+    const list = await loadCalendarTokens();
+    const active = activeCalendarToken(list, subject);
+    if (action === 'calendar-token-status') {
+      return { ok: true, exists: !!active, team: subject.team,
+        created_at: active ? active.created_at : null,
+        last_used_at: active ? active.last_used_at || null : null };
+    }
+    if (action === 'calendar-token-revoke') {
+      if (active) {
+        active.revoked_at = new Date().toISOString();
+        await saveCalendarTokens(list);
+        await audit(auth, 'calendar-token-revoke', subject.team + ':' + subject.kind);
+      }
+      return { ok: true, exists: false, revoked: !!active, team: subject.team };
+    }
+    /* create is idempotent, rotate always replaces. */
+    if (action === 'calendar-token-create' && active) {
+      return { ok: true, exists: true, created: false, token: null,
+        url_path: null, team: subject.team, created_at: active.created_at };
+    }
+    if (active) active.revoked_at = new Date().toISOString();
+    const token = crypto.randomBytes(32).toString('base64url');
+    const rec = { id: 'cal' + Date.now().toString(36) +
+        crypto.randomBytes(3).toString('hex'),
+      hash: calendarTokenHash(token), kind: subject.kind, team: subject.team,
+      name: subject.name || null, player_id: subject.player_id || null,
+      login: subject.login || null, parent_id: subject.parent_id || null,
+      created_at: new Date().toISOString(), last_used_at: null,
+      revoked_at: null };
+    list.push(rec);
+    await saveCalendarTokens(list);
+    await audit(auth, action === 'calendar-token-rotate'
+      ? 'calendar-token-rotate' : 'calendar-token-create',
+      subject.team + ':' + subject.kind);
+    return { ok: true, exists: true, created: true,
+      rotated: action === 'calendar-token-rotate',
+      token, url_path: '/api/calendar?token=' + token,
+      team: subject.team, created_at: rec.created_at };
+  });
+}
+async function calendarSubjectAlive(rec) {
+  const teams = await clubTeams();
+  const row = teams.find((t) => t.slug === rec.team);
+  if (!row || row.active === false) return false;
+  if (rec.kind === 'coach' || rec.kind === 'assistant') {
+    if (rec.kind === 'coach' && rec.name === 'Nader Alsrraj' &&
+        rec.team === DEFAULT_TEAM) return true;
+    const coaches = (await sbGet('club_coaches_v1')) || {};
+    const acc = coaches[rec.name];
+    return !!(acc && acc.active !== false && acc.team === rec.team &&
+      acc.role === (rec.kind === 'coach' ? 'head_coach' : 'assistant_coach'));
+  }
+  if (rec.kind === 'kid') {
+    const reg = await loadPlayerRegistry();
+    const player = reg.players.find((x) =>
+      (rec.player_id && x.id === rec.player_id) ||
+      (!rec.player_id && rec.login && x.login === rec.login) ||
+      (!rec.player_id && !rec.login && rec.name && x.name === rec.name &&
+        x.team === rec.team));
+    return !!(player && player.active !== false && !isPending(player) &&
+      player.team === rec.team && !playerIsYoung(player, teams));
+  }
+  if (rec.kind === 'parent') {
+    const [preg, reg] = await Promise.all(
+      [loadParentRegistry(), loadPlayerRegistry()]);
+    const parent = preg.parents.find((x) => x.id === rec.parent_id);
+    if (!parent || parent.status !== 'approved' || parent.active === false ||
+        parent.team !== rec.team) return false;
+    const player = reg.players.find((x) => x.id === parent.player_id);
+    return !!(player && player.active !== false && !isPending(player) &&
+      player.team === rec.team && playerIsYoung(player, teams));
+  }
+  return false;
+}
+function icsEscape(text) {
+  return String(text || '').replace(/\\/g, '\\\\').replace(/;/g, '\\;')
+    .replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+}
+function icsFold(line) {
+  /* RFC 5545: fold at 75 octets, never inside a UTF-8 sequence. */
+  const out = [];
+  let cur = '';
+  for (const ch of String(line)) {
+    if (Buffer.byteLength(cur + ch, 'utf8') > 74 && cur) {
+      out.push(cur); cur = ' ' + ch;
+    } else cur += ch;
+  }
+  out.push(cur);
+  return out.join('\r\n');
+}
+function parseTimeRange(text) {
+  const t = String(text || '');
+  const valid = (h, m) => h >= 0 && h <= 23 && m >= 0 && m <= 59;
+  let m = t.match(/(\d{1,2}):(\d{2})\s*[–—-]\s*(\d{1,2}):(\d{2})/);
+  if (m && valid(+m[1], +m[2]) && valid(+m[3], +m[4])) {
+    const start = (+m[1]) * 60 + (+m[2]), end = (+m[3]) * 60 + (+m[4]);
+    return { start, end: end > start ? end : start + 90 };
+  }
+  m = t.match(/(\d{1,2}):(\d{2})/);
+  if (m && valid(+m[1], +m[2])) {
+    const start = (+m[1]) * 60 + (+m[2]);
+    return { start, end: start + 90 };
+  }
+  return null;
+}
+function icsDateTime(date, minutes) {
+  const d = new Date(date + 'T12:00:00Z');
+  d.setUTCDate(d.getUTCDate() + Math.floor(minutes / 1440));
+  const mins = ((minutes % 1440) + 1440) % 1440;
+  const pad = (n) => String(n).padStart(2, '0');
+  return d.toISOString().slice(0, 10).replace(/-/g, '') + 'T' +
+    pad(Math.floor(mins / 60)) + pad(mins % 60) + '00';
+}
+const ICS_VTIMEZONE = ['BEGIN:VTIMEZONE', 'TZID:Europe/Berlin',
+  'BEGIN:DAYLIGHT', 'TZOFFSETFROM:+0100', 'TZOFFSETTO:+0200',
+  'TZNAME:CEST', 'DTSTART:19700329T020000',
+  'RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU', 'END:DAYLIGHT',
+  'BEGIN:STANDARD', 'TZOFFSETFROM:+0200', 'TZOFFSETTO:+0100',
+  'TZNAME:CET', 'DTSTART:19701025T030000',
+  'RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU', 'END:STANDARD',
+  'END:VTIMEZONE'];
+function buildIcs(teamName, events, nowMs) {
+  const stamp = new Date(nowMs || Date.now()).toISOString()
+    .replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0',
+    'PRODID:-//HafenCity//Team Calendar//DE', 'CALSCALE:GREGORIAN',
+    'METHOD:PUBLISH', 'X-WR-CALNAME:' + icsEscape(teamName || 'Team'),
+    'X-WR-TIMEZONE:Europe/Berlin'].concat(ICS_VTIMEZONE);
+  for (const ev of events.slice(0, 300)) {
+    lines.push('BEGIN:VEVENT', 'UID:' + ev.uid, 'DTSTAMP:' + stamp);
+    if (ev.time) {
+      lines.push('DTSTART;TZID=Europe/Berlin:' + icsDateTime(ev.date, ev.time.start),
+        'DTEND;TZID=Europe/Berlin:' + icsDateTime(ev.date, ev.time.end));
+    } else {
+      lines.push('DTSTART;VALUE=DATE:' + ev.date.replace(/-/g, ''),
+        'DTEND;VALUE=DATE:' + addDaysIso(ev.date, 1).replace(/-/g, ''));
+    }
+    lines.push('SUMMARY:' + icsEscape(ev.summary));
+    if (ev.location) lines.push('LOCATION:' + icsEscape(ev.location));
+    if (ev.description) lines.push('DESCRIPTION:' + icsEscape(ev.description));
+    if (ev.cancelled) lines.push('STATUS:CANCELLED');
+    lines.push('END:VEVENT');
+  }
+  lines.push('END:VCALENDAR');
+  return lines.map(icsFold).join('\r\n') + '\r\n';
+}
+async function buildCalendarIcs(rec) {
+  const team = rec.team;
+  const today = berlinTodayIso();
+  const to = addDaysIso(today, 180);
+  const staff = rec.kind === 'coach' || rec.kind === 'assistant';
+  const [sessions, eventsRaw, matchesRaw, teams, players] = await Promise.all([
+    teamSessions(team, today, to),
+    sbGet(teamKey('u12_events', team)),
+    sbGet(teamKey('matches_v1', team)),
+    clubTeams(),
+    approvedPlayers(team).catch(() => [])
+  ]);
+  const teamRow = teams.find((t) => t.slug === team) || {};
+  /* No player names in the feed: any free text containing a roster
+     name (full or first name) falls back to a generic label. */
+  const nameWords = new Set();
+  players.forEach((p) => String(p.name || '').split(/\s+/)
+    .forEach((w) => { if (w.length >= 3) nameWords.add(w.toLowerCase()); }));
+  const scrub = (text, fallback) => {
+    const t = String(text || '').trim().slice(0, 160);
+    if (!t) return fallback || '';
+    const words = t.toLowerCase().split(/[^\p{L}\p{M}]+/u);
+    return words.some((w) => nameWords.has(w)) ? (fallback || '') : t;
+  };
+  const events = [];
+  sessions.forEach((s) => events.push({
+    uid: 'training-' + team + '-' + s.date + '@hafencity-u12',
+    date: s.date, time: parseTimeRange(s.time),
+    summary: (s.cancelled ? 'Abgesagt: ' : '') + scrub(s.title, 'Training'),
+    location: scrub(s.place, ''),
+    description: s.cancelled ? 'Training fällt aus.' : '',
+    cancelled: !!s.cancelled }));
+  const seenMatch = [];
+  mergeEvents([], eventsRaw)
+    .filter((e) => !e.deleted && e.date >= today && e.date <= to &&
+      (staff || e.visible))
+    .forEach((e) => {
+      seenMatch.push({ date: e.date, title: String(e.title || '').toLowerCase() });
+      events.push({
+        uid: 'event-' + team + '-' + String(e.id).replace(/[^a-z0-9-]/gi, '-') +
+          '@hafencity-u12',
+        date: e.date, time: parseTimeRange(e.time),
+        summary: scrub(e.title, e.type === 'tournament' ? 'Turnier' : 'Spiel'),
+        location: scrub(e.place, ''), description: '', cancelled: false });
+    });
+  const rawMatches = matchesRaw && Array.isArray(matchesRaw.matches)
+    ? matchesRaw.matches : [];
+  rawMatches
+    .filter((m) => m && isIsoDate(m.date) && m.date >= today && m.date <= to &&
+      m.status !== 'beendet')
+    .forEach((m) => {
+      const opp = String(m.opponent || '').trim().toLowerCase();
+      const dup = opp && seenMatch.some((x) => x.date === m.date &&
+        (x.title.includes(opp) || opp.includes(x.title)));
+      if (dup) return;
+      const cleanOpp = scrub(m.opponent, '');
+      events.push({
+        uid: 'match-' + team + '-' +
+          String(m.id || m.date).replace(/[^a-z0-9-]/gi, '-') + '@hafencity-u12',
+        date: m.date, time: parseTimeRange(m.time || ''),
+        summary: cleanOpp
+          ? (m.home === false ? 'Auswärtsspiel bei ' : 'Heimspiel gegen ') + cleanOpp
+          : 'Spiel',
+        location: scrub(m.place, ''), description: '', cancelled: false });
+    });
+  events.sort((a, b) => a.date.localeCompare(b.date) ||
+    ((a.time ? a.time.start : -1) - (b.time ? b.time.start : -1)));
+  return buildIcs(teamRow.name || team, events);
+}
+async function handleCalendarGet(req, res) {
+  try {
+    if (!SB_KEY || !secret()) return json(res, 503, { error: 'store not configured' });
+    if (req.method !== 'GET') return json(res, 405, { error: 'method' });
+    const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0] || 'unknown';
+    if (rateLimited(ip, 'calendar', 180)) return json(res, 429, { error: 'rate' });
+    const url = new URL(req.url || '/', 'http://localhost');
+    const token = String(url.searchParams.get('token') || '');
+    const notFound = () => {
+      if (rateLimited(ip, 'calendar-bad', 30))
+        return json(res, 429, { error: 'rate' });
+      return json(res, 404, { error: 'not found' });
+    };
+    if (!/^[A-Za-z0-9_-]{32,80}$/.test(token)) return notFound();
+    const hash = calendarTokenHash(token);
+    const list = await loadCalendarTokens();
+    const rec = list.find((t) => !t.revoked_at && t.hash === hash) || null;
+    if (!rec) return notFound();
+    if (!(await calendarSubjectAlive(rec))) return notFound();
+    const ics = await buildCalendarIcs(rec);
+    /* last_used_at at most hourly, so polling stays a pure read. */
+    if (!rec.last_used_at || Date.now() - Date.parse(rec.last_used_at) > 3600000) {
+      rec.last_used_at = new Date().toISOString();
+      saveCalendarTokens(list).catch(() => {});
+    }
+    res.statusCode = 200;
+    res.setHeader('Content-Type', 'text/calendar; charset=utf-8');
+    res.setHeader('Cache-Control', 'private, max-age=300');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Disposition', 'inline; filename="team.ics"');
+    res.end(ics);
+  } catch (e) {
+    return json(res, e.code || 500, { error: e.code ? e.message : 'server' });
+  }
+}
+
+/* Assistant permission admin: the head coach of the SAME team only.
+   A standalone club admin, another team's head coach, an assistant
+   (incl. for himself) and owner preview all get a plain 403. */
+function requirePermissionAdmin(auth, data) {
+  if (!auth || auth.role !== 'coach' || isPreview(auth))
+    throw forbid('head coach only');
+  const team = auth.team || DEFAULT_TEAM;
+  if (data && data.team && String(data.team) !== team)
+    throw forbid('team forbidden');
+  return team;
+}
+async function assistantPermissionsList(auth, data) {
+  const team = requirePermissionAdmin(auth, data);
+  const coaches = (await sbGet('club_coaches_v1')) || {};
+  const assistants = Object.entries(coaches)
+    .filter(([, a]) => a && a.role === 'assistant_coach' && a.team === team)
+    .map(([name, a]) => ({ name, team, active: a.active !== false,
+      created_at: a.created_at || null,
+      permissions: effectivePermissions(a.permissions) }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  return { ok: true, team, permission_flags: ASSISTANT_PERMISSIONS.slice(),
+    assistants };
+}
+async function assistantPermissionsSet(auth, data) {
+  const team = requirePermissionAdmin(auth, data);
+  const name = String((data && data.name) || '').trim();
+  const patch = data && data.permissions;
+  if (!name || !patch || typeof patch !== 'object' || Array.isArray(patch))
+    throw forbid('bad permissions');
+  for (const [k, v] of Object.entries(patch)) {
+    if (!ASSISTANT_PERMISSIONS.includes(k) || typeof v !== 'boolean') {
+      const e = new Error('bad permissions'); e.code = 400; throw e;
+    }
+  }
+  const coaches = (await sbGet('club_coaches_v1')) || {};
+  const acc = coaches[name];
+  if (!acc || acc.role !== 'assistant_coach' || acc.team !== team) {
+    const e = new Error('assistant not found'); e.code = 404; throw e;
+  }
+  acc.permissions = normalizePermissions(
+    Object.assign({}, acc.permissions || {}, patch));
+  acc.permissions_updated_at = new Date().toISOString();
+  acc.permissions_updated_by = String(auth.name || 'coach').slice(0, 80);
+  await sbSet('club_coaches_v1', coaches);
+  const effective = effectivePermissions(acc.permissions);
+  await audit(auth, 'assistant-permissions-set', team + ':' + name + ':' +
+    ASSISTANT_PERMISSIONS.filter((f) => effective[f]).join(','));
+  return { ok: true, name, team, permissions: effective };
+}
+
 module.exports = async (req, res) => {
   try {
     if (!SB_KEY || !secret()) return json(res, 503, { error: 'store not configured' });
@@ -3841,7 +4354,7 @@ module.exports = async (req, res) => {
     if (auth && (auth.role === 'pending' || auth.role === 'pending_parent')) auth = null;
     auth = await revalidateAuth(auth);
     maybeRenewSession(res, auth);
-    if (isPreview(auth) && !['get','coach-rsvps','coach-drills','coach-game-dashboard','team-players','player-requests',
+    if (isPreview(auth) && !['get','session-meta','coach-rsvps','coach-drills','coach-game-dashboard','team-players','player-requests',
         'coach-calendar','coach-rsvp-board','coach-messages','coach-badges',
         'coach-insights','player-development','adaptive-session','season-plan',
         'fees','attendance-register','matches','development'].includes(data.action)) {
@@ -4083,7 +4596,9 @@ module.exports = async (req, res) => {
       if (!auth || (auth.role !== 'coach' && auth.role !== 'assistant_coach')) {
         return json(res, 403, { error: 'coach only' });
       }
-      if (decide && auth.role !== 'coach') return json(res, 403, { error: 'coach only' });
+      if (decide && auth.role === 'assistant_coach' &&
+          !(await hasPerm(auth, 'players_write')))
+        return json(res, 403, { error: 'assistant forbidden' });
       if (!decide) {
         const team = String(data.team || auth.team || DEFAULT_TEAM);
         if (!authTeams(auth).includes(team)) return json(res, 403, { error: 'team forbidden' });
@@ -4359,7 +4874,9 @@ module.exports = async (req, res) => {
       const decide = data.action === 'parent-request-decide';
       if (!auth || (auth.role !== 'coach' && auth.role !== 'assistant_coach'))
         return json(res, 403, { error: 'coach only' });
-      if (decide && auth.role !== 'coach') return json(res, 403, { error: 'coach only' });
+      if (decide && auth.role === 'assistant_coach' &&
+          !(await hasPerm(auth, 'players_write')))
+        return json(res, 403, { error: 'assistant forbidden' });
       if (!decide) {
         const team = String(data.team || auth.team || DEFAULT_TEAM);
         if (!authTeams(auth).includes(team)) return json(res, 403, { error: 'team forbidden' });
@@ -4560,7 +5077,7 @@ module.exports = async (req, res) => {
         }
       } catch (e) { /* registry must never block coach login */ }
       const pinRec = await sbGet('trainer_server_pin_v1');
-      return json(res, 200, { ok: true, lang: (pinRec && pinRec.lang) || null,
+      return json(res, 200, { ok: true, lang: (pinRec && pinRec.lang) || null, permissions: allPermissions(),
         token: sign({ role: 'coach', name: 'Trainer', team: DEFAULT_TEAM, teams: [DEFAULT_TEAM], roles: ['head_coach','club_admin','owner'], sv: accountSv(pinRec), exp: Date.now() + SESSION_TTL_MS.ownerAdmin }) });
     }
     if (data.action === 'coach-change') {
@@ -4733,6 +5250,8 @@ module.exports = async (req, res) => {
       await sbSet('club_invites_v1', invites);
       await audit({ name, role: invite.role }, 'coach-account-created', invite.team + ':' + invite.role);
       return json(res, 200, { ok: true, name, team: invite.team, role: invite.role,
+        permissions: invite.role === 'assistant_coach'
+          ? effectivePermissions(null) : allPermissions(),
         team_name: teamRow ? teamRow.name : invite.team,
         token: sign({ role: invite.role === 'assistant_coach' ? 'assistant_coach' : 'coach',
           name, team: invite.team, teams: [invite.team], roles: [invite.role], sv: 0,
@@ -4775,7 +5294,7 @@ module.exports = async (req, res) => {
               const teamRow = registry.find((t) => t.slug === DEFAULT_TEAM);
               return json(res, 200, { ok: true, name: 'Nader Alsrraj',
                 team: DEFAULT_TEAM, role: 'head_coach',
-                lang: pinRec.lang || null,
+                lang: pinRec.lang || null, permissions: allPermissions(),
                 team_name: teamRow ? teamRow.name : '1./2. D-Jugend (U12)',
                 token: sign({ role: 'coach', name: 'Trainer', team: DEFAULT_TEAM,
                   teams: [DEFAULT_TEAM], roles: ['head_coach', 'club_admin', 'owner'],
@@ -4793,6 +5312,8 @@ module.exports = async (req, res) => {
       if (teamRow && teamRow.active === false) return json(res, 403, { error: 'forbidden' });
       return json(res, 200, { ok: true, name, team: acc.team, role: acc.role,
         lang: acc.lang || null,
+        permissions: acc.role === 'assistant_coach'
+          ? effectivePermissions(acc.permissions) : allPermissions(),
         team_name: teamRow ? teamRow.name : acc.team,
         token: sign({ role: acc.role === 'assistant_coach' ? 'assistant_coach' : 'coach',
           name, team: acc.team, teams: [acc.team], roles: [acc.role], sv: accountSv(acc),
@@ -4877,6 +5398,8 @@ module.exports = async (req, res) => {
         if (teamRow && teamRow.active === false) return json(res, 403, { error: 'forbidden' });
         await audit(auth, 'owner-coach-preview', name + ':' + acc.team);
         return json(res, 200, { ok: true, name, team: acc.team, role: acc.role,
+          permissions: acc.role === 'assistant_coach'
+            ? effectivePermissions(acc.permissions) : allPermissions(),
           team_name: teamRow ? teamRow.name : acc.team,
           token: sign({ role: acc.role === 'assistant_coach' ? 'assistant_coach' : 'coach',
             name, team: acc.team, teams: [acc.team], roles: [acc.role],
@@ -5037,6 +5560,27 @@ module.exports = async (req, res) => {
       return json(res, 200, { ok: true, pending: true });
     }
 
+    if (['calendar-token-status','calendar-token-create','calendar-token-rotate',
+         'calendar-token-revoke','assistant-permissions-list',
+         'assistant-permissions-set','session-meta'].includes(data.action)) {
+      if (data.action === 'session-meta') {
+        if (!auth) return json(res, 401, { error: 'auth' });
+        await loadAssistantPermissions(auth);
+        return json(res, 200, { ok: true, role: auth.role,
+          name: auth.name || null, team: auth.team || null,
+          teams: authTeams(auth), preview: isPreview(auth),
+          permissions: auth.role === 'assistant_coach' ? auth.permissions
+            : (auth.role === 'coach' ? allPermissions() : null) });
+      }
+      if (data.action.startsWith('assistant-permissions-')) {
+        return json(res, 200, data.action === 'assistant-permissions-list'
+          ? await assistantPermissionsList(auth, data)
+          : await assistantPermissionsSet(auth, data));
+      }
+      if (rateLimited(ip, 'calendar-token', 30))
+        return json(res, 429, { error: 'rate' });
+      return json(res, 200, await calendarTokenAction(data.action, auth, data));
+    }
     if (data.action === 'coach-calendar' || data.action === 'coach-session-add' ||
         data.action === 'coach-session-cancel' || data.action === 'coach-session-uncancel' ||
         data.action === 'coach-rsvp-board' || data.action === 'coach-rsvp-seen' ||
@@ -5044,6 +5588,7 @@ module.exports = async (req, res) => {
         data.action === 'coach-message-send' || data.action === 'coach-messages-read' ||
         data.action === 'coach-badges' || data.action === 'coach-requests-seen') {
       const team = resolveTeam(auth, data.team);
+      await loadAssistantPermissions(auth);
       if (data.action === 'coach-calendar') {
         requireTeamReader(auth, team);
         const month = /^\d{4}-\d{2}$/.test(String(data.month || ''))
@@ -5054,11 +5599,10 @@ module.exports = async (req, res) => {
         const today = berlinTodayIso();
         const upcoming = await teamSessions(team, today, addDaysIso(today, 60));
         return json(res, 200, { ok: true, team, month, sessions, upcoming,
-          can_write: !!(auth && auth.role === 'coach' && !isPreview(auth) &&
-            authTeams(auth).includes(team)) });
+          can_write: canWriteTeam(auth, team, 'plans_write') });
       }
       if (data.action === 'coach-session-add') {
-        requireHeadCoach(auth, team);
+        await requireWriter(auth, team, 'plans_write');
         const date = String(data.date || '');
         const title = String(data.title || 'Training').trim().slice(0, 120) || 'Training';
         if (!isIsoDate(date) || date < addDaysIso(berlinTodayIso(), -1) ||
@@ -5082,7 +5626,9 @@ module.exports = async (req, res) => {
         return json(res, 200, { ok: true, session: entry });
       }
       if (data.action === 'coach-session-cancel' || data.action === 'coach-session-uncancel') {
-        requireHeadCoach(auth, team);
+        /* Cancelling also posts the team message + push: that notice
+           is part of the plan action, so plans_write alone gates it. */
+        await requireWriter(auth, team, 'plans_write');
         const date = String(data.date || '');
         if (!isIsoDate(date)) return json(res, 400, { error: 'bad date' });
         const cancelKey = teamKey('u12_cancelled_sessions', team);
@@ -5130,8 +5676,7 @@ module.exports = async (req, res) => {
       if (data.action === 'coach-rsvp-board') {
         requireTeamReader(auth, team);
         return json(res, 200, { ok: true, team, sessions: await rsvpBoard(team),
-          can_write: !!(auth && auth.role === 'coach' && !isPreview(auth) &&
-            authTeams(auth).includes(team)) });
+          can_write: canWriteTeam(auth, team, 'messages_write') });
       }
       if (data.action === 'coach-rsvp-seen' || data.action === 'coach-requests-seen') {
         requireTeamReader(auth, team);
@@ -5144,7 +5689,7 @@ module.exports = async (req, res) => {
         return json(res, 200, { ok: true, seen: true });
       }
       if (data.action === 'coach-remind-noreply') {
-        requireHeadCoach(auth, team);
+        await requireWriter(auth, team, 'messages_write');
         if (rateLimited(ip, 'remind-noreply', 10)) return json(res, 429, { error: 'rate' });
         const date = String(data.date || '');
         if (!isIsoDate(date)) return json(res, 400, { error: 'bad date' });
@@ -5181,8 +5726,7 @@ module.exports = async (req, res) => {
         requireTeamReader(auth, team);
         const inbox = await teamThreads(team, auth);
         return json(res, 200, Object.assign({ ok: true, team,
-          can_write: !!(auth && auth.role === 'coach' && !isPreview(auth) &&
-            authTeams(auth).includes(team)) }, inbox));
+          can_write: canWriteTeam(auth, team, 'messages_write') }, inbox));
       }
       if (data.action === 'coach-messages-read') {
         requireTeamReader(auth, team);
@@ -5197,7 +5741,7 @@ module.exports = async (req, res) => {
         return json(res, 200, { ok: true, seen: true });
       }
       if (data.action === 'coach-message-send') {
-        requireHeadCoach(auth, team);
+        await requireWriter(auth, team, 'messages_write');
         if (rateLimited(ip, 'coach-message', 30)) return json(res, 429, { error: 'rate' });
         const text = String(data.text || '').trim().slice(0, 1000);
         const target = String(data.target || 'all');
@@ -5418,3 +5962,15 @@ module.exports = async (req, res) => {
     return json(res, e.code || 500, { error: e.code ? e.message : 'server' });
   }
 };
+
+/* api/calendar.js delegates here so the feed shares this module's
+   store access, team scoping and session rules. __test exposes the
+   pure/gating helpers for node tests; nothing here is reachable
+   through the HTTP handler. */
+module.exports.__calendar = handleCalendarGet;
+module.exports.__test = { ASSISTANT_PERMISSIONS, ASSISTANT_SET_PERMS,
+  normalizePermissions, effectivePermissions, allPermissions, hasPerm,
+  permSync, canRead, canWriteTeam, parseTimeRange, icsEscape, icsFold,
+  buildIcs, calendarTokenHash, calendarSubject, calendarTokenAction,
+  assistantPermissionsList, assistantPermissionsSet, handleSet, feesRead,
+  developmentRead, exportData };
