@@ -2192,7 +2192,7 @@ async function clubStats(auth) {
     /* Per-team RSVP + game reads in bounded parallel (was: 2 sequential
        round-trips x every team). Same queries, same per-team scoping,
        results merged back in team order. */
-    const perTeam = await mapLimit(teams, 10, async (t) => {
+    const perTeam = await mapLimit(teams, 18, async (t) => {
       const players = playersByTeam.get(t.slug) || [];
       const [rows, scoreRows] = await Promise.all([
         teamRsvpRows(t.slug, from30, today).catch(() => null),
