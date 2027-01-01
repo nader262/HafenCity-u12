@@ -48,7 +48,7 @@
       club.innerHTML =
         '<h3 style="margin-top:0">🏟️ إدارة النادي</h3>' +
         '<p>الفرق والمدربون والدعوات لكل النادي.</p>' +
-        '<a class="btn" href="club.html" style="display:block;text-align:center;' +
+        '<a class="btn" href="/club-admin.html" style="display:block;text-align:center;' +
         'text-decoration:none;width:100%">فتح إدارة النادي</a>';
       box.parentElement.insertBefore(club, box.nextSibling);
     }
@@ -491,7 +491,7 @@
     b.setAttribute('aria-label', 'إدارة النادي');
     b.innerHTML =
       '<svg class="ic" viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h20M9 7h2M9 11h2M9 15h2"/></svg>الإدارة';
-    b.addEventListener('click', function () { location.href = 'club.html'; });
+    b.addEventListener('click', function () { location.href = '/club-admin.html'; });
     nav.appendChild(b);
     return true;
   }

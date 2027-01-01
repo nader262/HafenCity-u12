@@ -96,7 +96,7 @@ label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
 <div class="ok" id="mainOk"></div>
 <div class="nav">
 <a href="./">تطبيق المدرب</a>
-<a href="club.html">إدارة النادي</a>
+<a href="/club-admin.html">إدارة النادي</a>
 <a href="../usernames.html">أسماء دخول اللاعبين</a>
 </div>
 <h2 data-i18n="links.title">روابط النادي</h2>
@@ -489,4 +489,4 @@ if(token())load();else show('login');
     onSave:code=>token()?api('lang-pref',{lang:code}):Promise.resolve()})
     .then(()=>HC_I18N.switcher($('langSwitch')));
 })();
-</script></body></html>
+</script><script src="../onboarding.js?v=20270101-guide1" data-role="owner"></script></body></html>
