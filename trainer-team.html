@@ -56,6 +56,40 @@ textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1
 .chips span{background:rgba(125,211,252,0.12);border:1px solid rgba(125,211,252,0.3);color:#7DD3FC;padding:3px 10px;border-radius:99px;font-size:12px}
 .steps{white-space:pre-wrap;line-height:1.7;font-size:13px;color:#94A3B8;margin-top:8px}
 [hidden]{display:none!important}
+.wrap{padding-bottom:120px}
+.bottomnav{position:fixed;inset-inline:0;bottom:0;z-index:50;display:flex;gap:4px;
+padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:rgba(11,18,32,.92);
+border-top:1px solid rgba(125,211,252,.22);backdrop-filter:blur(14px)}
+.bottomnav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:56px;
+justify-content:center;color:#94A3B8;background:transparent;font-size:11px;font-weight:700;
+border-radius:14px;margin:0;padding:6px 2px;position:relative;width:auto}
+.bottomnav button.on{color:#7DD3FC;background:rgba(56,189,248,.16)}
+.bottomnav svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.badge{position:absolute;top:2px;inset-inline-end:calc(50% - 24px);min-width:20px;height:20px;
+padding:0 5px;border-radius:99px;background:#F472B6;color:#0B1220;font-size:11px;font-weight:800;
+display:none;align-items:center;justify-content:center;line-height:1}
+.badge.on{display:inline-flex}
+.hbadge{display:inline-flex;min-width:22px;height:22px;padding:0 6px;border-radius:99px;background:#F472B6;
+color:#0B1220;font-size:12px;font-weight:800;align-items:center;justify-content:center;vertical-align:middle;margin-inline-start:6px}
+.cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center;font-size:13px}
+.cal div{padding:10px 0;border-radius:12px;background:rgba(255,255,255,.04);min-height:40px}
+.cal .dow{background:none;color:#94A3B8;font-size:11px;min-height:0;padding:2px 0}
+.cal .tr{background:rgba(56,189,248,.22);color:#7DD3FC;font-weight:700;cursor:pointer}
+.cal .today{outline:2px solid #38BDF8}
+.cal .off{background:rgba(244,114,182,.18);color:#F472B6;text-decoration:line-through;cursor:pointer}
+.cal .sel{outline:2px solid #34D399}
+.kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px}
+.kpi{background:rgba(255,255,255,.055);border:1px solid rgba(125,211,252,.22);border-radius:18px;padding:12px;text-align:center}
+.kpi b{font-size:26px;color:#7DD3FC;display:block}.kpi span{font-size:12px;color:#94A3B8}
+.msg{max-width:85%;padding:11px 14px;border-radius:18px;font-size:14px;margin:8px 0;line-height:1.45;white-space:pre-wrap;word-break:break-word}
+.msg.in{background:rgba(255,255,255,.08);border:1px solid rgba(148,163,184,.25)}
+.msg.out{background:rgba(56,189,248,.22);margin-inline-start:auto}
+.msg .who{font-size:11px;color:#94A3B8;margin-bottom:3px}
+.thread{width:100%;text-align:start;background:transparent;color:#E2E8F0;margin:0;padding:12px 0;
+border-top:1px solid rgba(125,211,252,.15);border-radius:0;font-weight:400}
+.thread:first-child{border-top:0}
+.monthnav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.monthnav button{width:auto;margin:0;padding:8px 14px}
 </style></head><body><div class="wrap">
 
 <section class="screen" id="login">
@@ -78,13 +112,10 @@ textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1
 <div class="note" id="previewBanner" style="display:none">👁 معاينة مالك — قراءة فقط. هيك بتطلع الصفحة عند المدرب، وبلا أي تعديل.</div>
 <div class="err" id="mainErr"></div>
 <div class="ok" id="mainOk"></div>
-<div class="tabs">
-<button id="tabBtnTeam" class="on">Team</button>
-<button id="tabBtnTraining">Training</button>
-</div>
+
 
 <div class="tab-team">
-<h2>Anfragen</h2>
+<h2>Anfragen<span class="hbadge" id="reqBadge" hidden>0</span></h2>
 <div class="card" id="requests"><div class="muted">Lädt …</div></div>
 
 <h2>Spieler</h2>
@@ -95,10 +126,37 @@ textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1
 <textarea id="rosterEdit" placeholder="Name 1&#10;Name 2"></textarea>
 <button id="rosterSave">Spieler speichern</button></div></div>
 
-<h2>Anwesenheit</h2>
-<div class="card" id="rsvps"><div class="muted">Lädt …</div></div>
-
 </div>
+
+<div class="tab-kalender" hidden>
+<h2>Trainingskalender<span class="hbadge" id="rsvpBadge" hidden>0</span></h2>
+<div class="card">
+<div class="monthnav"><button class="ghost" id="calPrev" aria-label="Voriger Monat">‹</button>
+<div class="name" id="calTitle">Kalender</div>
+<button class="ghost" id="calNext" aria-label="Nächster Monat">›</button></div>
+<div class="cal" id="calGrid"><div class="muted">Lädt …</div></div>
+<div class="muted" style="margin-top:12px">Blau = Training · Rosa durchgestrichen = fällt aus · Tippe auf einen Trainingstag für Details.</div>
+<div id="calDetail"></div>
+</div>
+<div class="card write-only">
+<div class="name">Training / Termin hinzufügen</div>
+<label>Datum</label><input id="calAddDate" type="date">
+<label>Titel</label><input id="calAddTitle" placeholder="z. B. Training">
+<label>Zeit (optional)</label><input id="calAddTime" placeholder="z. B. 17:00–18:30">
+<label>Ort (optional)</label><input id="calAddPlace" placeholder="z. B. Platz am Kanal">
+<button id="calAddBtn">Termin hinzufügen</button>
+</div>
+<div class="card write-only">
+<div class="name">Training absagen</div>
+<div class="muted">Die Spieler bekommen deine Nachricht in der Team-App, und Rückmeldungen für diesen Tag werden gestoppt.</div>
+<label>Datum</label><input id="calCancelDate" type="date">
+<label>Nachricht ans Team</label><textarea id="calCancelMsg" placeholder="z. B. Heute fällt das Training wegen Regen aus."></textarea>
+<button class="danger" id="calCancelBtn">Training absagen (mit Nachricht ans Team)</button>
+</div>
+<h2>Rückmeldungen</h2>
+<div id="rsvpBoard"><div class="card"><div class="muted">Lädt …</div></div></div>
+</div>
+
 <div class="tab-training" hidden>
 <h2>Trainingspläne</h2>
 <div class="card"><div id="plans"></div>
@@ -138,18 +196,32 @@ textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1
 </div>
 </div>
 
-<div class="tab-team">
-<h2>Aufgaben</h2>
-<div class="card"><div id="tasks"></div>
-<div class="write-only"><input id="taskTitle" placeholder="Neue Aufgabe">
-<button id="taskAdd">Aufgabe hinzufügen</button></div></div>
-
-<h2>Nachrichten ans Team</h2>
+<div class="tab-nachrichten" hidden>
+<h2>Nachrichten<span class="hbadge" id="msgBadge" hidden>0</span></h2>
+<div class="card"><div class="name">Posteingang</div>
+<div class="muted">Nur zwischen dir und deinen Spielern.</div>
+<div id="inbox"><div class="muted">Lädt …</div></div></div>
+<div class="card" id="threadCard" hidden>
+<div class="row"><div class="name" id="threadTitle"></div>
+<button class="ghost" id="threadBack" style="width:auto;margin:0">‹ Alle</button></div>
+<div id="threadMsgs"></div>
+<div class="write-only"><textarea id="replyText" placeholder="Antwort schreiben …"></textarea>
+<button id="replySend">Antwort senden</button></div>
+<div class="muted" id="threadNote"></div>
+</div>
+<h2>Nachricht schreiben</h2>
 <div class="card"><div id="messages"></div>
 <div class="write-only"><label>Empfänger</label>
 <select id="msgTarget"><option value="all">Alle Spieler</option></select>
 <textarea id="msgText" placeholder="Nachricht schreiben …"></textarea>
-<button id="msgSend">Nachricht speichern</button></div></div>
+<button id="msgSend">Nachricht senden</button></div></div>
+</div>
+
+<div class="tab-mehr" hidden>
+<h2>Aufgaben</h2>
+<div class="card"><div id="tasks"></div>
+<div class="write-only"><input id="taskTitle" placeholder="Neue Aufgabe">
+<button id="taskAdd">Aufgabe hinzufügen</button></div></div>
 
 <h2>Aufstellung / Notizen</h2>
 <div class="card"><div id="lineup"></div>
@@ -170,7 +242,14 @@ textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1
 <button class="ghost" id="logoutBtn">Abmelden</button>
 </section>
 
-</div><script>
+</div>
+<nav class="bottomnav" id="bottomNav" hidden aria-label="Trainer-Navigation">
+<button data-tab="team" class="on"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><span>Team</span><span class="badge" id="badgeTeam">0</span></button>
+<button data-tab="kalender"><svg viewBox="0 0 24 24"><path d="M5 4h14a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1M4 9h16M8 2v4M16 2v4"/></svg><span>Kalender</span><span class="badge" id="badgeKalender">0</span></button>
+<button data-tab="training"><svg viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 7l3 2.2-1.1 3.6h-3.8L9 9.2z"/></svg><span>Training</span></button>
+<button data-tab="nachrichten"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg><span>Nachrichten</span><span class="badge" id="badgeNachrichten">0</span></button>
+<button data-tab="mehr"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Mehr</span></button>
+</nav><script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function show(id){document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));scrollTo(0,0)}
@@ -204,6 +283,13 @@ async function api(action,extra){
 const getKeys=async keys=>{const d=await api('get',{keys});const o={};(d.rows||[]).forEach(r=>o[r.key]=r.value);return o};
 const setKey=(key,value)=>api('set',{rows:[{key,value}]});
 let data={},drills=[],recipients=[];
+function applyWriteOnly(){const ro=meta().role==='assistant_coach'||isPreview();
+  document.querySelectorAll('.write-only').forEach(e=>e.style.display=ro?'none':'');}
+function fmtDate(iso){if(!iso)return'';const d=new Date(iso+'T12:00:00');
+  return d.toLocaleDateString('de-DE',{weekday:'short',day:'2-digit',month:'2-digit',year:'numeric'})}
+function fmtTime(iso){if(!iso)return'';const d=new Date(iso);if(isNaN(d))return'';
+  return d.toLocaleDateString('de-DE',{day:'2-digit',month:'2-digit'})+' · '+
+  d.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})}
 function rosterEntries(v){
   const raw=Array.isArray(v)?v:(v&&Array.isArray(v.players)?v.players:[]);
   return raw.map(x=>typeof x==='string'?{name:x}:(x&&x.name?x:null)).filter(Boolean);
@@ -213,7 +299,7 @@ async function load(){
   err('mainErr','');ok('mainOk','');
   const m=meta();
   try{
-    const keys=['team_roster','u12_plans','custom_next','u12_tasks','kid_messages','u12_lineup_current'];
+    const keys=['team_roster','u12_plans','custom_next','u12_tasks','u12_lineup_current'];
     if(m.role!=='assistant_coach')keys.push('u12_kasse');
     data=await getKeys(keys);
   }catch(e){
@@ -224,10 +310,12 @@ async function load(){
   $('teamTitle').textContent=m.team_name||'Mein Team';
   $('coachLine').textContent=(m.name||'')+(m.role==='assistant_coach'?' · Assistenztrainer (nur lesen)':' · Trainer');
   $('roleTag').textContent=m.role==='assistant_coach'?'Assistenztrainer':'Trainer';
-  document.querySelectorAll('.write-only').forEach(e=>e.style.display=(m.role==='assistant_coach'||isPreview())?'none':'');
+  applyWriteOnly();
   $('previewBanner').style.display=isPreview()?'block':'none';
   if(isPreview())$('logoutBtn').textContent='إنهاء المعاينة والرجوع لصفحتي';
-  render();loadRsvps();loadDrills();loadGame();loadRequests();loadRecipients();
+  $('bottomNav').hidden=false;
+  render();loadCalendar();loadBoard();loadInbox();loadBadges();startBadgePolling();
+  loadDrills();loadGame();loadRequests();loadRecipients();
 }
 function render(){
   const entries=rosterEntries(data.team_roster);
@@ -282,13 +370,6 @@ function render(){
     `<div class="row"><div>${t.done?'✓ ':'○ '}${esc(t.title||t.text||'')}</div>
      <span class="pill${t.done?'':' off'}">${t.done?'erledigt':'offen'}</span></div>`).join('')
     :'<div class="muted">Keine Aufgaben.</div>';
-  const msgs=Array.isArray(data.kid_messages)?data.kid_messages:[];
-  const targetLabel=t=>{if(!t||t==='all')return 'Alle Spieler';
-    const hit=recipients.find(x=>x.login===t||x.name===t);
-    return hit?hit.name+(recipients.filter(x=>x.name===hit.name).length>1?' ('+hit.login+')':''):t};
-  $('messages').innerHTML=msgs.length?msgs.slice(-5).reverse().map(x=>
-    `<div class="muted">${esc((x.at||x.created_at)?new Date(x.at||x.created_at).toLocaleDateString('de'):'')} · ${esc(targetLabel(x.target))} — ${esc(x.text||x.body||'')}</div>`).join('')
-    :'<div class="muted">Keine Nachrichten.</div>';
   const lu=data.u12_lineup_current;
   const luText=typeof lu==='string'?lu:(lu&&(lu.text||lu.note))||'';
   $('lineup').innerHTML=luText?'<div style="white-space:pre-wrap">'+esc(luText)+'</div>'
@@ -374,34 +455,264 @@ async function decideRequest(btn,decision){
       :'Das hat nicht geklappt: '+e.message);
   }
 }
-async function loadRsvps(){
+let curTab='team';
+function setTab(name){
+  curTab=name;
+  ['team','kalender','training','nachrichten','mehr'].forEach(t=>{
+    document.querySelectorAll('.tab-'+t).forEach(e=>e.hidden=t!==name);});
+  document.querySelectorAll('#bottomNav button').forEach(b=>
+    b.classList.toggle('on',b.dataset.tab===name));
+  scrollTo(0,0);
+  if(name==='kalender'){loadCalendar();loadBoard();markSeenSoon('coach-rsvp-seen','kalender');}
+  if(name==='nachrichten')loadInbox();
+  if(name==='team'){loadRequests();markSeenSoon('coach-requests-seen','team');}
+}
+document.querySelectorAll('#bottomNav button').forEach(b=>b.onclick=()=>setTab(b.dataset.tab));
+/* In-page badges: light polling while the page is visible, no full
+   reload. A badge clears after the coach opens/reads that area. */
+let badgeTimer=null,seenTimers={};
+function setBadge(id,n){const e=$(id);if(!e)return;e.textContent=n>99?'99+':n;
+  e.classList.toggle('on',n>0);if(e.classList.contains('hbadge'))e.hidden=!(n>0);}
+async function loadBadges(){
+  try{const d=await api('coach-badges',{team:meta().team});
+    setBadge('badgeNachrichten',d.messages||0);setBadge('msgBadge',d.messages||0);
+    setBadge('badgeTeam',d.requests||0);setBadge('reqBadge',d.requests||0);
+    setBadge('badgeKalender',d.rsvps||0);setBadge('rsvpBadge',d.rsvps||0);
+  }catch(e){/* badges are best-effort; content loaders report errors */}
+}
+function startBadgePolling(){
+  if(badgeTimer)return;
+  badgeTimer=setInterval(()=>{if(document.visibilityState==='visible')loadBadges();},45000);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.visibilityState==='visible')loadBadges();});
+}
+function markSeenSoon(action,tab){
+  if(isPreview()||meta().role==='assistant_coach')return;
+  clearTimeout(seenTimers[action]);
+  seenTimers[action]=setTimeout(async()=>{
+    if(curTab!==tab)return;
+    try{await api(action,{team:meta().team});loadBadges();}catch(e){}
+  },3500);
+}
+/* ---- Kalender ---- */
+let calMonth=new Date().toISOString().slice(0,7),calSessions=[],calSelected=null;
+function shiftMonth(m,n){const d=new Date(m+'-15T12:00:00');d.setMonth(d.getMonth()+n);
+  return d.toISOString().slice(0,7);}
+$('calPrev').onclick=()=>{calMonth=shiftMonth(calMonth,-1);loadCalendar();};
+$('calNext').onclick=()=>{calMonth=shiftMonth(calMonth,1);loadCalendar();};
+async function loadCalendar(){
   try{
-    const d=await api('coach-rsvps');
-    const rows=d.rows||[];
-    if(!rows.length){$('rsvps').innerHTML='<div class="muted">Noch keine Rückmeldungen.</div>';return}
-    const latest={};
-    rows.forEach(r=>{latest[r.session_date+'|'+r.player_name]=r});
-    const byDate={};
-    Object.values(latest).forEach(r=>{(byDate[r.session_date]=byDate[r.session_date]||[]).push(r)});
-    $('rsvps').innerHTML=Object.keys(byDate).sort().slice(-3).map(date=>{
-      const list=byDate[date];
-      const yes=list.filter(r=>r.status==='zusage').length,no=list.length-yes;
-      return '<div class="name">'+esc(date)+'</div><div class="muted">'+yes+' Zusagen · '+no+' Absagen<br>'+
-        list.map(r=>esc(r.player_name)+': '+(r.status==='zusage'?'kommt':'fehlt')).join('<br>')+'</div>';
-    }).join('');
+    const d=await api('coach-calendar',{team:meta().team,month:calMonth});
+    calSessions=d.sessions||[];
+    renderCalendar(d.upcoming||[]);
   }catch(e){
-    $('rsvps').innerHTML='<div class="muted">Anwesenheit wird von der Clubleitung noch freigeschaltet.</div>';
+    $('calGrid').innerHTML='<div class="muted">Kalender konnte nicht geladen werden.</div>';
+  }
+  applyWriteOnly();
+}
+function renderCalendar(upcoming){
+  const [y,m]=calMonth.split('-').map(Number);
+  $('calTitle').textContent=new Date(y,m-1,15).toLocaleDateString('de-DE',{month:'long',year:'numeric'});
+  const first=new Date(y,m-1,1),startDow=(first.getDay()+6)%7,days=new Date(y,m,0).getDate();
+  const today=new Date().toLocaleDateString('en-CA');
+  const byDate={};calSessions.forEach(s=>byDate[s.date]=s);
+  let h=['Mo','Di','Mi','Do','Fr','Sa','So'].map(d=>'<div class="dow">'+d+'</div>').join('');
+  for(let i=0;i<startDow;i++)h+='<div></div>';
+  for(let day=1;day<=days;day++){
+    const iso=calMonth+'-'+String(day).padStart(2,'0'),s=byDate[iso];
+    const cls=[s?(s.cancelled?'off':'tr'):'',iso===today?'today':'',iso===calSelected?'sel':'']
+      .filter(Boolean).join(' ');
+    h+='<div class="'+cls+'"'+(s?' data-cal-day="'+iso+'" role="button" tabindex="0"':'')+'>'+day+'</div>';
+  }
+  $('calGrid').innerHTML=h;
+  $('calGrid').querySelectorAll('[data-cal-day]').forEach(e=>{
+    e.onclick=()=>selectCalDay(e.dataset.calDay);});
+  const next=(upcoming||[]).slice(0,4);
+  $('calDetail').innerHTML='<h2 style="margin-top:18px">Nächste Termine</h2>'+
+    (next.length?next.map(s=>sessionRow(s)).join('')
+      :'<div class="muted">Keine Termine in den nächsten 60 Tagen. Füge unten einen hinzu.</div>');
+  wireSessionRows($('calDetail'));
+  if(calSelected&&byDate[calSelected])showCalDay(byDate[calSelected]);
+}
+function sessionRow(s){
+  return '<div class="drill"><div class="row"><div><div class="name">'+esc(fmtDate(s.date))+
+    (s.time?' · '+esc(s.time):'')+'</div><div class="muted">'+esc(s.title||'Training')+
+    (s.place?' · '+esc(s.place):'')+(s.cancelled?' · fällt aus':'')+'</div></div>'+
+    (s.cancelled?'<span class="pill off">fällt aus</span>':'<span class="pill">Training</span>')+
+    '</div></div>';
+}
+function wireSessionRows(box){/* rows are informational; cancel via form below */}
+function selectCalDay(iso){
+  calSelected=iso;
+  const s=calSessions.find(x=>x.date===iso);
+  renderCalendar([]);
+  if(s)showCalDay(s);
+  loadCalendar();
+}
+function showCalDay(s){
+  const ro=meta().role==='assistant_coach'||isPreview();
+  $('calDetail').innerHTML='<h2 style="margin-top:18px">'+esc(fmtDate(s.date))+'</h2>'+
+    sessionRow(s)+
+    (s.cancelled&&s.cancel_reason?'<div class="muted">Grund: '+esc(s.cancel_reason)+'</div>':'')+
+    (ro?'':s.cancelled
+      ?'<button class="ghost" id="calUncancel">Termin wieder aktivieren</button>'
+      :'<button class="danger" id="calCancelThis">Dieses Training absagen</button>');
+  const c=$('calCancelThis');
+  if(c)c.onclick=()=>{$('calCancelDate').value=s.date;
+    $('calCancelMsg').focus();$('calCancelBtn').scrollIntoView({behavior:'smooth'});};
+  const u=$('calUncancel');
+  if(u)u.onclick=async()=>{
+    try{await api('coach-session-uncancel',{team:meta().team,date:s.date});
+      ok('mainOk','Termin '+fmtDate(s.date)+' ist wieder aktiv.');loadCalendar();loadBoard();}
+    catch(e){err('mainErr','Aktivieren fehlgeschlagen: '+e.message);}
+  };
+}
+$('calAddBtn').onclick=async()=>{
+  const date=$('calAddDate').value;
+  if(!date){err('mainErr','Bitte ein Datum wählen.');return;}
+  $('calAddBtn').disabled=true;err('mainErr','');
+  try{
+    await api('coach-session-add',{team:meta().team,date,
+      title:$('calAddTitle').value.trim()||'Training',
+      time:$('calAddTime').value.trim(),place:$('calAddPlace').value.trim()});
+    calMonth=date.slice(0,7);calSelected=date;
+    ok('mainOk','Termin am '+fmtDate(date)+' hinzugefügt.');
+    loadCalendar();loadBoard();
+  }catch(e){err('mainErr','Hinzufügen fehlgeschlagen: '+e.message);}
+  $('calAddBtn').disabled=false;
+};
+$('calCancelBtn').onclick=async()=>{
+  const btn=$('calCancelBtn'),date=$('calCancelDate').value;
+  if(!date){err('mainErr','Bitte ein Datum wählen.');return;}
+  if(btn.dataset.armed!=='1'){btn.dataset.armed='1';
+    btn.textContent='Wirklich absagen? Nachricht geht ans Team';
+    setTimeout(()=>{btn.dataset.armed='';btn.textContent='Training absagen (mit Nachricht ans Team)';},6000);
+    return;}
+  btn.dataset.armed='';btn.disabled=true;err('mainErr','');
+  try{
+    await api('coach-session-cancel',{team:meta().team,date,
+      message:$('calCancelMsg').value.trim()});
+    ok('mainOk','Training am '+fmtDate(date)+' abgesagt. Das Team hat deine Nachricht bekommen.');
+    $('calCancelMsg').value='';loadCalendar();loadBoard();loadInbox();
+  }catch(e){err('mainErr','Absagen fehlgeschlagen: '+e.message);}
+  btn.disabled=false;btn.textContent='Training absagen (mit Nachricht ans Team)';
+};
+/* ---- Rückmeldungen (RSVP board) ---- */
+async function loadBoard(){
+  const box=$('rsvpBoard');
+  try{
+    const d=await api('coach-rsvp-board',{team:meta().team});
+    const today=new Date().toLocaleDateString('en-CA');
+    const upcoming=(d.sessions||[]).filter(s=>s.date>=today).slice(0,6);
+    const past=(d.sessions||[]).filter(s=>s.date<today).slice(-2).reverse();
+    const ro=meta().role==='assistant_coach'||isPreview()||!d.can_write;
+    const renderS=s=>{
+      const names=(list,chip)=>list.length?list.map(p=>
+        '<div class="row" style="padding:8px 0;border-top:1px solid rgba(125,211,252,.12)"><span>'+
+        esc(p.name)+' <span class="muted">'+esc(p.login)+'</span>'+
+        (p.reason?' <span class="muted">· '+esc(p.reason)+'</span>':'')+
+        '</span><span class="pill '+chip.cls+'">'+chip.label+'</span></div>').join('')
+        :'<div class="muted">—</div>';
+      return '<div class="card"><div class="row"><div><div class="name">'+esc(fmtDate(s.date))+
+        (s.time?' · '+esc(s.time):'')+'</div><div class="muted">'+esc(s.title||'Training')+
+        (s.place?' · '+esc(s.place):'')+'</div></div>'+
+        (s.cancelled?'<span class="pill off">fällt aus</span>':'')+'</div>'+
+        '<div class="kpis" style="margin-top:12px">'+
+        '<div class="kpi"><b style="color:#34D399">'+s.counts.coming+'</b><span>kommen</span></div>'+
+        '<div class="kpi"><b style="color:#F472B6">'+s.counts.absent+'</b><span>fehlen</span></div>'+
+        '<div class="kpi"><b style="color:#FBBF24">'+s.counts.open+'</b><span>keine Antwort</span></div></div>'+
+        '<div class="name" style="font-size:15px">Kommt</div>'+names(s.coming,{cls:'',label:'Zusage'})+
+        '<div class="name" style="font-size:15px;margin-top:10px">Fehlt</div>'+names(s.absent,{cls:'off',label:'Absage'})+
+        '<div class="name" style="font-size:15px;margin-top:10px">Keine Antwort</div>'+names(s.open,{cls:'warn',label:'offen'})+
+        (!ro&&!s.cancelled&&s.date>=today&&s.counts.open
+          ?'<button data-remind="'+esc(s.date)+'">Erinnerung an Offene senden ('+s.counts.open+')</button>':'')+
+        '</div>';
+    };
+    box.innerHTML=(upcoming.length?upcoming.map(renderS).join('')
+      :'<div class="card"><div class="muted">Keine kommenden Termine. Füge oben im Kalender einen hinzu.</div></div>')+
+      (past.length?'<h2>Letzte Termine</h2>'+past.map(renderS).join(''):'');
+    box.querySelectorAll('[data-remind]').forEach(b=>b.onclick=async()=>{
+      b.disabled=true;err('mainErr','');
+      try{const r=await api('coach-remind-noreply',{team:meta().team,date:b.dataset.remind});
+        ok('mainOk',r.reminded?'Erinnerung an '+r.reminded+' Spieler gesendet: '+r.names.join(', ')
+          :'Alle Offenen haben in den letzten 12 Stunden schon eine Erinnerung bekommen.');
+        loadInbox();}
+      catch(e){err('mainErr','Erinnerung fehlgeschlagen: '+e.message);}
+      b.disabled=false;
+    });
+  }catch(e){
+    box.innerHTML='<div class="card"><div class="muted">Rückmeldungen konnten nicht geladen werden.</div></div>';
+  }
+  applyWriteOnly();
+}
+/* ---- Nachrichten (two-way) ---- */
+let inboxData={threads:[],broadcasts:[]},openThreadKey=null;
+async function loadInbox(){
+  try{
+    inboxData=await api('coach-messages',{team:meta().team});
+    renderInbox();
+    if(openThreadKey)renderThread();
+  }catch(e){
+    $('inbox').innerHTML='<div class="muted">Nachrichten konnten nicht geladen werden.</div>';
+  }
+  applyWriteOnly();loadBadges();
+}
+function renderInbox(){
+  const threads=inboxData.threads||[];
+  $('inbox').innerHTML=threads.length?threads.map(t=>{
+    const last=t.messages[t.messages.length-1]||{};
+    return '<button class="thread" data-thread="'+esc(t.key)+'"><div class="row"><div>'+
+      '<div class="name">'+esc(t.label)+
+      (t.player?' <span class="muted">'+esc(t.player.login)+'</span>':'')+'</div>'+
+      '<div class="muted">'+esc((last.dir==='out'?'Du: ':'')+String(last.body||'').slice(0,70))+
+      (last.at?' · '+esc(fmtTime(last.at)):'')+'</div></div>'+
+      (t.unread?'<span class="hbadge">'+t.unread+'</span>':'')+'</div></button>';
+  }).join(''):'<div class="muted">Noch keine Nachrichten von deinen Spielern.</div>';
+  $('inbox').querySelectorAll('[data-thread]').forEach(b=>
+    b.onclick=()=>openThread(b.dataset.thread));
+  const bc=inboxData.broadcasts||[];
+  $('messages').innerHTML=bc.length?'<div class="muted">Gesendet ans ganze Team:</div>'+
+    bc.slice(0,5).map(m=>'<div class="muted">'+esc(fmtTime(m.at))+' — '+esc(m.body)+'</div>').join('')
+    :'<div class="muted">Noch keine Team-Nachrichten gesendet.</div>';
+}
+function openThread(key){
+  openThreadKey=key;renderThread();
+  $('threadCard').hidden=false;
+  $('threadCard').scrollIntoView({behavior:'smooth'});
+  if(!isPreview()&&meta().role!=='assistant_coach'){
+    api('coach-messages-read',{team:meta().team,key})
+      .then(()=>{const t=(inboxData.threads||[]).find(x=>x.key===key);
+        if(t)t.unread=0;renderInbox();loadBadges();}).catch(()=>{});
   }
 }
-function setTab(training){
-  document.querySelectorAll('.tab-team').forEach(e=>e.hidden=training);
-  document.querySelectorAll('.tab-training').forEach(e=>e.hidden=!training);
-  $('tabBtnTeam').classList.toggle('on',!training);
-  $('tabBtnTraining').classList.toggle('on',training);
-  scrollTo(0,0);
+function renderThread(){
+  const t=(inboxData.threads||[]).find(x=>x.key===openThreadKey);
+  if(!t){$('threadCard').hidden=true;return;}
+  $('threadTitle').textContent=t.label+(t.player?' · '+t.player.login:'');
+  $('threadMsgs').innerHTML=t.messages.length?t.messages.map(m=>
+    '<div class="msg '+m.dir+'"><div class="who">'+
+    esc(m.dir==='out'?'Ich':t.label)+(m.at?' · '+esc(fmtTime(m.at)):'')+'</div>'+
+    esc(m.body)+'</div>').join('')
+    :'<div class="muted">Noch keine Nachrichten.</div>';
+  const canReply=!!t.player;
+  $('replySend').disabled=!canReply;
+  $('replyText').disabled=!canReply;
+  $('threadNote').textContent=canReply?''
+    :'Antwort nicht möglich: Dieser Spieler ist nicht eindeutig in deinem Team zugeordnet.';
 }
-$('tabBtnTeam').onclick=()=>setTab(false);
-$('tabBtnTraining').onclick=()=>setTab(true);
+$('threadBack').onclick=()=>{openThreadKey=null;$('threadCard').hidden=true;};
+$('replySend').onclick=async()=>{
+  const t=(inboxData.threads||[]).find(x=>x.key===openThreadKey);
+  const text=$('replyText').value.trim();
+  if(!t||!t.player||!text)return;
+  $('replySend').disabled=true;err('mainErr','');
+  try{
+    await api('coach-message-send',{team:meta().team,target:t.player.login,text});
+    $('replyText').value='';ok('mainOk','Antwort an '+t.label+' gesendet.');
+    await loadInbox();
+  }catch(e){err('mainErr','Senden fehlgeschlagen: '+e.message);}
+  $('replySend').disabled=false;
+};
 function drillCategories(){
   return [...new Set(drills.map(x=>String(x.category||'').trim()).filter(Boolean))].sort();
 }
@@ -549,14 +860,17 @@ $('taskAdd').onclick=()=>{
   tasks.push({id:'task-'+Date.now().toString(36),title,done:false});
   $('taskTitle').value='';save('u12_tasks',tasks,'Aufgabe hinzugefügt.');
 };
-$('msgSend').onclick=()=>{
+$('msgSend').onclick=async()=>{
   const text=$('msgText').value.trim();if(!text)return;
   const target=$('msgTarget').value||'all';
-  const msgs=Array.isArray(data.kid_messages)?data.kid_messages.slice():[];
-  msgs.push({id:'msg-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),
-    target,title:'Nachricht von deinem Trainer',body:text,text,
-    from:meta().name||'Trainer',at:new Date().toISOString(),created_at:new Date().toISOString()});
-  $('msgText').value='';save('kid_messages',msgs,'Nachricht gespeichert.');
+  $('msgSend').disabled=true;err('mainErr','');
+  try{
+    await api('coach-message-send',{team:meta().team,target,text});
+    $('msgText').value='';
+    ok('mainOk',target==='all'?'Nachricht ans ganze Team gesendet.':'Nachricht gesendet.');
+    loadInbox();
+  }catch(e){err('mainErr','Senden fehlgeschlagen: '+e.message);}
+  $('msgSend').disabled=false;
 };
 $('lineupSave').onclick=()=>save('u12_lineup_current',{text:$('lineupEdit').value},'Gespeichert.');
 $('kasseSave').onclick=()=>{
@@ -569,7 +883,7 @@ $('logoutBtn').onclick=()=>{
   if(isPreview()){sessionStorage.removeItem('club_coach_preview_token');
     sessionStorage.removeItem('club_coach_preview_meta');
     location.href='/trainer-2e871dd2/control.html';return}
-  localStorage.removeItem('club_coach_token');localStorage.removeItem('club_coach_meta');show('login')};
+  localStorage.removeItem('club_coach_token');localStorage.removeItem('club_coach_meta');$('bottomNav').hidden=true;show('login')};
 $('loginBtn').onclick=async()=>{
   const name=$('loginName').value.trim(),pin=$('loginPin').value.trim();
   if(!name||!pin){err('loginErr','Name und PIN ausfüllen.');return}

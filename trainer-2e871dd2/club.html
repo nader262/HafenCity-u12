@@ -46,6 +46,13 @@ label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
 .screen{display:none}.screen.on{display:block}
 .link{background:rgba(255,255,255,0.055);border:1px dashed rgba(125,211,252,0.4);border-radius:12px;padding:12px;direction:ltr;text-align:left;color:#7DD3FC;word-break:break-all;font-size:13px;margin-top:12px}
 .note{background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.4);color:#FBBF24;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0}
+.kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px}
+.kpi{background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);border-radius:18px;padding:14px;text-align:center}
+.kpi b{font-size:28px;color:#7DD3FC;display:block}.kpi span{font-size:12px;color:#94A3B8}
+.bar{height:14px;border-radius:99px;background:rgba(148,163,184,0.18);overflow:hidden;margin:6px 0 12px}
+.bar i{display:block;height:100%;border-radius:99px;background:#38BDF8}
+.hbadge{display:inline-flex;min-width:22px;height:22px;padding:0 6px;border-radius:99px;background:#F472B6;
+color:#0B1220;font-size:12px;font-weight:800;align-items:center;justify-content:center;vertical-align:middle;margin-inline-start:6px}
 .back{display:inline-flex;align-items:center;min-height:44px;background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);color:#7DD3FC;text-decoration:none;font-weight:800;padding:11px 16px;border-radius:12px;margin-bottom:14px;backdrop-filter:blur(14px)}
 </style></head><body><div class="wrap">
 <a class="back" href="./">← رجوع لتطبيق المدرب</a>
@@ -72,6 +79,9 @@ label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
 <div class="ok" id="adminOk"></div>
 <div id="teams"></div>
 
+<h2 id="statsHead">إحصائيات النادي<span class="hbadge" id="statsBadge" hidden>0</span></h2>
+<div id="clubStats"><div class="card"><div class="muted">جارٍ التحميل…</div></div></div>
+
 <h2>أسماء دخول اللاعبين</h2>
 <div class="card">
 <div class="name">قائمة أسماء دخول كل الفرق</div>
@@ -79,7 +89,7 @@ label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
 <button onclick="location.href='../usernames.html'">فتح قائمة أسماء الدخول</button>
 </div>
 
-<h2>طلبات بانتظار الموافقة</h2>
+<h2 id="signupHead">طلبات بانتظار الموافقة<span class="hbadge" id="signupBadge" hidden>0</span></h2>
 <div id="signupRequests"></div>
 <div class="card">
 <div class="name">رابط تسجيل المدربين (واتساب)</div>
@@ -182,7 +192,7 @@ async function loadAdmin(){
     if(e.status===403||e.status===401){show('login');return}
     show('admin');err('adminErr','تعذّر تحميل بيانات النادي: '+e.message);return;
   }
-  show('admin');render();
+  show('admin');render();loadStats();loadClubBadges();startClubBadgePolling();
 }
 function teamName(slug){const t=(state.teams||[]).find(t=>t.slug===slug);return t?t.name:slug}
 function render(){
@@ -269,6 +279,71 @@ function render(){
     catch(e){err('adminErr','تعذّر إلغاء الدعوة: '+e.message);b.disabled=false}
   });
 }
+
+/* Club stats + in-page badges (owner + club admin only; the server
+   answers a plain coach 403 and never includes owner page/log here).
+   Numbers are real or —, never invented. Badges clear after the
+   section has been seen on screen. */
+let clubBadgeTimer=null,clubSeenArmed=false;
+function setClubBadge(id,n){const e=$(id);if(!e)return;e.textContent=n>99?'99+':n;e.hidden=!(n>0);}
+async function loadClubBadges(){
+  try{const d=await api('club-badges');
+    setClubBadge('signupBadge',d.signup_requests||0);
+    setClubBadge('statsBadge',d.player_requests||0);
+    armClubSeen();
+  }catch(e){/* best-effort */}
+}
+function startClubBadgePolling(){
+  if(clubBadgeTimer)return;
+  clubBadgeTimer=setInterval(()=>{
+    if(document.visibilityState==='visible')loadClubBadges();},60000);
+}
+function armClubSeen(){
+  if(clubSeenArmed)return;clubSeenArmed=true;
+  const targets=[$('signupHead'),$('statsHead')].filter(Boolean);
+  if(!('IntersectionObserver' in window)||!targets.length)return;
+  const io=new IntersectionObserver(entries=>{
+    if(entries.some(e=>e.isIntersecting)){
+      io.disconnect();
+      setTimeout(async()=>{
+        try{await api('club-badges-seen');loadClubBadges();}catch(e){}
+      },3500);
+    }
+  },{threshold:0.4});
+  targets.forEach(t=>io.observe(t));
+}
+async function loadStats(){
+  const box=$('clubStats');
+  try{
+    const d=await api('club-stats');const st=d.stats||{};const tot=st.totals||{};
+    const bars=(st.teams||[]).map(t=>{
+      const att=t.attendance30;
+      return '<div class="row"><span>'+esc(t.name)+
+        ' <span class="muted">'+t.players+' لاعباً · '+t.coaches+' مدرب</span></span><b>'+
+        (att==null?'—':att+'٪')+'</b></div>'+
+        (att==null
+          ?'<div class="muted">لا جلسات/ردود آخر 30 يوماً، لا أرقام مخترعة</div>'
+          :'<div class="bar"><i style="width:'+att+'%"></i></div>'+
+           '<div class="muted">'+t.sessions30+' جلسة · '+t.responses30+' رداً آخر 30 يوماً</div>')+
+        (t.pending?'<div class="muted">طلبات حسابات لاعبين معلّقة: '+t.pending+'</div>':'');
+    }).join('');
+    box.innerHTML='<div class="kpis">'+
+      '<div class="kpi"><b>'+(tot.teams||0)+'</b><span>فرق</span></div>'+
+      '<div class="kpi"><b>'+(tot.players||0)+'</b><span>لاعباً</span></div>'+
+      '<div class="kpi"><b>'+(tot.coaches||0)+'</b><span>مدربين</span></div></div>'+
+      '<div class="card"><div class="name">نسبة الحضور — آخر 30 يوماً</div>'+bars+'</div>'+
+      '<div class="card"><div class="name">Spiel klug — النادي</div>'+
+      '<div class="row"><span>أسئلة مجابة هذا الأسبوع</span><b>'+((st.game||{}).week_answers||0)+'</b></div>'+
+      '<div class="row"><span>أسئلة مجابة الكلي</span><b>'+((st.game||{}).answered||0)+'</b></div>'+
+      '<div class="row"><span>أضعف موضوع</span><b>'+
+        ((st.game||{}).weakest?esc(st.game.weakest.label)+' · '+st.game.weakest.rate+'٪':'—')+'</b></div>'+
+      '<div class="row"><span>طلبات حسابات لاعبين معلّقة</span><b>'+(tot.pending_players||0)+'</b></div>'+
+      '<div class="row"><span>طلبات تسجيل مدربين معلّقة</span><b>'+(tot.pending_signups||0)+'</b></div></div>';
+  }catch(e){
+    box.innerHTML='<div class="card"><div class="muted">الإحصائيات غير متاحة حالياً.</div></div>';
+  }
+}
+
 $('refreshBtn').onclick=loadAdmin;
 $('copySignupBtn').onclick=async()=>{
   try{await navigator.clipboard.writeText($('signupLink').textContent);$('copySignupBtn').textContent='اننسخ ✓'}
