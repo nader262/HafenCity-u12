@@ -2235,7 +2235,12 @@ module.exports = async (req, res) => {
        answers a plain 403 to coach/admin/anonymous callers, and nothing
        in coach/admin responses mentions this layer. */
     if (String(data.action || '').startsWith('owner-')) {
-      if (!isOwner(auth)) return json(res, 403, { error: 'forbidden' });
+      /* isNader, not only isOwner: Nader's saved pre-owner session
+         (coach + club_admin on the first team, uniquely his) must reach
+         the preview directly from the admin tab with no hidden PIN
+         re-login step. Plain club_admin and other coaches never match
+         isNader, so they still get a plain 403. */
+      if (!isNader(auth)) return json(res, 403, { error: 'forbidden' });
       if (data.action === 'owner-state') {
         const registry = (await sbGet('club_teams_v1')) || [];
         if (!registry.some((t) => t.slug === DEFAULT_TEAM)) registry.unshift({ slug: DEFAULT_TEAM, name: '1./2. D-Jugend (U12)', age_group: 'U12', active: true, is_test: false });
@@ -2487,7 +2492,7 @@ module.exports = async (req, res) => {
         .filter((r) => r.status === 'pending')
         .map((r) => ({ id: r.id, coach_name: r.coach_name, team_name: r.team_name,
           age_group: r.age_group, created_at: r.created_at }));
-      return json(res, 200, { ok: true, teams: registry, table_teams: tableTeams, coaches, invites, signup_requests: signupRequests });
+      return json(res, 200, { ok: true, can_preview: isNader(auth), teams: registry, table_teams: tableTeams, coaches, invites, signup_requests: signupRequests });
     }
     if (data.action === 'migrate') {
       if (!isNader(auth)) return json(res, 403, { error: 'forbidden' });

@@ -149,16 +149,21 @@ function ok(id,msg){const e=$(id);e.textContent=msg||'';e.style.display=msg?'blo
 async function sha256(text){const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
   return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('')}
 const pinHash=pin=>sha256('u12team:'+pin);
-function tokenRoles(t){try{const p=t.split('.')[0].replace(/-/g,'+').replace(/_/g,'/');
-  return JSON.parse(atob(p+'='.repeat((4-p.length%4)%4))).roles||[]}catch(e){return[]}}
+function tokenPayload(t){try{const p=t.split('.')[0].replace(/-/g,'+').replace(/_/g,'/');
+  return JSON.parse(atob(p+'='.repeat((4-p.length%4)%4)))}catch(e){return{}}}
+function tokenRoles(t){const r=tokenPayload(t).roles;return Array.isArray(r)?r:[]}
+/* Nader's own session, new or pre-owner: coach of the first team who is
+   also club admin. His saved session from before the owner role existed
+   has no 'owner' in roles, which hid the preview button on his phone
+   (2027-01-01) — recognise that session too, prefer it over a stale
+   club-admin token, and let the server confirm via can_preview.
+   A plain club-admin or another coach never matches. */
+function isNaderToken(t){const p=tokenPayload(t),r=tokenRoles(t);
+  return r.includes('owner')||(p.role==='coach'&&r.includes('club_admin')&&(!p.team||p.team==='u12'))}
 function token(){const coach=localStorage.getItem('u12_coach_store_token')||'';
-  /* Nader's own coach session also carries owner: prefer it over a stale
-     club-admin token on the same phone so his owner-only preview entry
-     shows. A plain club-admin session still gets no preview (server
-     owner-gates owner-coach-preview regardless of this UI). */
-  if(tokenRoles(coach).includes('owner'))return coach;
+  if(isNaderToken(coach))return coach;
   return localStorage.getItem('club_admin_token')||coach}
-const isOwner=()=>tokenRoles(token()).includes('owner');
+const isOwner=()=>(state&&state.can_preview===true)||isNaderToken(token());
 async function api(action,extra){
   const r=await fetch('/api/store',{method:'POST',headers:{'Content-Type':'application/json',
     ...(token()?{Authorization:'Bearer '+token()}:{})},
@@ -188,7 +193,9 @@ function render(){
     return `<div class="card"><div class="row"><div><div class="name">${esc(t.name)}</div>
       <div class="muted">${coachLine}${t.age_group?' · '+esc(t.age_group):''}</div></div>
       <span class="pill${t.active===false?' off':''}">${t.active===false?'موقوف':'فعّال'}</span></div>
-      ${isOwner()&&t.slug!=='u12'&&cs.some(c=>c.active!==false)?`<button class="ghost" data-coach-preview="${esc(cs.find(c=>c.active!==false).name)}">👁 معاينة الفريق كمدربو — متل ما بتطلع عندو</button>`:''}
+      ${isOwner()&&t.slug!=='u12'&&cs.some(c=>c.active!==false)?`<button class="ghost" data-coach-preview="${esc(cs.find(c=>c.active!==false).name)}">👁 معاينة الفريق كمدربو — متل ما بتطلع عندو</button>`
+        :isOwner()&&t.slug==='u12'?`<div class="muted" style="margin-top:12px">👁 هذا فريقك أنت، معاينته هي تطبيق المدرب نفسه.</div>`
+        :isOwner()?`<div class="muted" style="margin-top:12px">👁 معاينة الفريق بتظهر هون أول ما يصير إلو مدرب فعّال.</div>`:''}
       <button data-invite="${esc(t.slug)}">دعوة مدرب لهذا الفريق</button>
       ${t.slug!=='u12'?`<button class="${t.active===false?'ghost':'danger'}" data-team-toggle="${esc(t.slug)}" data-active="${t.active===false?'1':'0'}">${t.active===false?'تفعيل الفريق':'إيقاف الفريق'}</button>`:''}
       </div>`;
