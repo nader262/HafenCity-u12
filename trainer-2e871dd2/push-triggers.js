@@ -464,9 +464,11 @@
   }
 })();
 
-/* Bottom bar with its own «الإدارة» tab (2027-01-01). Owner/club-admin
-   session only: the tab never renders for a plain team coach, and the
-   server still refuses every admin action without the role. */
+/* «الإدارة» tab merged INTO the coach app's own bottom bar (#nh-nav)
+   as a sixth tab (2027-01-01). A separate overlay bar stacked on top
+   of #nh-nav on Nader's phone, so there is exactly one bar now.
+   Owner/club-admin session only; a plain team coach never sees it,
+   and the server still refuses every admin action without the role. */
 (function () {
   function roles() {
     try {
@@ -478,56 +480,26 @@
     } catch (e) { return []; }
   }
   function inject() {
-    if (document.getElementById('club-bottombar')) return true;
+    var nav = document.getElementById('nh-nav');
+    if (!nav) return false;
+    if (document.getElementById('nh-admin-tab')) return true;
     var r = roles();
-    if (r.indexOf('club_admin') < 0 && r.indexOf('owner') < 0) return false;
-    if (!document.getElementById('app')) return false;
-    var style = document.createElement('style');
-    style.textContent =
-      '#club-bottombar{position:fixed;inset-inline:0;bottom:0;z-index:9990;display:flex;gap:4px;' +
-      'padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:rgba(11,18,32,0.92);' +
-      'border-top:1px solid rgba(125,211,252,0.22);backdrop-filter:blur(14px);direction:rtl}' +
-      '#club-bottombar a,#club-bottombar button{flex:1;display:flex;flex-direction:column;align-items:center;' +
-      'gap:2px;min-height:52px;justify-content:center;color:#94A3B8;text-decoration:none;font-size:12px;' +
-      'font-weight:700;border-radius:14px;background:none;border:0;cursor:pointer;font-family:inherit}' +
-      '#club-bottombar .on{background:rgba(56,189,248,0.16);color:#7DD3FC}' +
-      '#club-bottombar svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;' +
-      'stroke-linecap:round;stroke-linejoin:round}' +
-      'body{padding-bottom:84px}';
-    document.head.appendChild(style);
-    var bar = document.createElement('nav');
-    bar.id = 'club-bottombar';
-    bar.setAttribute('aria-label', 'التنقل');
-    bar.innerHTML =
-      '<button type="button" class="on" data-go="home">' +
-      '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg><span>فريقي</span></button>' +
-      '<button type="button" data-go="players">' +
-      '<svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M3 20c0-3.3 2.7-5 6-5s6 1.7 6 5M16 5.5a3.5 3.5 0 0 1 0 5.6M18.5 15.4c1.6.7 2.5 2.2 2.5 4.6"/></svg><span>اللاعبون</span></button>' +
-      '<button type="button" data-go="kidmessages">' +
-      '<svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg><span>الرسائل</span></button>' +
-      '<a href="club.html">' +
-      '<svg viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h20M9 7h2M9 11h2M9 15h2"/></svg><span>الإدارة</span></a>';
-    document.body.appendChild(bar);
-    bar.querySelectorAll('[data-go]').forEach(function (b) {
-      b.addEventListener('click', function () {
-        bar.querySelectorAll('.on').forEach(function (x) { x.classList.remove('on'); });
-        b.classList.add('on');
-        var target = b.getAttribute('data-go');
-        if (target === 'home') {
-          if (typeof window.nhGoHome === 'function') window.nhGoHome();
-          else window.scrollTo({ top: 0, behavior: 'smooth' });
-        } else if (typeof window.go === 'function') {
-          window.go(target);
-        }
-      });
-    });
+    if (r.indexOf('club_admin') < 0 && r.indexOf('owner') < 0) return true;
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.id = 'nh-admin-tab';
+    b.setAttribute('aria-label', 'إدارة النادي');
+    b.innerHTML =
+      '<svg class="ic" viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h20M9 7h2M9 11h2M9 15h2"/></svg>الإدارة';
+    b.addEventListener('click', function () { location.href = 'club.html'; });
+    nav.appendChild(b);
     return true;
   }
   var tries = 0;
   var timer = setInterval(function () {
     tries++;
     if (inject() || tries > 600) clearInterval(timer);
-  }, 1000);
+  }, 500);
   if (window.MutationObserver) {
     var obs = new MutationObserver(function () { inject(); });
     obs.observe(document.documentElement, { childList: true, subtree: true });
