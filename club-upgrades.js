@@ -139,7 +139,9 @@
         '<div><label>Betrag (€)</label><input id="cuFeeAmount" inputmode="decimal" placeholder="0"></div></div>' +
         '<label class="cu-check"><input type="checkbox" id="cuFeeFamily"> ' +
         'Spieler/Eltern dürfen ihren eigenen Beitragsstatus sehen</label>' +
-        '<div id="cuFeeTotals" class="muted"></div><div id="cuFeeList"><div class="muted">Lädt …</div></div>' +
+        '<div id="cuFeeTotals" class="muted"></div>' +
+        '<div id="cuFeeWarn" class="muted" style="color:#fbbf24"></div>' +
+        '<div id="cuFeeList"><div class="muted">Lädt …</div></div>' +
         '<div class="write-only"><button id="cuFeeSave">Beiträge speichern</button>' +
         '<button class="ghost" id="cuFeeRemind">Erinnerungen vorbereiten</button>' +
         '<div id="cuFeePrepared"></div></div>' +
@@ -169,21 +171,44 @@
     mehr.appendChild(wrap);
 
     var feeState = { month: null, rows: [] };
+    /* Totals are recomputed locally from the rows + amount field, so
+       marking a player paid updates the count immediately (before
+       saving). With amount 0 the money sums stay 0,00 € by logic,
+       but the paid count must still move — and we say why. */
+    var feeAmount = function () {
+      var v = Number(String(document.getElementById('cuFeeAmount').value)
+        .replace(',', '.'));
+      return isFinite(v) && v > 0 ? v : 0;
+    };
+    var renderFeeTotals = function () {
+      var rows = feeState.rows || [];
+      var paid = rows.filter(function (r) { return r.status === 'paid'; }).length;
+      var amount = feeAmount();
+      document.getElementById('cuFeeTotals').textContent =
+        'Eingegangen ' + eur(paid * amount) +
+        ' · Offen ' + eur((rows.length - paid) * amount) +
+        ' · ' + paid + '/' + rows.length + ' bezahlt';
+      document.getElementById('cuFeeWarn').textContent = amount > 0 ? ''
+        : 'Bitte Monatsbeitrag eingeben – ohne Betrag bleiben die Summen 0,00 €.';
+    };
+    var feeStatusText = function (r) {
+      return r.status === 'paid'
+        ? 'Bezahlt' + (r.method === 'cash' ? ' · bar'
+          : r.method === 'transfer' ? ' · Überweisung' : '')
+        : 'Offen' + (r.reminded_at ? ' · erinnert' : '');
+    };
     var loadFees = function (month) {
       api('fees', { team: team(), month: month || undefined }).then(function (d) {
         feeState = d;
         document.getElementById('cuFeeMonth').value = d.month;
         document.getElementById('cuFeeAmount').value = d.amount || '';
         document.getElementById('cuFeeFamily').checked = d.show_to_family;
-        document.getElementById('cuFeeTotals').textContent =
-          'Eingegangen ' + eur(d.totals.received) + ' · Offen ' + eur(d.totals.outstanding) +
-          ' · ' + d.totals.paid + '/' + d.totals.players + ' bezahlt';
+        renderFeeTotals();
         document.getElementById('cuFeeList').innerHTML = d.rows.length
           ? d.rows.map(function (r) {
               return '<div class="cu-row"><div><div class="name">' + esc(r.name) + '</div>' +
-                '<div class="muted">' + (r.status === 'paid'
-                  ? 'Bezahlt' + (r.method === 'cash' ? ' · bar' : r.method === 'transfer' ? ' · Überweisung' : '')
-                  : 'Offen' + (r.reminded_at ? ' · erinnert' : '')) + '</div></div>' +
+                '<div class="muted" data-fee-status="' + esc(r.id) + '">' +
+                esc(feeStatusText(r)) + '</div></div>' +
                 '<button type="button" class="ghost cu-toggle" data-fee="' + esc(r.id) + '">' +
                 (r.status === 'paid' ? '✓ Bezahlt' : 'Offen') + '</button></div>';
             }).join('')
@@ -195,6 +220,11 @@
             r.status = r.status === 'paid' ? 'open' : 'paid';
             if (r.status === 'paid' && !r.method) r.method = 'transfer';
             b.textContent = r.status === 'paid' ? '✓ Bezahlt' : 'Offen';
+            var st = document.querySelector(
+              '[data-fee-status="' + CSS.escape(r.id) + '"]');
+            if (st) st.textContent = feeStatusText(r);
+            renderFeeTotals();
+            note('cuFeeNote', 'Noch nicht gespeichert – unten „Beiträge speichern“ tippen.');
           };
         });
       }).catch(function (e) {
@@ -203,6 +233,7 @@
       });
     };
     document.getElementById('cuFeeMonth').onchange = function (e) { loadFees(e.target.value); };
+    document.getElementById('cuFeeAmount').oninput = renderFeeTotals;
     document.getElementById('cuFeeSave').onclick = function () {
       if (readOnly()) return;
       api('fees-save', { team: team(), month: feeState.month,
