@@ -674,6 +674,22 @@ async function sendKidPushInner(type, eventId, detail) {
   state.seen = Array.isArray(state.seen) ? state.seen : [];
   if (state.seen.includes(eventId)) return { duplicate: true, sent: 0 };
   const exclude = new Set([detail && detail.from, detail && detail.from_login].filter(Boolean));
+  /* Long absence (holiday/injury): no training reminder for that
+     player/parent while the absence covers the session date. */
+  if (type === 'reminder' && detail && isIsoDate(detail.date)) {
+    try {
+      const [f7, reg] = await Promise.all([
+        sbGet(teamKeyPush('features7_v1', eventTeam)),
+        sbGet('club_players_v1')]);
+      const abs = f7 && Array.isArray(f7.absences) ? f7.absences : [];
+      const players = reg && Array.isArray(reg.players) ? reg.players : [];
+      abs.filter((a) => a && a.from <= detail.date && detail.date <= a.to)
+        .forEach((a) => {
+          const pl = players.find((x) => x.id === a.player_id);
+          if (pl) { exclude.add(pl.login); exclude.add(pl.name); exclude.add(pl.id); }
+        });
+    } catch (e) { /* absence lookup must never block reminders */ }
+  }
   const list = (await sbGet(SUBS_KEY)) || [];
   const targets = (Array.isArray(list) ? list : []).filter((r) =>
     r && r.player !== COACH_ID && !exclude.has(r.player) &&

@@ -29,10 +29,10 @@ const ENCRYPTED_KEYS = new Set(['kid_accounts','kid_messages','kid_direct_messag
   'spiel_klug_parents','spiel_klug_trades','trainer_inbox_read','trainer_server_pin_v1','u12_profiles','analyzer_jobs',
   'custom_drills','drill_link_requests','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests',
   'coach_calendar_sessions','coach_inbox_read','player_evaluations_v1','season_plan_v1',
-  'fees_v1','attendance_register_v1','matches_v1','development_v1']);
+  'fees_v1','attendance_register_v1','matches_v1','development_v1','features7_v1']);
 const COACH_ONLY = new Set(['trainer_inbox_read','trainer_server_pin_v1','push_subscriptions_v1','push_sent_v1',
   'drill_link_requests','custom_drills','u12_profiles','u12_tasks','u12_kasse','u12_lineup_current','u12_lineups',
-  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests','u12_cancelled_sessions','kid_notify_v1','coach_calendar_sessions','coach_inbox_read','player_evaluations_v1','season_plan_v1','fees_v1','attendance_register_v1','matches_v1','development_v1','team_settings_v1']);
+  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests','u12_cancelled_sessions','kid_notify_v1','coach_calendar_sessions','coach_inbox_read','player_evaluations_v1','season_plan_v1','fees_v1','attendance_register_v1','matches_v1','development_v1','team_settings_v1','features7_v1']);
 const SHARED_GAME = new Set(['spiel_klug_challenges','spiel_klug_trades','spiel_klug_star',
   'spiel_klug_secret','spiel_klug_race','spiel_klug_parents','spiel_klug_tournament',
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_coach']);
@@ -490,7 +490,7 @@ function canRead(rawKey, auth, parentId) {
   }
   /* Player evaluations are served only through player-development
      (team-checked, assistant excluded), never via generic get. */
-  if (['player_evaluations_v1','season_plan_v1','fees_v1','attendance_register_v1','matches_v1','development_v1'].includes(key)) return false;
+  if (['player_evaluations_v1','season_plan_v1','fees_v1','attendance_register_v1','matches_v1','development_v1','features7_v1'].includes(key)) return false;
   if (PERSONAL_COACH_KEYS.has(key)) return isNader(auth);
   if (PUBLIC_KEYS.has(key)) return true;
   if (!auth) return false;
@@ -921,7 +921,7 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
     }
     const row = { key, value: cleanClientValue(rowIn.value) };
     if (!/^[a-z0-9_]+$/i.test(rawKey) || key.startsWith('recipe_') || key.startsWith('club_') ||
-        ['player_evaluations_v1','season_plan_v1','fees_v1','attendance_register_v1','matches_v1','development_v1'].includes(key) || key === 'kid_accounts' ||
+        ['player_evaluations_v1','season_plan_v1','fees_v1','attendance_register_v1','matches_v1','development_v1','features7_v1'].includes(key) || key === 'kid_accounts' ||
         (isOwnerOnlyKey(key) && !isNader(auth))) {
       const e = new Error('forbidden'); e.code = 403; throw e;
     }
@@ -3079,9 +3079,10 @@ async function registerRead(auth, team, dateIn) {
     date = last ? last.date : today;
   }
   if (date < addDaysIso(today, -365) || date > today) throw forbid('bad date');
-  const [players, rows, raw] = await Promise.all([
+  const [players, rows, raw, f7] = await Promise.all([
     approvedPlayers(team), teamRsvpRows(team, date, date),
-    sbGet(teamKey('attendance_register_v1', team))]);
+    sbGet(teamKey('attendance_register_v1', team)),
+    sbGet(teamKey('features7_v1', team))]);
   if (rows === null) throw forbid('rsvps not enabled for team');
   const latest = latestRsvpMap(rows, players);
   const saved = raw && raw.sessions && raw.sessions[date] ? raw.sessions[date] : null;
@@ -3089,9 +3090,10 @@ async function registerRead(auth, team, dateIn) {
     const r = latest.get(date + '|' + p.id);
     const confirmed = saved && saved.present && typeof saved.present[p.id] === 'boolean'
       ? saved.present[p.id] : null;
+    const exc = absenceFor(f7, p.id, date);
     return { id: p.id, name: p.name, login: p.login,
-      rsvp: r ? r.status : null,
-      present: confirmed !== null ? confirmed : (r ? r.status === 'zusage' : null) };
+      rsvp: r ? r.status : null, excused: exc ? exc.kind : null,
+      present: exc ? null : (confirmed !== null ? confirmed : (r ? r.status === 'zusage' : null)) };
   });
   return { team, date, today, players: list,
     difficulty: saved ? saved.difficulty || null : null,
@@ -3126,9 +3128,10 @@ async function registerSave(data, auth, team) {
 }
 /* Actual attendance (register) wins over RSVP where the coach
    confirmed it; used by the weekly report and player profile. */
-function actualRate(sessions, latest, register, playerId) {
+function actualRate(sessions, latest, register, playerId, f7) {
   let counted = 0, present = 0;
   sessions.forEach((s) => {
+    if (f7 && absenceFor(f7, playerId, s.date)) return;
     const reg = register && register.sessions ? register.sessions[s.date] : null;
     if (reg && reg.present && typeof reg.present[playerId] === 'boolean') {
       counted++; if (reg.present[playerId]) present++;
@@ -3455,6 +3458,9 @@ function sanitizeMatch(m, players) {
     lineup: pick(m && m.lineup, 16), bench: pick(m && m.bench, 16),
     subs, goals,
     score_us: score(m && m.score_us), score_them: score(m && m.score_them),
+    status: ['geplant','live','halbzeit','beendet'].includes(m && m.status) ? m.status : 'geplant',
+    clock_minute: Math.max(0, Math.min(130, Math.round(Number(m && m.clock_minute) || 0))),
+    live_updated_at: m && m.live_updated_at ? String(m.live_updated_at).slice(0, 40) : null,
     note: String((m && m.note) || '').trim().slice(0, 500),
     updated_at: new Date().toISOString() };
 }
@@ -3560,9 +3566,9 @@ async function myClub(auth) {
   const player = players.find((p) => p.id === auth.player_id ||
     (auth.login && p.login === auth.login));
   if (!player) throw forbid('forbidden');
-  const [feesRaw, matchesRaw, devRaw] = await Promise.all([
+  const [feesRaw, matchesRaw, devRaw, f7] = await Promise.all([
     sbGet(teamKey('fees_v1', team)), sbGet(teamKey('matches_v1', team)),
-    sbGet(teamKey('development_v1', team))]);
+    sbGet(teamKey('development_v1', team)), sbGet(teamKey('features7_v1', team))]);
   const month = thisMonth();
   let fee = null;
   if (feesRaw && feesRaw.show_to_family === true && money(feesRaw.amount) > 0) {
@@ -3581,8 +3587,244 @@ async function myClub(auth) {
     .sort((a, b) => String(b.date).localeCompare(String(a.date)))
     .slice(0, 6).map((e) => ({ date: e.date, scores: e.scores,
       note: e.note, next_step: e.next_step }));
+  const myAbsence = absenceFor(f7, player.id, berlinTodayIso());
   return { team, is_home_team: isHomeTeam(team), player: { name: player.name }, fee, matches,
+    dfb: f7 && f7.dfb ? f7.dfb : null,
+    absence: myAbsence ? { kind: myAbsence.kind, from: myAbsence.from, to: myAbsence.to } : null,
     development, skills: DEV_SKILLS };
+}
+
+
+/* ---- Features 7 (2027-01-01, approved by Nader) ----
+   1 DFB official widget ids per team, 2 matchday live state (in
+   matches_v1), 3 long absences (holiday/injury), 4 trial players +
+   waiting list, 5 attendance/fees export data, 6 season archive,
+   7 voice session assistant (UI; reuses adaptive-session).
+   One encrypted per-team key features7_v1, actions only. Assistant
+   reads dfb/absences/trials/matchday, never fees export or archive
+   player rows. Head coach of the team writes; club admin reads. */
+function absenceFor(f7, playerId, date) {
+  const list = f7 && Array.isArray(f7.absences) ? f7.absences : [];
+  return list.find((a) => a && a.player_id === playerId &&
+    a.from <= date && date <= a.to) || null;
+}
+async function features7Raw(team) {
+  const raw = await sbGet(teamKey('features7_v1', team));
+  const f = raw && typeof raw === 'object' ? raw : {};
+  if (!f.dfb || typeof f.dfb !== 'object') f.dfb = { spielplan_id: '', tabelle_id: '', url: '' };
+  if (!Array.isArray(f.absences)) f.absences = [];
+  if (!Array.isArray(f.trials)) f.trials = [];
+  if (!Array.isArray(f.archives)) f.archives = [];
+  return f;
+}
+async function features7Read(auth, team) {
+  requireTeamReader(auth, team);
+  const [players, f] = await Promise.all([approvedPlayers(team), features7Raw(team)]);
+  const byId = new Map(players.map((p) => [p.id, p.name]));
+  const today = berlinTodayIso();
+  return { team, today,
+    players: players.map((p) => ({ id: p.id, name: p.name })),
+    dfb: f.dfb,
+    absences: f.absences.map((a) => Object.assign({}, a,
+      { name: byId.get(a.player_id) || '—', active: a.from <= today && today <= a.to })),
+    trials: f.trials,
+    archives: f.archives.map((a) => ({ id: a.id, label: a.label,
+      created_at: a.created_at, players: (a.rows || []).length,
+      totals: a.totals || null })),
+    can_write: canWriteTeam(auth, team) };
+}
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function dfbId(v) {
+  const t = String(v || '').trim();
+  const m = t.match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
+  return m ? m[0].toLowerCase() : '';
+}
+async function dfbSave(data, auth, team) {
+  requireHeadCoach(auth, team);
+  const f = await features7Raw(team);
+  f.dfb = { spielplan_id: dfbId(data.spielplan_id),
+    tabelle_id: dfbId(data.tabelle_id),
+    url: /^https:\/\/(www\.)?fussball\.de\//.test(String(data.url || '').trim())
+      ? String(data.url).trim().slice(0, 300) : '' };
+  f.updated_at = new Date().toISOString();
+  await sbSet(teamKey('features7_v1', team), f);
+  await audit(auth, 'dfb-widget-save', team);
+  return Object.assign({ ok: true }, await features7Read(auth, team));
+}
+async function absenceSave(data, auth, team) {
+  requireHeadCoach(auth, team);
+  const f = await features7Raw(team);
+  if (data.delete_id) {
+    f.absences = f.absences.filter((a) => a.id !== String(data.delete_id));
+  } else {
+    const players = await approvedPlayers(team);
+    const player = players.find((p) => p.id === String(data.player_id || ''));
+    if (!player) { const e = new Error('player not found'); e.code = 404; throw e; }
+    if (!isIsoDate(data.from) || !isIsoDate(data.to) || data.to < data.from ||
+        data.to > addDaysIso(berlinTodayIso(), 730)) throw forbid('bad dates');
+    f.absences.push({ id: 'abs' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
+      player_id: player.id, from: data.from, to: data.to,
+      kind: ['urlaub','verletzung','sonstiges'].includes(data.kind) ? data.kind : 'sonstiges',
+      note: String(data.note || '').trim().slice(0, 200),
+      created_at: new Date().toISOString() });
+    f.absences = f.absences.slice(-300);
+  }
+  await sbSet(teamKey('features7_v1', team), f);
+  await audit(auth, 'absence-save', team);
+  return Object.assign({ ok: true }, await features7Read(auth, team));
+}
+async function trialSave(data, auth, team) {
+  requireHeadCoach(auth, team);
+  const f = await features7Raw(team);
+  if (data.delete_id) {
+    f.trials = f.trials.filter((t) => t.id !== String(data.delete_id));
+  } else if (data.convert_id) {
+    const t = f.trials.find((x) => x.id === String(data.convert_id));
+    if (!t) { const e = new Error('trial not found'); e.code = 404; throw e; }
+    const ageGroup = await teamAgeGroup(team);
+    const player = await withPlayerLock(async () => {
+      const reg = await loadPlayerRegistry();
+      const p = addPlayer(reg, t.name, team, ageGroup);
+      p.status = 'approved';
+      await sbSet('club_players_v1', reg);
+      return p;
+    });
+    f.trials = f.trials.filter((x) => x.id !== t.id);
+    await sbSet(teamKey('features7_v1', team), f);
+    await audit(auth, 'trial-convert', team + ':' + player.login);
+    return Object.assign({ ok: true, converted: { name: player.name, login: player.login } },
+      await features7Read(auth, team));
+  } else {
+    const name = String(data.name || '').trim().replace(/\s+/g, ' ').slice(0, 60);
+    if (!name) throw forbid('name required');
+    const until = isIsoDate(data.until) ? data.until
+      : addDaysIso(berlinTodayIso(), 14);
+    f.trials.push({ id: 'tri' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
+      name, status: data.status === 'warteliste' ? 'warteliste' : 'probe',
+      from: berlinTodayIso(), until,
+      note: String(data.note || '').trim().slice(0, 200),
+      created_at: new Date().toISOString() });
+    f.trials = f.trials.slice(-100);
+  }
+  await sbSet(teamKey('features7_v1', team), f);
+  await audit(auth, 'trial-save', team);
+  return Object.assign({ ok: true }, await features7Read(auth, team));
+}
+async function exportData(auth, team, monthIn) {
+  if (auth && auth.role === 'assistant_coach') throw forbid('assistant forbidden');
+  requireTeamReader(auth, team);
+  const today = berlinTodayIso();
+  const from = addDaysIso(today, -180);
+  const [players, sessions, rsvps, register, f7, fees] = await Promise.all([
+    approvedPlayers(team), teamSessions(team, from, today),
+    teamRsvpRows(team, from, today),
+    sbGet(teamKey('attendance_register_v1', team)),
+    features7Raw(team), feesRead(auth, team, monthIn)]);
+  if (rsvps === null) throw forbid('rsvps not enabled for team');
+  const past = sessions.filter((s) => !s.cancelled && s.date <= today);
+  const latest = latestRsvpMap(rsvps, players);
+  const attendance = players.map((p) => {
+    const a = actualRate(past, latest, register, p.id, f7);
+    return { name: p.name, login: p.login, counted: a.counted,
+      present: a.present, rate: a.rate };
+  });
+  return { team, generated_at: new Date().toISOString(), from, to: today,
+    sessions: past.length, attendance, fees };
+}
+async function archiveCreate(data, auth, team) {
+  requireHeadCoach(auth, team);
+  const label = String(data.label || '').trim().slice(0, 60) ||
+    ('Saison ' + berlinTodayIso().slice(0, 4));
+  const [exp, matchesRaw, devRaw, f] = await Promise.all([
+    exportData(auth, team, data.month), sbGet(teamKey('matches_v1', team)),
+    sbGet(teamKey('development_v1', team)), features7Raw(team)]);
+  const matches = matchesRaw && Array.isArray(matchesRaw.matches) ? matchesRaw.matches : [];
+  const dev = devRaw && Array.isArray(devRaw.entries) ? devRaw.entries : [];
+  const rows = exp.attendance.map((a) => {
+    const fee = (exp.fees.rows || []).find((r) => r.login === a.login) || {};
+    return Object.assign({}, a, { fee_status: fee.status || null });
+  });
+  const archive = { id: 'arc' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
+    label, created_at: new Date().toISOString(), rows,
+    totals: { players: rows.length, sessions: exp.sessions,
+      matches: matches.length,
+      wins: matches.filter((m) => m.score_us > m.score_them).length,
+      draws: matches.filter((m) => m.score_us === m.score_them).length,
+      losses: matches.filter((m) => m.score_us < m.score_them).length,
+      goals_for: matches.reduce((s, m) => s + (m.score_us || 0), 0),
+      goals_against: matches.reduce((s, m) => s + (m.score_them || 0), 0),
+      development_entries: dev.length,
+      fees_received: exp.fees.totals.received,
+      fees_outstanding: exp.fees.totals.outstanding },
+    matches: matches.slice(-100), development: dev.slice(-500) };
+  f.archives.push(archive);
+  f.archives = f.archives.slice(-20);
+  await sbSet(teamKey('features7_v1', team), f);
+  await audit(auth, 'season-archive', team + ':' + label);
+  if (data.reset === true && data.confirm === 'RESET') {
+    await Promise.all([
+      sbSet(teamKey('attendance_register_v1', team), { sessions: {} }),
+      sbSet(teamKey('matches_v1', team), { matches: [] }),
+      sbSet(teamKey('development_v1', team), { entries: [] })]);
+    await audit(auth, 'season-reset', team + ':' + label);
+  }
+  return Object.assign({ ok: true, archive_id: archive.id,
+    reset: data.reset === true && data.confirm === 'RESET' },
+    await features7Read(auth, team));
+}
+async function archiveRead(auth, team, id) {
+  if (auth && auth.role === 'assistant_coach') throw forbid('assistant forbidden');
+  requireTeamReader(auth, team);
+  const f = await features7Raw(team);
+  const a = f.archives.find((x) => x.id === String(id || ''));
+  if (!a) { const e = new Error('archive not found'); e.code = 404; throw e; }
+  return { archive: a };
+}
+async function matchdaySave(data, auth, team) {
+  requireHeadCoach(auth, team);
+  const players = await approvedPlayers(team);
+  const key = teamKey('matches_v1', team);
+  const raw = (await sbGet(key)) || {};
+  raw.matches = Array.isArray(raw.matches) ? raw.matches : [];
+  let match = raw.matches.find((m) => m.id === String(data.match_id || ''));
+  if (!match) {
+    match = sanitizeMatch({ date: berlinTodayIso(),
+      opponent: data.opponent || 'Gegner', home: data.home !== false }, players);
+    raw.matches.push(match);
+  }
+  const ids = new Set(players.map((p) => p.id));
+  const minute = Math.max(0, Math.min(130, Math.round(Number(data.minute) || match.clock_minute || 0)));
+  if (data.event === 'goal_us' || data.event === 'goal_them') {
+    if (data.event === 'goal_us') match.score_us = Math.min(99, (match.score_us || 0) + 1);
+    else match.score_them = Math.min(99, (match.score_them || 0) + 1);
+    match.goals = Array.isArray(match.goals) ? match.goals : [];
+    match.goals.push({ player_id: ids.has(String(data.player_id || '')) ? String(data.player_id) : null,
+      minute, own: data.event === 'goal_them' && !data.player_id });
+  } else if (data.event === 'sub') {
+    if (!ids.has(String(data.out_id || '')) || !ids.has(String(data.in_id || '')))
+      throw forbid('bad sub');
+    match.subs = Array.isArray(match.subs) ? match.subs : [];
+    match.subs.push({ out_id: String(data.out_id), in_id: String(data.in_id), minute });
+    match.lineup = (match.lineup || []).filter((id) => id !== String(data.out_id));
+    if (!match.lineup.includes(String(data.in_id))) match.lineup.push(String(data.in_id));
+    match.bench = (match.bench || []).filter((id) => id !== String(data.in_id));
+    if (!match.bench.includes(String(data.out_id))) match.bench.push(String(data.out_id));
+  } else if (data.event === 'lineup') {
+    const pick = (arr) => [...new Set((Array.isArray(arr) ? arr : [])
+      .map(String).filter((id) => ids.has(id)))].slice(0, 16);
+    match.lineup = pick(data.lineup); match.bench = pick(data.bench);
+    if (data.opponent) match.opponent = String(data.opponent).trim().slice(0, 80);
+    if (data.formation !== undefined) match.formation = String(data.formation || '').slice(0, 30);
+  }
+  if (['geplant','live','halbzeit','beendet'].includes(data.status)) match.status = data.status;
+  match.clock_minute = minute;
+  match.live_updated_at = new Date().toISOString();
+  match.updated_at = match.live_updated_at;
+  raw.matches = raw.matches.slice(-100);
+  await sbSet(key, raw);
+  await audit(auth, 'matchday', team + ':' + (data.event || data.status || 'save'));
+  return Object.assign({ ok: true, match: matchView(match, players) },
+    await matchesRead(auth, team));
 }
 
 module.exports = async (req, res) => {
@@ -5060,6 +5302,21 @@ module.exports = async (req, res) => {
         return json(res, 200, Object.assign({ ok: true },
           await developmentRead(auth, team)));
       return json(res, 200, await developmentSave(data, auth, team));
+    }
+    if (['features7','dfb-save','absence-save','trial-save','export-data',
+         'archive-create','archive-read','matchday-save'].includes(data.action)) {
+      const team = resolveTeam(auth, data.team);
+      if (data.action === 'features7')
+        return json(res, 200, Object.assign({ ok: true }, await features7Read(auth, team)));
+      if (data.action === 'dfb-save') return json(res, 200, await dfbSave(data, auth, team));
+      if (data.action === 'absence-save') return json(res, 200, await absenceSave(data, auth, team));
+      if (data.action === 'trial-save') return json(res, 200, await trialSave(data, auth, team));
+      if (data.action === 'export-data')
+        return json(res, 200, Object.assign({ ok: true }, await exportData(auth, team, data.month)));
+      if (data.action === 'archive-create') return json(res, 200, await archiveCreate(data, auth, team));
+      if (data.action === 'archive-read')
+        return json(res, 200, Object.assign({ ok: true }, await archiveRead(auth, team, data.id)));
+      return json(res, 200, await matchdaySave(data, auth, team));
     }
     if (data.action === 'weekly-report')
       return json(res, 200, Object.assign({ ok: true }, await weeklyReport(auth)));
