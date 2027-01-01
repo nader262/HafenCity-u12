@@ -235,3 +235,35 @@ html[data-theme=hafen] .bottomnav button.on,html[data-theme=lux] .bottomnav butt
 
 html[data-theme=hafen] .muted,html[data-theme=lux] .muted,
 html[data-theme=hafen] .sub,html[data-theme=lux] .sub{color:var(--dg-muted);opacity:1}
+
+/* ---------- Scroll performance (2027-01-01) ----------
+   backdrop-filter:blur on every scrolling card forces Android Chrome/Brave
+   to repaint each card every scroll frame -> jank + ghost/duplicate paint
+   (seen in Nader's screen recording). Cards keep the same dark-glass look
+   with a near-opaque fill instead of live blur; only modal sheets keep a
+   backdrop. The top glow becomes a fixed composited layer so the body
+   background is not repainted while scrolling. */
+*{backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+.en-sheet-back{backdrop-filter:blur(8px)!important;-webkit-backdrop-filter:blur(8px)!important}
+html,body{overflow-x:clip}
+img,video{max-width:100%}
+html:not([data-theme]) body,
+html[data-theme=hafen] body,html[data-theme=lux] body{background:var(--dg-bg)}
+html:not([data-theme]) body::before,
+html[data-theme=hafen] body::before,html[data-theme=lux] body::before{
+  content:"";display:block;position:fixed;inset:0;z-index:-1;pointer-events:none;
+  background:radial-gradient(1000px 500px at 80% -10%,var(--dg-glow),transparent);
+  transform:translateZ(0);animation:none;filter:none}
+html:not([data-theme]) .card,
+html[data-theme=hafen] .card,html[data-theme=hafen] .datecard,html[data-theme=hafen] .msgcard,
+html[data-theme=hafen] .nextcard,html[data-theme=hafen] .hero,html[data-theme=hafen] .coachcard,
+html[data-theme=hafen] .kidtile,html[data-theme=hafen] .namebtn,html[data-theme=hafen] .avgbox,
+html[data-theme=hafen] .dateitem,html[data-theme=hafen] .msgitem,html[data-theme=hafen] .choice,
+html[data-theme=hafen] .deckcard,html[data-theme=hafen] .eventcard,html[data-theme=hafen] ol.steps li,
+html[data-theme=lux] .card,html[data-theme=lux] .datecard,html[data-theme=lux] .msgcard,
+html[data-theme=lux] .nextcard,html[data-theme=lux] .hero,html[data-theme=lux] .coachcard,
+html[data-theme=lux] .kidtile,html[data-theme=lux] .namebtn,html[data-theme=lux] .avgbox,
+html[data-theme=lux] .dateitem,html[data-theme=lux] .msgitem,html[data-theme=lux] .choice,
+html[data-theme=lux] .deckcard,html[data-theme=lux] .eventcard,html[data-theme=lux] ol.steps li{
+  background:rgba(19,30,49,.88);box-shadow:0 8px 24px rgba(0,0,0,.28)}
+.bottomnav,.bottombar,.en-bottomnav{transform:translateZ(0)}

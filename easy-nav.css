@@ -165,3 +165,12 @@ body.en-coach #refreshBtn,body.en-coach #logoutBtn{display:none!important}
 .en-calbtn b{display:block;font-size:13.5px;line-height:1.25}
 .en-calbtn small{display:block;color:#B6C2D2;font-size:11.5px;line-height:1.35;margin-top:2px}
 body.en-active [id]{scroll-margin-top:92px}
+
+/* Scroll performance (2027-01-01): no live blur on scrolling surfaces —
+   near-opaque fills keep the dark-glass look without per-frame repaint. */
+.en-searchbox,.en-today,.en-quick,.en-attention,.en-items,.en-bottomnav{
+  backdrop-filter:none;-webkit-backdrop-filter:none}
+.en-today,.en-quick,.en-attention,.en-items{background:rgba(19,30,49,.88);
+  box-shadow:0 8px 24px rgba(0,0,0,.28)}
+.en-searchbox{background:rgba(11,18,32,.96)}
+.en-bottomnav{background:rgba(11,18,32,.97);transform:translateZ(0)}
