@@ -3511,7 +3511,7 @@ async function tcState() {
   delParents.forEach((x) => { needles.add(x.login); needles.add(x.id); needles.add(x.parent_name); });
   delCoaches.forEach((c) => needles.add(c.name));
   delTeams.forEach((t) => needles.add(t.name));
-  const needleList = [...needles].filter((n) => n && String(n).length >= 3);
+  const needleList = [...needles].filter((n) => n && String(n).length > 3 && !/^\d+$/.test(String(n)));
   const refHits = {};
   for (const row of allRows) {
     const k = row.key;
@@ -3610,7 +3610,8 @@ function tcReadable(st) {
 }
 const TC_MATCH_FIELDS = ['name', 'player', 'login', 'player_id', 'team', 'coach',
   'created_by', 'author', 'parent', 'parent_id', 'player_name', 'rsvp_name',
-  'recipient', 'to', 'from', 'sender', 'used_by', 'coach_name'];
+  'recipient', 'to', 'from', 'sender', 'used_by', 'coach_name',
+  'target', 'audience'];
 function tcScrub(value, needles) {
   if (Array.isArray(value)) {
     const out = [];
@@ -3839,7 +3840,7 @@ async function handleTestCleanup(data, ip) {
     done.table_teams_deleted = tableTeamsDeleted;
     /* 7) daily snapshots: drop deleted team keys, replace every key we
        changed with its post-cleanup row, recompute sha + index */
-    const changedKeys = new Set(scrubbed.concat(
+    const changedKeys = new Set(scrubbed.concat(Object.keys(st.refHits),
       ['club_teams_v1', 'club_coaches_v1', 'club_players_v1', 'club_parents_v1',
        'club_invites_v1', 'club_signup_requests_v1', 'club_admin_seen_v1',
        'push_subscriptions_v1', 'kid_accounts']));
