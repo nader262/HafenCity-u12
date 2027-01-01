@@ -515,6 +515,7 @@ async function handleGet(keys, auth, parentId, team) {
    solely to his enrolled coach devices / paired watch helper. */
 const coachEvents = [];
 const kidEvents = [];
+const pushSends = [];
 function queueKidEvent(type, eventId, detail) {
   kidEvents.push({ type, eventId: String(eventId).replace(/[^A-Za-z0-9:_-]/g, '-').slice(0, 120),
     detail: detail || null });
@@ -524,10 +525,23 @@ function queueCoachEvent(type, eventId, kidName, detail) {
     kidHash: crypto.createHash('sha256').update('kid:' + kidName).digest('hex').slice(0, 16),
     detail: detail || null });
 }
+/* Coach message -> push to that team's kid devices only. The proof is
+   HMAC-bound to team + message id; api/push.js re-reads the message
+   from the team's own kid_messages and filters recipients by team. */
+function queuePushSend(team, messageId) {
+  pushSends.push({ team: team || DEFAULT_TEAM, messageId: String(messageId) });
+}
+/* Event ids stay legacy-shaped for the first team (dedupe continuity)
+   and gain the team slug for every other team, so identical events in
+   two teams can never dedupe each other away. */
+function teamEventId(base, team) {
+  return (!team || team === DEFAULT_TEAM) ? base : base + '-' + team;
+}
 async function flushCoachEvents(req) {
   const events = coachEvents.splice(0, coachEvents.length);
   const kids = kidEvents.splice(0, kidEvents.length);
-  if ((!events.length && !kids.length) || !secret()) return;
+  const sends = pushSends.splice(0, pushSends.length);
+  if ((!events.length && !kids.length && !sends.length) || !secret()) return;
   const host = String((req && req.headers && req.headers.host) || '');
   if (!/^[a-z0-9.-]+(?::\d+)?$/i.test(host)) return;
   for (const ev of events.slice(0, 3)) {
@@ -549,6 +563,22 @@ async function flushCoachEvents(req) {
         body: JSON.stringify({ action: 'kid-event', type: ev.type, eventId: ev.eventId,
           detail: ev.detail || null, proof }) });
     } catch (e) { /* push failure must never break the write */ }
+  }
+  /* Coach-message pushes: one call per message (a broadcast is one
+     message; an RSVP reminder round is one per open player), small
+     parallel batches so a big reminder round stays fast. */
+  const sendBatch = sends.slice(0, 40);
+  for (let i = 0; i < sendBatch.length; i += 5) {
+    await Promise.all(sendBatch.slice(i, i + 5).map(async (s) => {
+      try {
+        const proof = crypto.createHmac('sha256', secret())
+          .update('push-send:' + s.team + ':' + s.messageId).digest('hex');
+        await fetch('https://' + host + '/api/push', { method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ action: 'send', team: s.team,
+            messageId: s.messageId, proof }) });
+      } catch (e) { /* push failure must never break the coach's write */ }
+    }));
   }
 }
 
@@ -775,8 +805,9 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
           const prev = await sbGet(skey);
           const at = String(row.value.at || '');
           if (at && (!prev || String(prev.at || '') !== at)) {
-            queueKidEvent('challenge', 'coach-challenge-' + at,
-              { from: 'coach', round: Number(row.value.round) || null });
+            queueKidEvent('challenge', teamEventId('coach-challenge-' + at, team),
+              { from: 'coach', coach: auth.name || '', team,
+                round: Number(row.value.round) || null });
           }
         }
         await sbSet(skey, row.value);
@@ -819,7 +850,8 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
           Object.keys(v.answers).length > 1000) { const e = new Error('score cap'); e.code = 403; throw e; }
       await sbSet(skey, row.value);
       if (isFinite(pts) && pts > prevPts && (prevPts === 0 || pts - prevPts >= 30)) {
-        queueCoachEvent('game', 'score-' + slug(name) + '-' + pts, name);
+        queueCoachEvent('game', teamEventId('score-' + slug(name) + '-' + pts, team),
+          name, { team });
       }
       continue;
     }
@@ -834,7 +866,7 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
         .filter((m) => m.id && m.body);
       const known = new Set(existing.map((m) => m && m.id));
       await sbSet(skey, mergeArrays(existing, mine, (old) => old.from === name || old.from === auth.login).slice(-300));
-      for (const m of mine) if (m.id && !known.has(m.id)) queueCoachEvent('message', 'dm-' + m.id, name);
+      for (const m of mine) if (m.id && !known.has(m.id)) queueCoachEvent('message', 'dm-' + m.id, name, { team });
       continue;
     }
     if (key === 'kid_feedback') {
@@ -849,7 +881,9 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
         }
       }
       await sbSet(skey, existing);
-      queueCoachEvent('feedback', 'fb-' + slug(name) + '-' + new Date().toISOString().slice(0, 10), name);
+      queueCoachEvent('feedback',
+        teamEventId('fb-' + slug(name) + '-' + new Date().toISOString().slice(0, 10), team),
+        name, { team });
       continue;
     }
     if (SHARED_GAME.has(key) && key !== 'spiel_klug_parents') {
@@ -859,10 +893,10 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
         if (key === 'spiel_klug_challenges') {
           const known = new Set(existing.map((e) => e && e.id));
           for (const e of row.value) if (e && e.id && !known.has(e.id)) {
-            queueCoachEvent('game', 'challenge-' + e.id, name);
+            queueCoachEvent('game', teamEventId('challenge-' + e.id, team), name, { team });
             /* Other boys get the challenge push; sender excluded server-side.
                Only the authenticated writer's name is trusted as sender. */
-            queueKidEvent('challenge', 'challenge-' + e.id,
+            queueKidEvent('challenge', teamEventId('challenge-' + e.id, team),
               { from: name, from_login: auth.login || null, team,
                 round: Number(e.round) || null });
           }
@@ -988,7 +1022,7 @@ async function handleTable(data, auth, ip, team, adminEdit) {
     queueCoachEvent('rsvp',
       'rsvp-' + slug(auth.name) + '-' + row.session_date + '-' + row.status + '-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'),
       auth.name,
-      { player: auth.name, status: row.status, sessionDate: row.session_date });
+      { player: auth.name, status: row.status, sessionDate: row.session_date, team });
     return null;
   }
   if (!auth || (auth.role !== 'coach' && auth.role !== 'assistant_coach' && !isClubAdmin(auth))) throw forbid('coach only');
@@ -2726,12 +2760,11 @@ module.exports = async (req, res) => {
         return player;
       });
       if (!created) return json(res, 429, { error: 'too many pending' });
-      /* Coach push exists only for Nader's team devices; other teams'
-         coaches see the request in their team page. No name in push. */
-      if (team === DEFAULT_TEAM) {
-        queueCoachEvent('player-request', 'player-request-' + created.id, created.name);
-        await flushCoachEvents(req);
-      }
+      /* The request pushes to that team's coach devices only.
+         No player name in the push text. */
+      queueCoachEvent('player-request', 'player-request-' + created.id,
+        created.name, { team });
+      await flushCoachEvents(req);
       await audit(null, 'player-signup-request', team);
       return json(res, 200, { ok: true, pending: true, name: created.name,
         login: created.login, team, team_name: teamRow.name,
@@ -3415,10 +3448,10 @@ module.exports = async (req, res) => {
           text: message || ('Das Training am ' + ddmm + ' fällt aus.'),
           from: auth.name || 'Trainer', kind: 'cancel', session_date: date,
           at: new Date().toISOString(), created_at: new Date().toISOString() }]);
-        if (team === DEFAULT_TEAM) {
-          queueKidEvent('cancel', 'cancel-' + date, { date, team });
-          await flushCoachEvents(req);
-        }
+        queueKidEvent('cancel',
+          team === DEFAULT_TEAM ? 'cancel-' + date : 'cancel-' + team + '-' + date,
+          { date, team, coach: auth.name || '' });
+        await flushCoachEvents(req);
         await audit(auth, 'coach-session-cancel', team + ':' + date);
         return json(res, 200, { ok: true, date, cancelled: true });
       }
@@ -3462,7 +3495,11 @@ module.exports = async (req, res) => {
           text: 'Bitte Rückmeldung zum Training am ' + ddmm,
           from: auth.name || 'Trainer', kind: 'rsvp-reminder', session_date: date,
           at: new Date().toISOString(), created_at: new Date().toISOString() }));
-        if (msgs.length) await appendKidMessages(team, msgs);
+        if (msgs.length) {
+          await appendKidMessages(team, msgs);
+          msgs.forEach((m) => queuePushSend(team, m.id));
+          await flushCoachEvents(req);
+        }
         await audit(auth, 'coach-remind-noreply', team + ':' + date + ':' + msgs.length);
         return json(res, 200, { ok: true, date, reminded: msgs.length,
           skipped: session.open.length - msgs.length,
@@ -3503,6 +3540,8 @@ module.exports = async (req, res) => {
           body: text, text, from: auth.name || 'Trainer', kind: 'coach',
           at: new Date().toISOString(), created_at: new Date().toISOString() };
         await appendKidMessages(team, [msg]);
+        queuePushSend(team, msg.id);
+        await flushCoachEvents(req);
         await audit(auth, 'coach-message-send', team + ':' + target);
         return json(res, 200, { ok: true, message: msg });
       }
