@@ -1485,4 +1485,4 @@ HC_I18N.init({defaultLang:'de',user:(meta().name||null),
   onSave:code=>(token()&&!isPreview())?api('lang-pref',{lang:code}):Promise.resolve()})
   .then(()=>{HC_I18N.switcher($('langSwitch'));HC_I18N.switcher($('langSwitchLogin'));});
 if(token())load();else show('login');
-</script></body></html>
+</script><script src="club-upgrades.js?v=20270101-up6" data-mode="coach"></script></body></html>

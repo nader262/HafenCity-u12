@@ -26,10 +26,11 @@ const PUBLIC_KEYS = new Set(['team_roster','episode_visible','custom_next','u12_
 const ENCRYPTED_KEYS = new Set(['kid_accounts','kid_messages','kid_direct_messages','kid_feedback',
   'spiel_klug_parents','spiel_klug_trades','trainer_inbox_read','trainer_server_pin_v1','u12_profiles','analyzer_jobs',
   'custom_drills','drill_link_requests','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests',
-  'coach_calendar_sessions','coach_inbox_read','player_evaluations_v1','season_plan_v1']);
+  'coach_calendar_sessions','coach_inbox_read','player_evaluations_v1','season_plan_v1',
+  'fees_v1','attendance_register_v1','matches_v1','development_v1']);
 const COACH_ONLY = new Set(['trainer_inbox_read','trainer_server_pin_v1','push_subscriptions_v1','push_sent_v1',
   'drill_link_requests','custom_drills','u12_profiles','u12_tasks','u12_kasse','u12_lineup_current','u12_lineups',
-  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests','u12_cancelled_sessions','kid_notify_v1','coach_calendar_sessions','coach_inbox_read','player_evaluations_v1','season_plan_v1']);
+  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests','u12_cancelled_sessions','kid_notify_v1','coach_calendar_sessions','coach_inbox_read','player_evaluations_v1','season_plan_v1','fees_v1','attendance_register_v1','matches_v1','development_v1']);
 const SHARED_GAME = new Set(['spiel_klug_challenges','spiel_klug_trades','spiel_klug_star',
   'spiel_klug_secret','spiel_klug_race','spiel_klug_parents','spiel_klug_tournament',
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_coach']);
@@ -308,7 +309,7 @@ async function sbGetLarge(key) {
   return value;
 }
 async function sbSet(key, value) {
-  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' || baseKey(key) === 'club_signup_requests_v1' || baseKey(key) === 'club_audit_v1' || baseKey(key) === 'club_admins_v1' || baseKey(key) === 'club_players_v1' || baseKey(key) === 'club_parents_v1' || baseKey(key) === 'club_owner_recovery_v1' || baseKey(key) === 'club_admin_seen_v1' ? encryptValue(value) : value;
+  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' || baseKey(key) === 'club_signup_requests_v1' || baseKey(key) === 'club_audit_v1' || baseKey(key) === 'club_admins_v1' || baseKey(key) === 'club_players_v1' || baseKey(key) === 'club_parents_v1' || baseKey(key) === 'club_owner_recovery_v1' || baseKey(key) === 'club_admin_seen_v1' || baseKey(key).startsWith('club_backup') ? encryptValue(value) : value;
   const r = await fetch(SB + 'coach_store?on_conflict=key', {
     method: 'POST',
     headers: sbHeaders({ 'Content-Type': 'application/json',
@@ -452,7 +453,7 @@ function canRead(rawKey, auth, parentId) {
   }
   /* Player evaluations are served only through player-development
      (team-checked, assistant excluded), never via generic get. */
-  if (key === 'player_evaluations_v1' || key === 'season_plan_v1') return false;
+  if (['player_evaluations_v1','season_plan_v1','fees_v1','attendance_register_v1','matches_v1','development_v1'].includes(key)) return false;
   if (PERSONAL_COACH_KEYS.has(key)) return isNader(auth);
   if (PUBLIC_KEYS.has(key)) return true;
   if (key === 'spiel_klug_parents' && parentId) return true;
@@ -868,7 +869,7 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
     }
     const row = { key, value: cleanClientValue(rowIn.value) };
     if (!/^[a-z0-9_]+$/i.test(rawKey) || key.startsWith('recipe_') || key.startsWith('club_') ||
-        key === 'player_evaluations_v1' || key === 'season_plan_v1' || key === 'kid_accounts' ||
+        ['player_evaluations_v1','season_plan_v1','fees_v1','attendance_register_v1','matches_v1','development_v1'].includes(key) || key === 'kid_accounts' ||
         (isOwnerOnlyKey(key) && !isNader(auth))) {
       const e = new Error('forbidden'); e.code = 403; throw e;
     }
@@ -2886,6 +2887,526 @@ async function seasonPlanPublish(data, auth, team) {
     published_at: session.published_at };
 }
 
+/* ---- Club upgrades 6 (2027-01-01, approved by Nader) ----
+   Fees, one-tap register, director weekly report, daily backup,
+   full matches, periodic development. Every value lives in an
+   encrypted per-team coach_store key served only through these
+   actions; generic get/set refuse the keys. Assistant/preview read
+   where the plan allows; only the team's head coach writes (club
+   admin may set fees / read the report; backup is owner-only).
+   Another team's coach, a kid and a parent get 403 before data,
+   except my-club which serves exactly the caller's own child/self. */
+const UPGRADE_KEYS = ['fees_v1','attendance_register_v1','matches_v1','development_v1'];
+function validMonth(m) { return /^\d{4}-(0[1-9]|1[0-2])$/.test(String(m || '')); }
+function thisMonth() { return berlinTodayIso().slice(0, 7); }
+function money(v) {
+  const n = Math.round(Number(v) * 100) / 100;
+  return isFinite(n) && n >= 0 && n <= 10000 ? n : null;
+}
+async function feesRead(auth, team, monthIn) {
+  requireTeamReader(auth, team);
+  const month = validMonth(monthIn) ? monthIn : thisMonth();
+  const [players, raw] = await Promise.all([
+    approvedPlayers(team), sbGet(teamKey('fees_v1', team))]);
+  const fees = raw && typeof raw === 'object' ? raw : {};
+  const amount = money(fees.amount) || 0;
+  const months = fees.months && typeof fees.months === 'object' ? fees.months : {};
+  const entries = months[month] && typeof months[month] === 'object' ? months[month] : {};
+  const rows = players.map((p) => {
+    const e = entries[p.id] || {};
+    return { id: p.id, name: p.name, login: p.login,
+      status: e.status === 'paid' ? 'paid' : 'open',
+      method: ['transfer','cash'].includes(e.method) ? e.method : null,
+      paid_at: e.paid_at || null, reminded_at: e.reminded_at || null };
+  });
+  const paid = rows.filter((r) => r.status === 'paid').length;
+  return { team, month, amount, show_to_family: fees.show_to_family === true,
+    rows, totals: { players: rows.length, paid, open: rows.length - paid,
+      received: Math.round(paid * amount * 100) / 100,
+      outstanding: Math.round((rows.length - paid) * amount * 100) / 100 },
+    can_write: canWriteTeam(auth, team) || isClubAdmin(auth) };
+}
+function requireFeesWriter(auth, team) {
+  if (isClubAdmin(auth) && !isPreview(auth)) return;
+  requireHeadCoach(auth, team);
+}
+async function feesSave(data, auth, team) {
+  requireFeesWriter(auth, team);
+  const month = validMonth(data.month) ? data.month : thisMonth();
+  const key = teamKey('fees_v1', team);
+  const fees = (await sbGet(key)) || {};
+  if (data.amount !== undefined) {
+    const amount = money(data.amount);
+    if (amount === null) throw forbid('bad amount');
+    fees.amount = amount;
+  }
+  if (data.show_to_family !== undefined)
+    fees.show_to_family = data.show_to_family === true;
+  if (Array.isArray(data.entries)) {
+    const players = await approvedPlayers(team);
+    const ids = new Set(players.map((p) => p.id));
+    fees.months = fees.months && typeof fees.months === 'object' ? fees.months : {};
+    const entries = fees.months[month] && typeof fees.months[month] === 'object'
+      ? fees.months[month] : {};
+    data.entries.slice(0, 200).forEach((e) => {
+      if (!e || !ids.has(String(e.id))) return;
+      const prev = entries[e.id] || {};
+      const status = e.status === 'paid' ? 'paid' : 'open';
+      entries[e.id] = { status,
+        method: status === 'paid' && ['transfer','cash'].includes(e.method)
+          ? e.method : (status === 'paid' ? prev.method || null : null),
+        paid_at: status === 'paid'
+          ? (prev.status === 'paid' && prev.paid_at ? prev.paid_at : new Date().toISOString())
+          : null,
+        reminded_at: prev.reminded_at || null };
+    });
+    fees.months[month] = entries;
+    /* keep at most 24 months */
+    Object.keys(fees.months).sort().slice(0, -24)
+      .forEach((m) => delete fees.months[m]);
+  }
+  fees.updated_at = new Date().toISOString();
+  await sbSet(key, fees);
+  await audit(auth, 'fees-save', team + ':' + month);
+  return Object.assign({ ok: true }, await feesRead(auth, team, month));
+}
+async function feesRemind(data, auth, team) {
+  requireFeesWriter(auth, team);
+  const month = validMonth(data.month) ? data.month : thisMonth();
+  const view = await feesRead(auth, team, month);
+  const open = view.rows.filter((r) => r.status === 'open');
+  const label = month.slice(5) + '/' + month.slice(0, 4);
+  const prepared = open.map((r) => ({ id: r.id, name: r.name, login: r.login,
+    text: 'Hallo ' + r.name + ', der Monatsbeitrag für ' + label +
+      (view.amount ? ' (' + view.amount.toFixed(2).replace('.', ',') + ' €)' : '') +
+      ' ist noch offen. Bitte beim Trainer melden. Danke!' }));
+  if (data.send !== true)
+    return { ok: true, sent: false, month, prepared };
+  /* Only this explicit send tap delivers, one private message per
+     open player of this team, never a broadcast. */
+  const msgs = prepared.map((p) => ({ id: coachMsgId(), target: p.login,
+    title: 'Monatsbeitrag', body: p.text, at: new Date().toISOString(),
+    kind: 'fees-reminder' }));
+  if (msgs.length) await appendKidMessages(team, msgs);
+  const key = teamKey('fees_v1', team);
+  const fees = (await sbGet(key)) || {};
+  fees.months = fees.months || {};
+  const entries = fees.months[month] = fees.months[month] || {};
+  open.forEach((r) => {
+    entries[r.id] = Object.assign({}, entries[r.id] || { status: 'open' },
+      { reminded_at: new Date().toISOString() });
+  });
+  await sbSet(key, fees);
+  await audit(auth, 'fees-remind', team + ':' + month + ':' + msgs.length);
+  return { ok: true, sent: true, month, count: msgs.length, prepared };
+}
+async function registerRead(auth, team, dateIn) {
+  requireTeamReader(auth, team);
+  const today = berlinTodayIso();
+  let date = isIsoDate(dateIn) ? dateIn : null;
+  if (!date) {
+    const past = await teamSessions(team, addDaysIso(today, -21), today);
+    const last = past.filter((s) => !s.cancelled).pop();
+    date = last ? last.date : today;
+  }
+  if (date < addDaysIso(today, -365) || date > today) throw forbid('bad date');
+  const [players, rows, raw] = await Promise.all([
+    approvedPlayers(team), teamRsvpRows(team, date, date),
+    sbGet(teamKey('attendance_register_v1', team))]);
+  if (rows === null) throw forbid('rsvps not enabled for team');
+  const latest = latestRsvpMap(rows, players);
+  const saved = raw && raw.sessions && raw.sessions[date] ? raw.sessions[date] : null;
+  const list = players.map((p) => {
+    const r = latest.get(date + '|' + p.id);
+    const confirmed = saved && saved.present && typeof saved.present[p.id] === 'boolean'
+      ? saved.present[p.id] : null;
+    return { id: p.id, name: p.name, login: p.login,
+      rsvp: r ? r.status : null,
+      present: confirmed !== null ? confirmed : (r ? r.status === 'zusage' : null) };
+  });
+  return { team, date, today, players: list,
+    difficulty: saved ? saved.difficulty || null : null,
+    saved_at: saved ? saved.saved_at || null : null,
+    can_write: canWriteTeam(auth, team) };
+}
+async function registerSave(data, auth, team) {
+  requireHeadCoach(auth, team);
+  const date = data.date;
+  const today = berlinTodayIso();
+  if (!isIsoDate(date) || date > today || date < addDaysIso(today, -365))
+    throw forbid('bad date');
+  const difficulty = ['leicht','genau_richtig','schwer'].includes(data.difficulty)
+    ? data.difficulty : null;
+  const players = await approvedPlayers(team);
+  const ids = new Set(players.map((p) => p.id));
+  const present = {};
+  (Array.isArray(data.present) ? data.present : []).slice(0, 200).forEach((e) => {
+    if (e && ids.has(String(e.id))) present[e.id] = e.present === true;
+  });
+  const key = teamKey('attendance_register_v1', team);
+  const raw = (await sbGet(key)) || {};
+  raw.sessions = raw.sessions && typeof raw.sessions === 'object' ? raw.sessions : {};
+  raw.sessions[date] = { present, difficulty,
+    saved_at: new Date().toISOString(), by: String(auth.name || 'coach').slice(0, 80) };
+  Object.keys(raw.sessions).sort().slice(0, -200)
+    .forEach((d) => delete raw.sessions[d]);
+  await sbSet(key, raw);
+  await audit(auth, 'register-save', team + ':' + date + ':' +
+    Object.values(present).filter(Boolean).length + '/' + players.length);
+  return Object.assign({ ok: true }, await registerRead(auth, team, date));
+}
+/* Actual attendance (register) wins over RSVP where the coach
+   confirmed it; used by the weekly report and player profile. */
+function actualRate(sessions, latest, register, playerId) {
+  let counted = 0, present = 0;
+  sessions.forEach((s) => {
+    const reg = register && register.sessions ? register.sessions[s.date] : null;
+    if (reg && reg.present && typeof reg.present[playerId] === 'boolean') {
+      counted++; if (reg.present[playerId]) present++;
+      return;
+    }
+    const r = latest.get(s.date + '|' + playerId);
+    if (r) { counted++; if (r.status === 'zusage') present++; }
+  });
+  return { counted, present,
+    rate: counted ? Math.round(present / counted * 100) : null };
+}
+async function weeklyReport(auth) {
+  if (!isClubAdmin(auth) || isPreview(auth)) throw forbid('forbidden');
+  const today = berlinTodayIso();
+  const from = addDaysIso(today, -28);
+  const teams = (await clubTeams()).filter((t) => t.active !== false);
+  const alerts = [];
+  const rows = await mapLimit(teams, 4, async (t) => {
+    const team = t.slug;
+    const [players, sessions, rsvps, register, season, feesRaw] = await Promise.all([
+      approvedPlayers(team).catch(() => []),
+      teamSessions(team, from, today).catch(() => []),
+      teamRsvpRows(team, from, today).catch(() => null),
+      sbGet(teamKey('attendance_register_v1', team)).catch(() => null),
+      sbGet(teamKey('season_plan_v1', team)).catch(() => null),
+      sbGet(teamKey('fees_v1', team)).catch(() => null)]);
+    const past = sessions.filter((s) => !s.cancelled && s.date <= today);
+    let rate = null, counted = 0;
+    if (rsvps !== null && players.length && past.length) {
+      const latest = latestRsvpMap(rsvps, players);
+      let present = 0;
+      players.forEach((p) => {
+        const a = actualRate(past, latest, register, p.id);
+        counted += a.counted; present += a.present;
+      });
+      rate = counted ? Math.round(present / counted * 100) : null;
+    }
+    let planDone = 0, planTotal = 0;
+    if (season && Array.isArray(season.weeks)) {
+      season.weeks.forEach((w) => (w.sessions || []).forEach((s) => {
+        planTotal++; if (s.published_at || s.date < today) planDone++;
+      }));
+    }
+    const month = thisMonth();
+    const feeEntries = feesRaw && feesRaw.months && feesRaw.months[month]
+      ? feesRaw.months[month] : {};
+    const feesOpen = players.filter((p) =>
+      !(feeEntries[p.id] && feeEntries[p.id].status === 'paid')).length;
+    const lastSession = past.length ? past[past.length - 1] : null;
+    const registerMissing = !!(lastSession && !(register && register.sessions &&
+      register.sessions[lastSession.date]));
+    const hardCount = register && register.sessions
+      ? Object.entries(register.sessions)
+          .filter(([d, s]) => d >= from && s && s.difficulty === 'schwer').length : 0;
+    if (!players.length)
+      alerts.push({ team, team_name: t.name, kind: 'no_players',
+        text: t.name + ': noch keine Spieler eingetragen.' });
+    else if (rate !== null && counted >= 10 && rate < 60)
+      alerts.push({ team, team_name: t.name, kind: 'low_attendance',
+        text: t.name + ': Anwesenheit nur ' + rate + ' % in den letzten 4 Wochen.' });
+    else if (registerMissing)
+      alerts.push({ team, team_name: t.name, kind: 'register_missing',
+        text: t.name + ': Anwesenheit vom ' + lastSession.date + ' noch nicht bestätigt.' });
+    else if (hardCount >= 2)
+      alerts.push({ team, team_name: t.name, kind: 'too_hard',
+        text: t.name + ': ' + hardCount + ' Einheiten als „schwer“ markiert.' });
+    else if (feesRaw && money(feesRaw.amount) > 0 && feesOpen > 0)
+      alerts.push({ team, team_name: t.name, kind: 'fees_open',
+        text: t.name + ': ' + feesOpen + ' Beiträge für ' + month + ' offen.' });
+    return { team, team_name: t.name, age_group: t.age_group || '',
+      players: players.length, sessions_4w: past.length,
+      attendance_rate: rate, attendance_counted: counted,
+      plan: planTotal ? { done: planDone, total: planTotal,
+        pct: Math.round(planDone / planTotal * 100) } : null,
+      fees_open: feesRaw && money(feesRaw.amount) > 0 ? feesOpen : null,
+      register_missing: registerMissing };
+  });
+  return { generated_at: new Date().toISOString(), from, to: today,
+    teams: rows, alerts: alerts.slice(0, 2) };
+}
+/* Daily backup: raw stored rows (already encrypted where applicable)
+   copied into one encrypted snapshot per Berlin date, SHA-256 over
+   the canonical row list, 30 days kept. recipe_* (another app) and
+   the snapshots themselves are excluded. */
+async function sbAllRawRows() {
+  const out = [];
+  for (let offset = 0; offset < 5000; offset += 1000) {
+    const r = await fetch(SB + 'coach_store?select=key,value&order=key.asc' +
+      '&limit=1000&offset=' + offset, { headers: sbHeaders() });
+    if (!r.ok) throw new Error('db ' + r.status);
+    const rows = await r.json();
+    out.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return out.filter((r) => r && r.key &&
+    !r.key.startsWith('recipe_') && !r.key.startsWith('club_backup'));
+}
+async function sbSetRaw(key, value) {
+  const r = await fetch(SB + 'coach_store?on_conflict=key', {
+    method: 'POST',
+    headers: sbHeaders({ 'Content-Type': 'application/json',
+      Prefer: 'resolution=merge-duplicates,return=minimal' }),
+    body: JSON.stringify([{ key, value, updated_at: new Date().toISOString() }]) });
+  if (!r.ok) throw new Error('db write ' + r.status);
+  largeRowCache.delete(key);
+}
+async function sbDeleteKey(key) {
+  const r = await fetch(SB + 'coach_store?key=eq.' + encodeURIComponent(key),
+    { method: 'DELETE', headers: sbHeaders({ Prefer: 'return=minimal' }) });
+  if (!r.ok) throw new Error('db delete ' + r.status);
+}
+function backupSha(rows) {
+  return crypto.createHash('sha256')
+    .update(JSON.stringify(rows.map((r) => [r.key, r.value]))).digest('hex');
+}
+async function createBackup(date) {
+  const rows = await sbAllRawRows();
+  const snap = { date, created_at: new Date().toISOString(),
+    rows_count: rows.length, sha256: backupSha(rows), rows };
+  await sbSet('club_backup_' + date, snap);
+  const index = (await sbGet('club_backup_index_v1')) || { snapshots: [] };
+  index.snapshots = (Array.isArray(index.snapshots) ? index.snapshots : [])
+    .filter((s) => s && s.date !== date);
+  index.snapshots.push({ date, created_at: snap.created_at,
+    rows_count: snap.rows_count, sha256: snap.sha256 });
+  index.snapshots.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+  const drop = index.snapshots.slice(0, -30);
+  index.snapshots = index.snapshots.slice(-30);
+  await sbSet('club_backup_index_v1', index);
+  for (const s of drop) {
+    try { await sbDeleteKey('club_backup_' + s.date); } catch (e) {}
+  }
+  return { date, created_at: snap.created_at,
+    rows_count: snap.rows_count, sha256: snap.sha256 };
+}
+async function ensureDailyBackup() {
+  const today = berlinTodayIso();
+  const index = (await sbGet('club_backup_index_v1')) || { snapshots: [] };
+  const hit = (index.snapshots || []).find((s) => s && s.date === today);
+  if (hit) return Object.assign({ created: false }, hit);
+  return Object.assign({ created: true }, await createBackup(today));
+}
+async function backupStatus(auth) {
+  if (!isNader(auth) || isPreview(auth)) throw forbid('owner only');
+  const today = await ensureDailyBackup();
+  const index = (await sbGet('club_backup_index_v1')) || { snapshots: [] };
+  return { today, snapshots: (index.snapshots || []).slice().reverse(),
+    retention_days: 30 };
+}
+async function backupRestoreTest(auth, dateIn) {
+  if (!isNader(auth) || isPreview(auth)) throw forbid('owner only');
+  const index = (await sbGet('club_backup_index_v1')) || { snapshots: [] };
+  const meta = (index.snapshots || []).filter((s) => s)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .find((s) => !dateIn || s.date === dateIn);
+  if (!meta) throw forbid('no backup');
+  const snap = await sbGet('club_backup_' + meta.date);
+  if (!snap || !Array.isArray(snap.rows)) throw forbid('backup unreadable');
+  const shaOk = backupSha(snap.rows) === snap.sha256 &&
+    snap.sha256 === meta.sha256;
+  /* Simulated restore into memory only: every row round-trips and
+     decrypts where it was encrypted; real data is never touched. */
+  const restored = new Map();
+  let decryptErrors = 0;
+  snap.rows.forEach((r) => {
+    try { decryptValue(r.value); restored.set(r.key, r.value); }
+    catch (e) { decryptErrors++; }
+  });
+  return { date: meta.date, rows_count: snap.rows.length,
+    restored_count: restored.size, sha256_ok: shaOk,
+    decrypt_errors: decryptErrors,
+    ok: shaOk && decryptErrors === 0 && restored.size === snap.rows.length };
+}
+async function backupRestore(auth, data) {
+  if (!isNader(auth) || isPreview(auth)) throw forbid('owner only');
+  if (data.confirm !== 'RESTORE' || !isIsoDate(data.date))
+    throw forbid('confirm required');
+  const test = await backupRestoreTest(auth, data.date);
+  if (!test.ok) throw forbid('backup check failed');
+  const snap = await sbGet('club_backup_' + data.date);
+  /* Safety snapshot of the current state first, under its own date
+     key suffix, so a restore can itself be undone. */
+  const safetyDate = berlinTodayIso() + '-pre-restore';
+  const current = await sbAllRawRows();
+  await sbSet('club_backup_' + safetyDate, { date: safetyDate,
+    created_at: new Date().toISOString(), rows_count: current.length,
+    sha256: backupSha(current), rows: current });
+  let written = 0;
+  for (const row of snap.rows) { await sbSetRaw(row.key, row.value); written++; }
+  await audit(auth, 'backup-restore', data.date + ':' + written);
+  return { ok: true, date: data.date, written, safety: safetyDate };
+}
+function sanitizeMatch(m, players) {
+  const ids = new Set(players.map((p) => p.id));
+  const pick = (arr, cap) => [...new Set((Array.isArray(arr) ? arr : [])
+    .map(String).filter((id) => ids.has(id)))].slice(0, cap);
+  const goals = (Array.isArray(m && m.goals) ? m.goals : []).slice(0, 30)
+    .map((g) => ({ player_id: g && ids.has(String(g.player_id)) ? String(g.player_id) : null,
+      minute: Math.max(0, Math.min(130, Math.round(Number(g && g.minute) || 0))),
+      own: !!(g && g.own) }))
+    .filter((g) => g.player_id || g.own);
+  const subs = (Array.isArray(m && m.subs) ? m.subs : []).slice(0, 20)
+    .map((s) => ({ out_id: s && ids.has(String(s.out_id)) ? String(s.out_id) : null,
+      in_id: s && ids.has(String(s.in_id)) ? String(s.in_id) : null,
+      minute: Math.max(0, Math.min(130, Math.round(Number(s && s.minute) || 0))) }))
+    .filter((s) => s.out_id && s.in_id && s.out_id !== s.in_id);
+  const score = (v) => Math.max(0, Math.min(99, Math.round(Number(v) || 0)));
+  return {
+    id: m && /^[a-z0-9-]{4,60}$/i.test(String(m.id || ''))
+      ? String(m.id) : 'match-' + Date.now().toString(36) +
+        crypto.randomBytes(3).toString('hex'),
+    date: isIsoDate(m && m.date) ? m.date : berlinTodayIso(),
+    opponent: String((m && m.opponent) || '').trim().slice(0, 80),
+    place: String((m && m.place) || '').trim().slice(0, 120),
+    home: !m || m.home !== false,
+    formation: String((m && m.formation) || '').trim().slice(0, 30),
+    lineup: pick(m && m.lineup, 16), bench: pick(m && m.bench, 16),
+    subs, goals,
+    score_us: score(m && m.score_us), score_them: score(m && m.score_them),
+    note: String((m && m.note) || '').trim().slice(0, 500),
+    updated_at: new Date().toISOString() };
+}
+function matchView(m, players) {
+  const byId = new Map(players.map((p) => [p.id, p.name]));
+  const name = (id) => byId.get(id) || '—';
+  return Object.assign({}, m, {
+    lineup_names: (m.lineup || []).map(name),
+    bench_names: (m.bench || []).map(name),
+    goals: (m.goals || []).map((g) => Object.assign({}, g,
+      { name: g.player_id ? name(g.player_id) : 'Eigentor' })),
+    subs: (m.subs || []).map((s) => Object.assign({}, s,
+      { out_name: name(s.out_id), in_name: name(s.in_id) })) });
+}
+async function matchesRead(auth, team) {
+  requireTeamReader(auth, team);
+  const [players, raw] = await Promise.all([
+    approvedPlayers(team), sbGet(teamKey('matches_v1', team))]);
+  const list = (raw && Array.isArray(raw.matches) ? raw.matches : [])
+    .slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  return { team, players: players.map((p) => ({ id: p.id, name: p.name })),
+    matches: list.map((m) => matchView(m, players)),
+    can_write: canWriteTeam(auth, team) };
+}
+async function matchSave(data, auth, team) {
+  requireHeadCoach(auth, team);
+  const players = await approvedPlayers(team);
+  const key = teamKey('matches_v1', team);
+  const raw = (await sbGet(key)) || {};
+  raw.matches = Array.isArray(raw.matches) ? raw.matches : [];
+  if (data.delete_id) {
+    raw.matches = raw.matches.filter((m) => m.id !== String(data.delete_id));
+  } else {
+    const match = sanitizeMatch(data.match, players);
+    if (!match.opponent) throw forbid('opponent required');
+    const i = raw.matches.findIndex((m) => m.id === match.id);
+    if (i >= 0) raw.matches[i] = match; else raw.matches.push(match);
+    raw.matches = raw.matches.slice(-100);
+  }
+  await sbSet(key, raw);
+  await audit(auth, 'match-save', team + ':' + (data.delete_id || 'save'));
+  return Object.assign({ ok: true }, await matchesRead(auth, team));
+}
+const DEV_SKILLS = ['passen','erste_beruehrung','entscheidung','tempo_mit_ball'];
+async function developmentRead(auth, team) {
+  requireTeamReader(auth, team);
+  const [players, raw] = await Promise.all([
+    approvedPlayers(team), sbGet(teamKey('development_v1', team))]);
+  const entries = (raw && Array.isArray(raw.entries) ? raw.entries : [])
+    .slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const today = berlinTodayIso();
+  const rows = players.map((p) => {
+    const mine = entries.filter((e) => e.player_id === p.id);
+    const last = mine[0] || null;
+    const due = !last || last.date <= addDaysIso(today, -42);
+    return { id: p.id, name: p.name, login: p.login, due,
+      last: last ? { date: last.date, scores: last.scores, note: last.note,
+        next_step: last.next_step } : null,
+      history: mine.slice(0, 6).map((e) => ({ date: e.date,
+        scores: e.scores, note: e.note, next_step: e.next_step })) };
+  });
+  return { team, skills: DEV_SKILLS, rows,
+    due_count: rows.filter((r) => r.due).length,
+    can_write: canWriteTeam(auth, team) };
+}
+async function developmentSave(data, auth, team) {
+  requireHeadCoach(auth, team);
+  const players = await approvedPlayers(team);
+  const player = players.find((p) => p.id === String(data.player_id || ''));
+  if (!player) { const e = new Error('player not found'); e.code = 404; throw e; }
+  const scores = {};
+  DEV_SKILLS.forEach((k) => {
+    const n = Math.round(Number(data.scores && data.scores[k]));
+    if (isFinite(n) && n >= 1 && n <= 5) scores[k] = n;
+  });
+  if (Object.keys(scores).length !== DEV_SKILLS.length)
+    throw forbid('all skills required');
+  const key = teamKey('development_v1', team);
+  const raw = (await sbGet(key)) || {};
+  raw.entries = Array.isArray(raw.entries) ? raw.entries : [];
+  raw.entries.push({ id: 'dev' + Date.now().toString(36) +
+      crypto.randomBytes(3).toString('hex'),
+    player_id: player.id, date: berlinTodayIso(), scores,
+    note: String(data.note || '').trim().slice(0, 500),
+    next_step: String(data.next_step || '').trim().slice(0, 300),
+    by: String(auth.name || 'coach').slice(0, 80),
+    at: new Date().toISOString() });
+  raw.entries = raw.entries.slice(-2000);
+  await sbSet(key, raw);
+  await audit(auth, 'development-save', team + ':' + player.name);
+  return Object.assign({ ok: true }, await developmentRead(auth, team));
+}
+/* Kid/parent own view: his fee status (only if the coach enabled
+   family visibility), his team's matches, his development history.
+   Identity comes from the signed session only. */
+async function myClub(auth) {
+  if (!auth || (auth.role !== 'kid' && auth.role !== 'parent'))
+    throw forbid('forbidden');
+  const team = auth.team || DEFAULT_TEAM;
+  const players = await approvedPlayers(team);
+  const player = players.find((p) => p.id === auth.player_id ||
+    (auth.login && p.login === auth.login));
+  if (!player) throw forbid('forbidden');
+  const [feesRaw, matchesRaw, devRaw] = await Promise.all([
+    sbGet(teamKey('fees_v1', team)), sbGet(teamKey('matches_v1', team)),
+    sbGet(teamKey('development_v1', team))]);
+  const month = thisMonth();
+  let fee = null;
+  if (feesRaw && feesRaw.show_to_family === true && money(feesRaw.amount) > 0) {
+    const e = feesRaw.months && feesRaw.months[month]
+      ? feesRaw.months[month][player.id] : null;
+    fee = { month, amount: money(feesRaw.amount),
+      status: e && e.status === 'paid' ? 'paid' : 'open' };
+  }
+  const matches = (matchesRaw && Array.isArray(matchesRaw.matches)
+    ? matchesRaw.matches : [])
+    .slice().sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .slice(0, 10).map((m) => matchView(m, players));
+  const development = (devRaw && Array.isArray(devRaw.entries)
+    ? devRaw.entries : [])
+    .filter((e) => e.player_id === player.id)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    .slice(0, 6).map((e) => ({ date: e.date, scores: e.scores,
+      note: e.note, next_step: e.next_step }));
+  return { team, player: { name: player.name }, fee, matches,
+    development, skills: DEV_SKILLS };
+}
+
 module.exports = async (req, res) => {
   try {
     if (!SB_KEY || !secret()) return json(res, 503, { error: 'store not configured' });
@@ -2901,7 +3422,8 @@ module.exports = async (req, res) => {
     auth = await revalidateAuth(auth);
     if (isPreview(auth) && !['get','coach-rsvps','coach-drills','coach-game-dashboard','team-players','player-requests',
         'coach-calendar','coach-rsvp-board','coach-messages','coach-badges',
-        'coach-insights','player-development','adaptive-session','season-plan'].includes(data.action)) {
+        'coach-insights','player-development','adaptive-session','season-plan',
+        'fees','attendance-register','matches','development'].includes(data.action)) {
       return json(res, 403, { error: 'preview read-only' });
     }
 
@@ -4323,6 +4845,42 @@ module.exports = async (req, res) => {
         return json(res, 200, await seasonPlanSave(data, auth, team));
       return json(res, 200, await seasonPlanPublish(data, auth, team));
     }
+    if (['fees','fees-save','fees-remind','attendance-register','attendance-register-save',
+         'matches','match-save','development','development-save'].includes(data.action)) {
+      const team = resolveTeam(auth, data.team);
+      if (data.action === 'fees')
+        return json(res, 200, Object.assign({ ok: true },
+          await feesRead(auth, team, data.month)));
+      if (data.action === 'fees-save')
+        return json(res, 200, await feesSave(data, auth, team));
+      if (data.action === 'fees-remind')
+        return json(res, 200, await feesRemind(data, auth, team));
+      if (data.action === 'attendance-register')
+        return json(res, 200, Object.assign({ ok: true },
+          await registerRead(auth, team, data.date)));
+      if (data.action === 'attendance-register-save')
+        return json(res, 200, await registerSave(data, auth, team));
+      if (data.action === 'matches')
+        return json(res, 200, Object.assign({ ok: true },
+          await matchesRead(auth, team)));
+      if (data.action === 'match-save')
+        return json(res, 200, await matchSave(data, auth, team));
+      if (data.action === 'development')
+        return json(res, 200, Object.assign({ ok: true },
+          await developmentRead(auth, team)));
+      return json(res, 200, await developmentSave(data, auth, team));
+    }
+    if (data.action === 'weekly-report')
+      return json(res, 200, Object.assign({ ok: true }, await weeklyReport(auth)));
+    if (data.action === 'backup-status')
+      return json(res, 200, Object.assign({ ok: true }, await backupStatus(auth)));
+    if (data.action === 'backup-restore-test')
+      return json(res, 200, Object.assign({ ok: true },
+        await backupRestoreTest(auth, data.date)));
+    if (data.action === 'backup-restore')
+      return json(res, 200, await backupRestore(auth, data));
+    if (data.action === 'my-club')
+      return json(res, 200, Object.assign({ ok: true }, await myClub(auth)));
     if (String(data.action||'').startsWith('club-') || data.action === 'team-create' || data.action === 'team-set-active' || data.action === 'coach-set-active') {
       if (!isClubAdmin(auth)) return json(res, 403, { error: 'forbidden' });
       const registry = (await sbGet('club_teams_v1')) || [];

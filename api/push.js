@@ -666,6 +666,57 @@ async function sendKidPush(type, eventId, detail) {
   await sbSet(KID_NOTIFY_KEY, state);
   return { sent: ok, failed, devices: targets.length };
 }
+
+/* Daily club backup (2027-01-01): the scheduler already calls the
+   training-reminder endpoint every few minutes, so the first call of
+   each Berlin day copies the raw stored rows (already encrypted
+   where applicable) into one encrypted snapshot with a SHA-256,
+   30 days kept. Same format api/store.js restores from. A backup
+   failure never blocks reminders. */
+async function ensureDailyBackupPush(date) {
+  try {
+    const index = (await sbGet('club_backup_index_v1')) || { snapshots: [] };
+    const snaps = Array.isArray(index.snapshots) ? index.snapshots : [];
+    if (snaps.some((x) => x && x.date === date)) return;
+    const rows = [];
+    for (let offset = 0; offset < 5000; offset += 1000) {
+      const r = await fetch(SB + 'coach_store?select=key,value&order=key.asc' +
+        '&limit=1000&offset=' + offset, { headers: sbHeaders() });
+      if (!r.ok) return;
+      const page = await r.json();
+      rows.push(...page);
+      if (page.length < 1000) break;
+    }
+    const kept = rows.filter((r) => r && r.key &&
+      !r.key.startsWith('recipe_') && !r.key.startsWith('club_backup'));
+    const sha256 = crypto.createHash('sha256')
+      .update(JSON.stringify(kept.map((r) => [r.key, r.value]))).digest('hex');
+    const created_at = new Date().toISOString();
+    const write = async (key, value) => {
+      const r = await fetch(SB + 'coach_store?on_conflict=key', {
+        method: 'POST',
+        headers: sbHeaders({ 'Content-Type': 'application/json',
+          Prefer: 'resolution=merge-duplicates,return=minimal' }),
+        body: JSON.stringify([{ key, value: encryptValue(value),
+          updated_at: created_at }]) });
+      if (!r.ok) throw new Error('db write ' + r.status);
+    };
+    await write('club_backup_' + date, { date, created_at,
+      rows_count: kept.length, sha256, rows: kept });
+    const next = snaps.filter((x) => x && x.date !== date);
+    next.push({ date, created_at, rows_count: kept.length, sha256 });
+    next.sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    const drop = next.slice(0, -30);
+    await write('club_backup_index_v1', { snapshots: next.slice(-30) });
+    for (const old of drop) {
+      await fetch(SB + 'coach_store?key=eq.' +
+        encodeURIComponent('club_backup_' + old.date),
+        { method: 'DELETE', headers: sbHeaders({ Prefer: 'return=minimal' }) })
+        .catch(() => {});
+    }
+  } catch (e) { /* reminders continue without the backup */ }
+}
+
 function berlinNow() {
   const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin',
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit',
@@ -699,6 +750,7 @@ module.exports = async (req, res) => {
          to one team; the scheduler may call more often than Tue/Thu
          so teams training on other days/times are covered too. */
       const now = berlinNow();
+      await ensureDailyBackupPush(now.date);
       const onlyTeam = url.searchParams.get('team');
       if (onlyTeam && !validTeamSlug(onlyTeam)) return json(res, 400, { error: 'bad team' });
       /* Only teams with an enrolled kid device can receive anything;
