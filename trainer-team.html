@@ -120,6 +120,8 @@ border-top:1px solid rgba(125,211,252,.15);border-radius:0;font-weight:400}
 <div id="insights"></div>
 <h2>Anfragen<span class="hbadge" id="reqBadge" hidden>0</span></h2>
 <div class="card" id="requests"><div class="muted">Lädt …</div></div>
+<h2>Eltern-Anfragen (U10 und jünger)</h2>
+<div class="card" id="parentRequests"><div class="muted">Lädt …</div></div>
 
 <h2>Spieler</h2>
 <div class="card"><div id="roster"></div>
@@ -441,6 +443,58 @@ async function loadRequests(){
     box.querySelectorAll('[data-reject]').forEach(b=>b.onclick=()=>decideRequest(b,'reject'));
   }catch(e){
     box.innerHTML='<div class="muted">Anfragen konnten nicht geladen werden.</div>';
+  }
+  loadParentRequests();
+}
+async function loadParentRequests(){
+  const box=$('parentRequests');const m=meta();
+  try{
+    const d=await api('parent-requests',{team:m.team});
+    const list=d.requests||[];
+    if(!list.length){box.innerHTML='<div class="muted">Keine offenen Eltern-Anfragen. '+
+      'Bei U10 und jünger melden sich nur die Eltern an – das Kind hat kein eigenes Konto.</div>';return}
+    box.innerHTML=list.map(x=>{
+      const when=x.requested_at?new Date(x.requested_at).toLocaleString('de-DE',
+        {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
+      const cand=(x.candidates||[]).length>1
+        ?'<label>Welches Kind? (Name doppelt)</label><select data-cand="'+esc(x.id)+'">'+
+          x.candidates.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' ('+esc(c.login)+')</option>').join('')+'</select>':'';
+      return '<div style="padding:12px 0;border-top:1px solid rgba(125,211,252,0.15)">'+
+        '<div class="name">Elternteil: '+esc(x.parent_name)+'</div>'+
+        '<div class="muted">Kind: '+esc(x.player_name)+(when?' · '+esc(when):'')+'</div>'+cand+
+        (m.role==='assistant_coach'||isPreview()
+          ?'<div class="muted">Nur der Trainer dieses Teams kann freigeben oder ablehnen.</div>'
+          :'<div class="grid" style="margin-top:10px">'+
+           '<button data-papprove="'+esc(x.id)+'" data-name="'+esc(x.player_name)+'">✓ Annehmen</button>'+
+           '<button class="danger" data-preject="'+esc(x.id)+'" data-name="'+esc(x.player_name)+'">Ablehnen</button></div>')+
+        '</div>'}).join('')+
+      '<div class="muted">Freigabe verbindet das Elternkonto nur mit diesem Kind: '+
+      'Trainingsplan sehen und Zu-/Absage geben. Kein anderer Trainer sieht diese Anfragen.</div>';
+    box.querySelectorAll('[data-papprove]').forEach(b=>b.onclick=()=>decideParentRequest(b,'approve'));
+    box.querySelectorAll('[data-preject]').forEach(b=>b.onclick=()=>decideParentRequest(b,'reject'));
+  }catch(e){
+    box.innerHTML='<div class="muted">Eltern-Anfragen konnten nicht geladen werden.</div>';
+  }
+}
+async function decideParentRequest(btn,decision){
+  const name=btn.dataset.name;
+  if(decision==='reject'&&btn.dataset.armed!=='1'){
+    btn.dataset.armed='1';btn.textContent='Wirklich ablehnen? Konto wird gelöscht';
+    setTimeout(()=>{btn.dataset.armed='';btn.textContent='Ablehnen'},6000);return;
+  }
+  btn.disabled=true;err('mainErr','');ok('mainOk','');
+  try{
+    const sel=document.querySelector('[data-cand="'+(btn.dataset.papprove||btn.dataset.preject)+'"]');
+    await api('parent-request-decide',{id:btn.dataset.papprove||btn.dataset.preject,decision,
+      player_id:sel?sel.value:undefined});
+    await load();
+    ok('mainOk',decision==='approve'
+      ?'Elternkonto für '+name+' ist freigegeben.'
+      :'Eltern-Anfrage für '+name+' abgelehnt. Konto und PIN sind gelöscht.');
+  }catch(e){
+    btn.disabled=false;
+    err('mainErr',e.status===403?'Nur der Trainer dieses Teams kann das entscheiden.'
+      :'Das hat nicht geklappt: '+e.message);
   }
 }
 async function decideRequest(btn,decision){

@@ -100,6 +100,22 @@ async function clubTeamRows() {
   }
   return teams;
 }
+function ageNumberPush(text) {
+  const t = String(text || '').toLowerCase();
+  const m = t.match(/u\s?(\d{1,2})/);
+  if (m) return Number(m[1]);
+  if (/bambin|g\s?-?\s?jugend/.test(t)) return 7;
+  if (/f\s?-?\s?jugend/.test(t)) return 9;
+  if (/e\s?-?\s?jugend/.test(t)) return 10;
+  return null;
+}
+function isYoungRowPush(row) {
+  if (!row || row.slug === DEFAULT_TEAM) return false;
+  const n = ageNumberPush(row.age_group);
+  if (n !== null) return n <= 10;
+  const m = ageNumberPush(row.name);
+  return m !== null && m <= 10;
+}
 async function teamRowPush(team) {
   const slug = validTeamSlug(team) ? team : DEFAULT_TEAM;
   const rows = await clubTeamRows();
@@ -237,7 +253,28 @@ async function verifyKidAuth(token) {
   if (player.team !== (p.team || 'u12')) return null;
   if ((Number(player.session_version) || 0) !== (Number(p.sv) || 0)) return null;
   if (!(await teamIsActivePush(player.team))) return null;
+  /* U10 and below: no kid device; the parent device receives instead. */
+  if (isYoungRowPush(await teamRowPush(player.team))) return null;
   return Object.assign({}, p, { player });
+}
+/* Parent device (U10 and below): live approved parent session linked
+   to exactly this player; the subscription binds to the child's login
+   so reminder/cancel reach the parent, never another family. */
+async function verifyParentAuth(token) {
+  const p = verifyTokenPayload(token);
+  if (!p || p.role !== 'parent') return null;
+  const preg = (await sbGet('club_parents_v1')) || {};
+  const parent = (preg.parents || []).find((x) => x.id === p.parent_id);
+  if (!parent || parent.status !== 'approved' || parent.active === false) return null;
+  if ((Number(parent.session_version) || 0) !== (Number(p.sv) || 0)) return null;
+  if (parent.team !== p.team) return null;
+  const reg = (await sbGet('club_players_v1')) || {};
+  const player = (reg.players || []).find((x) => x.id === parent.player_id);
+  if (!player || player.active === false || player.status === 'pending') return null;
+  if (player.team !== parent.team) return null;
+  if (!(await teamIsActivePush(parent.team))) return null;
+  if (!isYoungRowPush(await teamRowPush(parent.team))) return null;
+  return Object.assign({}, p, { parent, player });
 }
 function unb64u(s) { return Buffer.from(String(s || ''), 'base64url'); }
 function json(res, code, obj) {
@@ -606,6 +643,7 @@ async function sendKidPush(type, eventId, detail) {
   const list = (await sbGet(SUBS_KEY)) || [];
   const targets = (Array.isArray(list) ? list : []).filter((r) =>
     r && r.player !== COACH_ID && !exclude.has(r.player) &&
+    (type !== 'challenge' || r.role !== 'parent') &&
     (r.team || DEFAULT_TEAM) === eventTeam);
   const payload = JSON.stringify({
     title: note.title, body: note.body, url: note.url,
@@ -707,7 +745,17 @@ module.exports = async (req, res) => {
       /* Coach device: revalidated coach session, bound to his team.
          Kid device: live kid session for that same player (H4). */
       let boundTeam = null;
-      if (rec.player === COACH_ID) {
+      let boundRole = null;
+      if (data.parentToken) {
+        const parent = await verifyParentAuth(data.parentToken);
+        if (!parent) return json(res, 403, { error: 'parent session required' });
+        if (![parent.player.name, parent.player.login, parent.player.id].includes(rec.player)) {
+          return json(res, 403, { error: 'player mismatch' });
+        }
+        boundTeam = parent.player.team;
+        boundRole = 'parent';
+        rec.player = parent.player.login;
+      } else if (rec.player === COACH_ID) {
         const coach = await verifyCoachAuth(data.coachToken);
         if (!coach) return json(res, 403, { error: 'coach session required' });
         boundTeam = coach.team || 'u12';
@@ -731,7 +779,9 @@ module.exports = async (req, res) => {
       const list = (await sbGet(SUBS_KEY)) || [];
       const clean = (Array.isArray(list) ? list : []).filter((r) => r && r.id !== rec.id);
       clean.push({
-        id: rec.id, player: rec.player, team: boundTeam, epk: rec.epk, iv: rec.iv, ct: rec.ct,
+        id: rec.id, player: rec.player, team: boundTeam,
+        ...(boundRole ? { role: boundRole } : {}),
+        epk: rec.epk, iv: rec.iv, ct: rec.ct,
         platform: ['ios', 'android', 'other'].indexOf(rec.platform) >= 0 ? rec.platform : 'other',
         created_at: new Date().toISOString()
       });

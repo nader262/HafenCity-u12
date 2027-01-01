@@ -155,6 +155,24 @@ async function revalidateAuth(auth) {
       const row = teamsNow.find((t) => t.slug === player.team);
       if (!row || row.active === false) return null;
     }
+    /* U10 and below: no direct player session, ever. A session issued
+       before this rule (or before the team was marked U10) dies here;
+       only the linked parent account may act for the child. */
+    if (playerIsYoung(player, teamsNow)) return null;
+    return auth;
+  }
+  if (auth.role === 'parent') {
+    const [preg, reg, teamsNow] = await Promise.all(
+      [loadParentRegistry(), loadPlayerRegistry(), clubTeams()]);
+    const parent = preg.parents.find((x) => x.id === auth.parent_id);
+    if (!parent || parent.status !== 'approved' || parent.active === false) return null;
+    if ((Number(parent.session_version) || 0) !== (Number(auth.sv) || 0)) return null;
+    const player = reg.players.find((x) => x.id === parent.player_id);
+    if (!player || player.active === false || isPending(player)) return null;
+    if (player.team !== parent.team || parent.team !== (auth.team || '')) return null;
+    if (!playerIsYoung(player, teamsNow)) return null;
+    const row = teamsNow.find((t) => t.slug === parent.team);
+    if (!row || row.active === false) return null;
     return auth;
   }
   if ((auth.role === 'coach' || auth.role === 'assistant_coach') && auth.name && auth.name !== 'Trainer') {
@@ -290,7 +308,7 @@ async function sbGetLarge(key) {
   return value;
 }
 async function sbSet(key, value) {
-  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' || baseKey(key) === 'club_signup_requests_v1' || baseKey(key) === 'club_audit_v1' || baseKey(key) === 'club_admins_v1' || baseKey(key) === 'club_players_v1' || baseKey(key) === 'club_owner_recovery_v1' || baseKey(key) === 'club_admin_seen_v1' ? encryptValue(value) : value;
+  const stored = ENCRYPTED_KEYS.has(baseKey(key)) || baseKey(key) === 'club_invites_v1' || baseKey(key) === 'club_coaches_v1' || baseKey(key) === 'club_teams_v1' || baseKey(key) === 'club_signup_requests_v1' || baseKey(key) === 'club_audit_v1' || baseKey(key) === 'club_admins_v1' || baseKey(key) === 'club_players_v1' || baseKey(key) === 'club_parents_v1' || baseKey(key) === 'club_owner_recovery_v1' || baseKey(key) === 'club_admin_seen_v1' ? encryptValue(value) : value;
   const r = await fetch(SB + 'coach_store?on_conflict=key', {
     method: 'POST',
     headers: sbHeaders({ 'Content-Type': 'application/json',
@@ -411,6 +429,7 @@ function filterForKid(key, value, name, auth) {
   return value;
 }
 function canRead(rawKey, auth, parentId) {
+  if (auth && auth.role === 'parent') return false; /* parent: dedicated actions only */
   const key = baseKey(rawKey);
   if (key.startsWith('recipe_') || key.startsWith('club_')) return false;
   if (isOwnerOnlyKey(key)) return isNader(auth);
@@ -669,6 +688,69 @@ async function clubTeams() {
   }
   return teams;
 }
+/* ---- U10 and below: parent-only access (2027-01-01, Nader) ----
+   Teams whose age group is U10 or younger have NO direct player
+   login and NO player self-signup. A parent account is linked to
+   exactly one player, is approved by that team's head coach, and may
+   only see that child's team plan and answer attendance for him.
+   Age is read from the explicit U-number first; F/G/Bambini and a
+   bare E-Jugend (which includes U10) count as young, an explicit
+   U11+ never does. */
+function ageNumberFromText(text) {
+  const t = String(text || '').toLowerCase();
+  const m = t.match(/u\s?(\d{1,2})/);
+  if (m) return Number(m[1]);
+  if (/bambin|g\s?-?\s?jugend/.test(t)) return 7;
+  if (/f\s?-?\s?jugend/.test(t)) return 9;
+  if (/e\s?-?\s?jugend/.test(t)) return 10;
+  return null;
+}
+function isYoungAge(ageGroup, teamName) {
+  const n = ageNumberFromText(ageGroup);
+  if (n !== null) return n <= 10;
+  const m = ageNumberFromText(teamName);
+  return m !== null && m <= 10;
+}
+function playerIsYoung(player, teams) {
+  if (!player || player.team === DEFAULT_TEAM) return false;
+  const row = (teams || []).find((t) => t.slug === player.team);
+  if (row) return isYoungAge(row.age_group, row.name);
+  return isYoungAge(player.age_group, '');
+}
+async function teamIsYoung(team) {
+  if (!team || team === DEFAULT_TEAM) return false;
+  const teams = await clubTeams();
+  const row = teams.find((t) => t.slug === team);
+  return !!row && isYoungAge(row.age_group, row.name);
+}
+async function loadParentRegistry() {
+  const reg = (await sbGet('club_parents_v1')) || {};
+  if (!Array.isArray(reg.parents)) reg.parents = [];
+  if (!Array.isArray(reg.reserved)) reg.reserved = [];
+  return reg;
+}
+function prunePendingParents(reg, nowMs) {
+  const now = Number.isFinite(nowMs) ? nowMs : Date.now();
+  let changed = false;
+  reg.parents = reg.parents.filter((x) => {
+    if (x.status === 'pending' &&
+        now - (Date.parse(x.requested_at || x.created_at || '') || 0) > PENDING_TTL_MS) {
+      if (!reg.reserved.includes(x.login)) reg.reserved.push(x.login);
+      changed = true;
+      return false;
+    }
+    return true;
+  });
+  return changed;
+}
+function makeParentLogin(preg, playerName, ageGroup, team) {
+  const first = loginPart(String(playerName).trim().split(/\s+/)[0]) || 'kind';
+  const base = 'eltern.' + first + '.' + agePart(ageGroup, team);
+  const taken = new Set(preg.parents.map((x) => x.login).concat(preg.reserved || []));
+  if (!taken.has(base)) return base;
+  for (let n = 2; n < 1000; n++) if (!taken.has(base + '.' + n)) return base + '.' + n;
+  return base + '.' + Date.now().toString(36);
+}
 /* Account entry lookup that never merges two same-name boys: the
    player-id key wins; the legacy name key counts only when it belongs
    to this player (or predates player ids). */
@@ -763,6 +845,7 @@ function kidToken(player) {
 }
 
 async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
+  if (auth && auth.role === 'parent') { const e = new Error('parent read-only'); e.code = 403; throw e; }
   for (const rowIn of rowsIn) {
     const rawKey = String(rowIn.key || '');
     const key = baseKey(rawKey);
@@ -1000,13 +1083,13 @@ async function handleTable(data, auth, ip, team, adminEdit) {
     return (rows || []).filter((r) => !CANCELLED_SESSIONS.has(r.session_date)).slice(0, limit);
   }
   if (action === 'my-rsvps') {
-    if (!auth || auth.role !== 'kid') throw forbid('kid only');
+    if (!auth || (auth.role !== 'kid' && auth.role !== 'parent')) throw forbid('kid only');
     const rsvpName = auth.rsvp_name || auth.name;
     return sbTable('rsvps?select=session_date,status,created_at&player_name=eq.' +
       encodeURIComponent(rsvpName) + tf + '&order=created_at.asc&limit=1000');
   }
   if (action === 'rsvp-insert') {
-    if (!auth || auth.role !== 'kid') throw forbid('kid only');
+    if (!auth || (auth.role !== 'kid' && auth.role !== 'parent')) throw forbid('kid only');
     if (rateLimited(ip, 'rsvp', 30)) { const e = new Error('rate'); e.code = 429; throw e; }
     const row = data.row || {};
     if (!isIsoDate(row.session_date) || CANCELLED_SESSIONS.has(row.session_date) || !['zusage', 'absage'].includes(row.status)) throw forbid('bad rsvp');
@@ -1020,9 +1103,10 @@ async function handleTable(data, auth, ip, team, adminEdit) {
       session_label: String(row.session_label || '').slice(0, 200),
       status: row.status, note: row.note ? String(row.note).slice(0, 500) : null })] });
     queueCoachEvent('rsvp',
-      'rsvp-' + slug(auth.name) + '-' + row.session_date + '-' + row.status + '-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'),
-      auth.name,
-      { player: auth.name, status: row.status, sessionDate: row.session_date, team });
+      'rsvp-' + slug(auth.player_name || auth.name) + '-' + row.session_date + '-' + row.status + '-' + Date.now() + '-' + crypto.randomBytes(3).toString('hex'),
+      auth.player_name || auth.name,
+      { player: auth.player_name || auth.name, status: row.status, sessionDate: row.session_date, team,
+        by_parent: auth.role === 'parent' });
     return null;
   }
   if (!auth || (auth.role !== 'coach' && auth.role !== 'assistant_coach' && !isClubAdmin(auth))) throw forbid('coach only');
@@ -2183,7 +2267,9 @@ async function coachBadges(auth, team) {
   const state = await coachReadState(team);
   const marker = coachMarker(state, auth);
   const pending = reg.players.filter((x) => x.team === team && isPending(x));
-  const requestsNew = pending.filter((x) => !marker.requests_seen_at ||
+  const pregB = await loadParentRegistry();
+  const parentPending = pregB.parents.filter((x) => x.team === team && x.status === 'pending');
+  const requestsNew = pending.concat(parentPending).filter((x) => !marker.requests_seen_at ||
     String(x.requested_at || x.created_at || '') > marker.requests_seen_at).length;
   let rsvpsNew = 0;
   try {
@@ -2193,7 +2279,7 @@ async function coachBadges(auth, team) {
     rsvpsNew = (rows || []).filter((r) => String(r.created_at || '') > floor).length;
   } catch (e) { rsvpsNew = 0; }
   return { team, messages: inbox.unread_total, requests: requestsNew,
-    requests_pending: pending.length, rsvps: rsvpsNew };
+    requests_pending: pending.length + parentPending.length, rsvps: rsvpsNew };
 }
 /* Short in-instance cache for club stats: admin-only (checked before
    the cache is read), identical for every club admin, no per-team or
@@ -2563,6 +2649,12 @@ async function setLangPref(auth, lang) {
     if (!coaches[auth.name]) throw forbid('forbidden');
     coaches[auth.name].lang = lang; await sbSet('club_coaches_v1', coaches); return;
   }
+  if (auth.role === 'parent') {
+    const preg = await loadParentRegistry();
+    const parent = preg.parents.find((x) => x.id === auth.parent_id);
+    if (!parent) throw forbid('forbidden');
+    parent.lang = lang; await sbSet('club_parents_v1', preg); return;
+  }
   if (auth.role === 'kid') {
     const accKey = teamKey('kid_accounts', auth.team || DEFAULT_TEAM);
     const accounts = (await sbGet(accKey)) || {};
@@ -2586,7 +2678,7 @@ module.exports = async (req, res) => {
     let auth = verify(String(req.headers.authorization || '').replace(/^Bearer\s+/i, ''));
     /* A pending-signup status token is never a session: as an auth
        header it counts as anonymous everywhere. */
-    if (auth && auth.role === 'pending') auth = null;
+    if (auth && (auth.role === 'pending' || auth.role === 'pending_parent')) auth = null;
     auth = await revalidateAuth(auth);
     if (isPreview(auth) && !['get','coach-rsvps','coach-drills','coach-game-dashboard','team-players','player-requests',
         'coach-calendar','coach-rsvp-board','coach-messages','coach-badges',
@@ -2614,6 +2706,7 @@ module.exports = async (req, res) => {
          name, no registration (H2). */
       if (!isPending(player) && player.active === false) return json(res, 401, { error: 'wrong pin' });
       if (!(await teamIsActive(player.team))) return json(res, 403, { error: 'forbidden' });
+      if (await teamIsYoung(player.team)) return json(res, 403, { error: 'parent_only', parent_only: true });
       if (pinLocked(player)) return json(res, 429, { error: 'locked' });
       const savePlayerLock = async (failed) => {
         const regL = await loadPlayerRegistry();
@@ -2721,7 +2814,7 @@ module.exports = async (req, res) => {
       const teams = await clubTeams();
       return json(res, 200, { ok: true, teams: teams
         .filter((t) => t.active !== false)
-        .map((t) => ({ slug: t.slug, name: t.name, age_group: t.age_group || '' })) });
+        .map((t) => ({ slug: t.slug, name: t.name, age_group: t.age_group || '', parent_only: isYoungAge(t.age_group, t.name) })) });
     }
     if (data.action === 'player-signup') {
       /* Player creates his own profile: name + team + own PIN. Login
@@ -2740,6 +2833,8 @@ module.exports = async (req, res) => {
       const teams = await clubTeams();
       const teamRow = teams.find((t) => t.slug === team && t.active !== false);
       if (!teamRow) return json(res, 400, { error: 'bad signup' });
+      if (isYoungAge(teamRow.age_group, teamRow.name))
+        return json(res, 403, { error: 'parent_only', parent_only: true });
       const created = await withPlayerLock(async () => {
         const reg = await loadPlayerRegistry();
         if (team === DEFAULT_TEAM) {
@@ -2894,6 +2989,220 @@ module.exports = async (req, res) => {
       if (outcome.code) return json(res, outcome.code, { error: outcome.error });
       await audit(auth, decision === 'approve' ? 'player-request-approve' : 'player-request-reject',
         outcome.team + ':' + outcome.name);
+      return json(res, 200, outcome);
+    }
+    if (data.action === 'parent-signup' || data.action === 'parent-login' ||
+        data.action === 'parent-status' || data.action === 'parent-me' ||
+        data.action === 'parent-requests' || data.action === 'parent-request-decide') {
+      /* U10 and below: the parent account is the only way in. It is
+         linked to exactly one player, stays pending (no session, no
+         data) until the head coach of that team approves, and then
+         may only read that team's plan and answer that child's
+         attendance. No roster, no messages, no game, no other child. */
+      if (data.action === 'parent-signup') {
+        if (rateLimited(ip, 'parent-signup', 5)) return json(res, 429, { error: 'rate' });
+        if (String(data.website || '')) return json(res, 200, { ok: true, pending: true });
+        const parentName = String(data.parent_name || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+        const playerName = String(data.player_name || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+        const team = String(data.team || '').trim().toLowerCase();
+        const pin = String(data.pin || '');
+        const nameOk = (n) => n.length >= 2 && /^[\p{L}][\p{L}\p{M}'’ .-]*$/u.test(n);
+        if (!nameOk(parentName) || !nameOk(playerName) ||
+            !/^[a-z0-9][a-z0-9-]{0,39}$/.test(team) || !/^\d{4}$/.test(pin)) {
+          return json(res, 400, { error: 'bad signup' });
+        }
+        const teams = await clubTeams();
+        const teamRow = teams.find((t) => t.slug === team && t.active !== false);
+        if (!teamRow) return json(res, 400, { error: 'bad signup' });
+        if (!isYoungAge(teamRow.age_group, teamRow.name))
+          return json(res, 400, { error: 'not parent team' });
+        const created = await withPlayerLock(async () => {
+          const preg = await loadParentRegistry();
+          prunePendingParents(preg);
+          const pendingMine = preg.parents.filter((x) => x.team === team && x.status === 'pending');
+          if (pendingMine.length >= 30) return null;
+          const dup = preg.parents.some((x) => x.team === team && x.status !== 'rejected' &&
+            x.parent_name.toLowerCase() === parentName.toLowerCase() &&
+            x.player_name.toLowerCase() === playerName.toLowerCase());
+          if (dup) return 'dup';
+          const parent = { id: 'pa' + Date.now().toString(36) + crypto.randomBytes(4).toString('hex'),
+            login: makeParentLogin(preg, playerName, teamRow.age_group || '', team),
+            parent_name: parentName, player_name: playerName, team,
+            status: 'pending', active: true,
+            pin_hash: pinHash('parent:' + parentName, pin),
+            requested_at: new Date().toISOString() };
+          preg.parents.push(parent);
+          await sbSet('club_parents_v1', preg);
+          return parent;
+        });
+        if (created === 'dup') return json(res, 409, { error: 'exists' });
+        if (!created) return json(res, 429, { error: 'too many pending' });
+        queueCoachEvent('player-request', 'parent-request-' + created.id,
+          created.player_name, { team });
+        await flushCoachEvents(req);
+        await audit(null, 'parent-signup-request', team);
+        return json(res, 200, { ok: true, pending: true, login: created.login,
+          player_name: created.player_name, team, team_name: teamRow.name,
+          status_token: sign({ role: 'pending_parent', parent_id: created.id,
+            login: created.login, team, exp: Date.now() + PENDING_TTL_MS }) });
+      }
+      if (data.action === 'parent-login' || data.action === 'parent-status') {
+        if (rateLimited(ip, data.action, 20)) return json(res, 429, { error: 'rate' });
+        let parent = null;
+        const statusAuth = verify(String(data.status_token || ''));
+        const preg = await loadParentRegistry();
+        if (data.action === 'parent-status' && statusAuth &&
+            statusAuth.role === 'pending_parent' && statusAuth.parent_id) {
+          parent = preg.parents.find((x) => x.id === statusAuth.parent_id) || null;
+          if (!parent) return json(res, 200, { ok: true, status: 'gone' });
+        } else {
+          const login = String(data.login || '').trim().toLowerCase();
+          const pin = String(data.pin || '');
+          parent = preg.parents.find((x) => x.login === login && x.active !== false) || null;
+          if (!parent || !/^\d{4}$/.test(pin)) return json(res, 401, { error: 'wrong pin' });
+          if (pinLocked(parent)) return json(res, 429, { error: 'locked' });
+          const pinGood = parent.pin_hash === pinHash('parent:' + parent.parent_name, pin);
+          const pregL = await loadParentRegistry();
+          const recL = pregL.parents.find((x) => x.id === parent.id);
+          if (recL) {
+            if (!pinGood) { pinFail(recL); await sbSet('club_parents_v1', pregL); }
+            else if (pinOk(recL)) await sbSet('club_parents_v1', pregL);
+          }
+          if (!pinGood) return json(res, 401, { error: 'wrong pin' });
+        }
+        if (parent.status === 'pending' &&
+            Date.now() - (Date.parse(parent.requested_at || '') || 0) > PENDING_TTL_MS) {
+          await withPlayerLock(async () => {
+            const preg2 = await loadParentRegistry();
+            if (prunePendingParents(preg2)) await sbSet('club_parents_v1', preg2);
+          });
+          return json(res, 200, { ok: true, status: 'gone' });
+        }
+        const teams = await clubTeams();
+        const teamRow = teams.find((t) => t.slug === parent.team);
+        if (data.action === 'parent-status') {
+          return json(res, 200, { ok: true,
+            status: parent.status === 'pending' ? 'pending' : 'approved',
+            login: parent.login, player_name: parent.player_name,
+            team: parent.team, team_name: teamRow ? teamRow.name : parent.team });
+        }
+        if (parent.status !== 'approved')
+          return json(res, 403, { error: 'pending', pending: true });
+        if (!(await teamIsActive(parent.team)) || !(await teamIsYoung(parent.team)))
+          return json(res, 403, { error: 'forbidden' });
+        const reg = await loadPlayerRegistry();
+        const player = reg.players.find((x) => x.id === parent.player_id);
+        if (!player || player.active === false || isPending(player))
+          return json(res, 403, { error: 'forbidden' });
+        const dup = reg.players.some((x) => x.team === player.team &&
+          x.name === player.name && x.id !== player.id && x.active !== false && !isPending(x));
+        return json(res, 200, { ok: true, login: parent.login,
+          parent_name: parent.parent_name, player_name: player.name,
+          player_id: player.id, team: parent.team,
+          team_name: teamRow ? teamRow.name : parent.team,
+          lang: parent.lang || null,
+          token: sign({ role: 'parent', name: parent.parent_name,
+            parent_id: parent.id, login: parent.login,
+            player_id: player.id, player_name: player.name,
+            team: parent.team, teams: [parent.team],
+            rsvp_name: dup ? player.name + ' (' + player.login + ')' : player.name,
+            sv: Number(parent.session_version) || 0,
+            exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+      }
+      if (data.action === 'parent-me') {
+        if (!auth || auth.role !== 'parent') return json(res, 403, { error: 'parent only' });
+        const teams = await clubTeams();
+        const teamRow = teams.find((t) => t.slug === auth.team);
+        return json(res, 200, { ok: true, parent_name: auth.name,
+          player_name: auth.player_name, team: auth.team,
+          team_name: teamRow ? teamRow.name : auth.team,
+          age_group: teamRow ? (teamRow.age_group || '') : '' });
+      }
+      /* Coach side: only the head coach of the child's team decides. */
+      const decide = data.action === 'parent-request-decide';
+      if (!auth || (auth.role !== 'coach' && auth.role !== 'assistant_coach'))
+        return json(res, 403, { error: 'coach only' });
+      if (decide && auth.role !== 'coach') return json(res, 403, { error: 'coach only' });
+      if (!decide) {
+        const team = String(data.team || auth.team || DEFAULT_TEAM);
+        if (!authTeams(auth).includes(team)) return json(res, 403, { error: 'team forbidden' });
+        const listed = await withPlayerLock(async () => {
+          const preg = await loadParentRegistry();
+          if (prunePendingParents(preg)) await sbSet('club_parents_v1', preg);
+          const reg = await loadPlayerRegistry();
+          return preg.parents
+            .filter((x) => x.team === team && x.status === 'pending')
+            .sort((a, b) => String(a.requested_at || '').localeCompare(String(b.requested_at || '')))
+            .map((x) => ({ id: x.id, parent_name: x.parent_name,
+              player_name: x.player_name, team: x.team,
+              requested_at: x.requested_at || null,
+              candidates: reg.players
+                .filter((pl) => pl.team === team && pl.active !== false && !isPending(pl) &&
+                  pl.name.toLowerCase() === x.player_name.toLowerCase())
+                .map((pl) => ({ id: pl.id, name: pl.name, login: pl.login })) }));
+        });
+        return json(res, 200, { ok: true, requests: listed });
+      }
+      const decision = String(data.decision || '');
+      if (decision !== 'approve' && decision !== 'reject')
+        return json(res, 400, { error: 'bad decision' });
+      const outcome = await withPlayerLock(async () => {
+        const preg = await loadParentRegistry();
+        prunePendingParents(preg);
+        const parent = preg.parents.find((x) => x.id === String(data.id || '') &&
+          x.status === 'pending');
+        if (!parent) { await sbSet('club_parents_v1', preg); return { code: 404, error: 'request not found' }; }
+        if (!authTeams(auth).includes(parent.team)) return { code: 403, error: 'team forbidden' };
+        if (decision === 'reject') {
+          preg.parents = preg.parents.filter((x) => x.id !== parent.id);
+          if (!preg.reserved.includes(parent.login)) preg.reserved.push(parent.login);
+          await sbSet('club_parents_v1', preg);
+          return { ok: true, rejected: true, player_name: parent.player_name, team: parent.team };
+        }
+        const reg = await loadPlayerRegistry();
+        const teams = await clubTeams();
+        const teamRow = teams.find((t) => t.slug === parent.team);
+        let player = null;
+        if (data.player_id) {
+          player = reg.players.find((x) => x.id === String(data.player_id) &&
+            x.team === parent.team && x.active !== false && !isPending(x)) || null;
+          if (!player) return { code: 400, error: 'bad player' };
+        } else {
+          const matches = reg.players.filter((x) => x.team === parent.team &&
+            x.active !== false && !isPending(x) &&
+            x.name.toLowerCase() === parent.player_name.toLowerCase());
+          if (matches.length > 1) return { code: 409, error: 'choose player',
+            candidates: matches.map((x) => ({ id: x.id, name: x.name, login: x.login })) };
+          player = matches[0] || null;
+        }
+        if (!player) {
+          player = addPlayer(reg, parent.player_name, parent.team,
+            teamRow ? (teamRow.age_group || '') : '');
+          player.status = 'approved';
+          player.parent_only = true;
+          player.approved_at = new Date().toISOString();
+        }
+        parent.status = 'approved';
+        parent.player_id = player.id;
+        parent.player_name = player.name;
+        parent.approved_at = new Date().toISOString();
+        await sbSet('club_players_v1', reg);
+        await sbSet('club_parents_v1', preg);
+        const rosterKey = teamKey('team_roster', parent.team);
+        const rosterRaw = await sbGet(rosterKey);
+        const entries = rosterRaw && Array.isArray(rosterRaw.players) ? rosterRaw.players
+          : (Array.isArray(rosterRaw) ? rosterRaw : []);
+        if (!entries.some((e) => e && e.id === player.id)) {
+          entries.push({ id: player.id, name: player.name, login: player.login,
+            position: '', foot: '' });
+          await sbSet(rosterKey, { players: entries });
+        }
+        return { ok: true, approved: true, player_name: player.name,
+          player_id: player.id, team: parent.team };
+      });
+      if (outcome.code) return json(res, outcome.code, outcome);
+      await audit(auth, decision === 'approve' ? 'parent-request-approve' : 'parent-request-reject',
+        outcome.team + ':' + outcome.player_name);
       return json(res, 200, outcome);
     }
     if (data.action === 'coach') {
