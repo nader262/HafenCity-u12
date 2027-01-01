@@ -2786,7 +2786,7 @@ async function adaptiveSessionApply(data, auth, team) {
   requireHeadCoach(auth, team);
   const date = data.date;
   const today = berlinTodayIso();
-  if (!isIsoDate(date) || date < addDaysIso(today, -7) ||
+  if (!isIsoDate(date) || date < today ||
       date > addDaysIso(today, 180)) throw forbid('bad date');
   const cancelled = await cancelledSetFor(team);
   if (cancelled.has(date)) throw forbid('session cancelled');
@@ -2865,7 +2865,7 @@ async function seasonPlanSave(data, auth, team) {
 async function seasonPlanPublish(data, auth, team) {
   requireHeadCoach(auth, team);
   const date = data.date;
-  if (!isIsoDate(date)) throw forbid('bad date');
+  if (!isIsoDate(date) || date < berlinTodayIso()) throw forbid('bad date');
   const stored = await sbGet(teamKey('season_plan_v1', team));
   const weeks = stored && Array.isArray(stored.weeks) ? stored.weeks : [];
   let session = null;
