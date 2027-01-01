@@ -152,3 +152,16 @@ body.en-active{padding-bottom:92px}
 body.en-coach #bottomNav,body.en-player #bottomnav,body.en-parent #tabs{display:none!important}
 body.en-coach #refreshBtn,body.en-coach #logoutBtn{display:none!important}
 @media (prefers-reduced-motion:reduce){.en-switch i{transition:none}}
+/* Calendar-tab top strip (Kalender-Abo + DFB) and anchor offset so
+   jumped-to cards are not hidden under the sticky search box. */
+.en-calstrip{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:6px 0 14px}
+.en-calbtn{display:flex;align-items:center;gap:10px;text-align:start;cursor:pointer;
+  background:rgba(56,189,248,.12);border:1px solid rgba(125,211,252,.4);border-radius:18px;
+  padding:12px;color:#E2E8F0;font-family:inherit;margin:0;min-height:64px}
+.en-calbtn .en-ic{flex:0 0 auto;width:36px;height:36px;border-radius:11px;display:grid;
+  place-items:center;background:rgba(56,189,248,.16);border:1px solid rgba(125,211,252,.35)}
+.en-calbtn .en-ic svg{width:19px;height:19px;stroke:#7DD3FC;fill:none;stroke-width:1.8;
+  stroke-linecap:round;stroke-linejoin:round}
+.en-calbtn b{display:block;font-size:13.5px;line-height:1.25}
+.en-calbtn small{display:block;color:#B6C2D2;font-size:11.5px;line-height:1.35;margin-top:2px}
+body.en-active [id]{scroll-margin-top:92px}

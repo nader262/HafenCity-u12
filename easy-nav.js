@@ -1047,10 +1047,23 @@
   /* ---------- navigation ---------- */
   function flash(el) {
     if (!el) return;
+    /* Instant jump, then verify: a long smooth scroll from the search
+       box gets cancelled on Android when the keyboard closes and the
+       viewport resizes, landing back at the top (Nader, 2027-01-01:
+       tapping DFB returned home). Jump instantly and re-check. */
+    function jump() {
+      el.scrollIntoView({ behavior: 'auto', block: 'start' });
+    }
     setTimeout(function () {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      jump();
       el.classList.add('en-flash');
       setTimeout(function () { el.classList.remove('en-flash'); }, 1800);
+      [350, 900].forEach(function (ms) {
+        setTimeout(function () {
+          var r = el.getBoundingClientRect();
+          if (r.top < -80 || r.top > window.innerHeight - 80) jump();
+        }, ms);
+      });
     }, 60);
   }
   function scrollToSel(sel) {
@@ -1500,6 +1513,22 @@
        instead of sitting above it on every tab. */
     var push = document.getElementById('pushCardCoach');
     if (push) home.appendChild(push);
+    /* Calendar tab top strip: calendar subscription + DFB widget were
+       buried at the end of "Mehr" (Nader could not find them). */
+    var kal = main.querySelector('.tab-kalender');
+    if (kal && !document.getElementById('enCalStrip')) {
+      var dfbF = featureById('dfb'), calF = featureById('callink');
+      var strip = elFrom('<div class="en-root en-calstrip" id="enCalStrip"' + rootAttrs() + '>' +
+        (calF ? '<button type="button" class="en-calbtn" data-en-go="callink">' +
+          '<span class="en-ic">' + icon('cal') + '</span><span><b>' + esc(pick(calF.label)) +
+          '</b><small>' + esc(pick(calF.sub)) + '</small></span></button>' : '') +
+        (dfbF ? '<button type="button" class="en-calbtn" data-en-go="dfb">' +
+          '<span class="en-ic">' + icon('list') + '</span><span><b>' + esc(pick(dfbF.label)) +
+          '</b><small>' + esc(pick(dfbF.sub)) + '</small></span></button>' : '') +
+        '</div>');
+      kal.insertBefore(strip, kal.firstChild);
+      bindGo(strip);
+    }
     document.body.appendChild(elFrom(bottomNavHTML()));
     bindTabs(document.querySelector('[data-en="bottomnav"]'));
     document.body.classList.add('en-active', 'en-coach');
@@ -1628,7 +1657,7 @@
       main.insertBefore(push, main.querySelector('.tab-team'));
     }
     document.querySelectorAll('[data-en="search"], [data-en="bottomnav"], ' +
-      '.tab-easyhome, .tab-easymore, #s-easyhome, #s-easymore').forEach(function (e) { e.remove(); });
+      '.tab-easyhome, .tab-easymore, #s-easyhome, #s-easymore, #enCalStrip').forEach(function (e) { e.remove(); });
     document.querySelectorAll('#app [data-en-home]').forEach(function (e) {
       var root = e.closest('.en-root');
       if (root) root.remove();

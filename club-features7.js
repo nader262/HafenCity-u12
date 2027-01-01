@@ -122,7 +122,8 @@
   /* 1) DFB widget, two-click consent. Only the UUID is stored; the
      official script is loaded from fussball.de after the tap. */
   function dfbHTML(dfb, editable) {
-    var has = dfb && (dfb.spielplan_id || dfb.tabelle_id);
+    dfb = dfb || {};
+    var has = dfb.spielplan_id || dfb.tabelle_id;
     var h = '<div class="muted">' + esc(T('dfbHint')) + '</div>';
     if (editable && !readOnly()) {
       h += '<div class="write-only">' +
@@ -572,7 +573,10 @@
           body: JSON.stringify({ action: 'my-club' }) })
           .then(function (r) { return r.ok ? r.json() : null; })
           .then(function (d) {
-            if (!d || !d.dfb || !(d.dfb.spielplan_id || d.dfb.tabelle_id)) return;
+            /* Always render the card (with the "none yet" note when no
+               widget IDs are stored), otherwise tapping DFB in search
+               jumps to a missing anchor and lands back at the top. */
+            if (!d) return;
             if (document.getElementById('f7FamilyDfb')) return;
             var box = document.createElement('div');
             box.id = 'f7FamilyDfb';
