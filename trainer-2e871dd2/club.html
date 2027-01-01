@@ -369,7 +369,7 @@ $('createInviteBtn').onclick=async()=>{
   try{
     const d=await api('team-invite-create',{team:inviteTeam,role:$('inviteRole').value});
     lastInviteId=d.invite.id;
-    $('inviteLink').textContent=location.origin+'/club-admin.html?invite='+encodeURIComponent(d.token);
+    $('inviteLink').textContent=location.origin+'/club-admin.html#invite='+encodeURIComponent(d.token);
     $('inviteLinkBox').style.display='block';
   }catch(e){err('inviteErr','تعذّر إنشاء الدعوة: '+e.message)}
   $('createInviteBtn').disabled=false;
@@ -400,6 +400,18 @@ $('loginBtn').onclick=async()=>{
   }catch(e){err('loginErr',/wrong/.test(e.message)?'الاسم أو PIN غلط.':'تعذّر الدخول: '+e.message)}
   $('loginBtn').disabled=false;
 };
+let inviteTokenCache='';
+function readInviteToken(){
+  if(inviteTokenCache)return inviteTokenCache;
+  const fromHash=new URLSearchParams(location.hash.replace(/^#/,'')).get('invite')||'';
+  const fromQuery=new URLSearchParams(location.search).get('invite')||'';
+  inviteTokenCache=fromHash||fromQuery;
+  if(inviteTokenCache){
+    const q=new URLSearchParams(location.search);q.delete('invite');
+    history.replaceState(null,'',location.pathname+(q.toString()?'?'+q.toString():''));
+  }
+  return inviteTokenCache;
+}
 $('acceptBtn').onclick=async()=>{
   const name=$('acceptName').value.trim(),pin=$('acceptPin').value,pin2=$('acceptPin2').value;
   err('acceptErr','');
@@ -408,7 +420,7 @@ $('acceptBtn').onclick=async()=>{
   if(pin!==pin2){err('acceptErr','PIN وتأكيده مو متطابقين.');return}
   $('acceptBtn').disabled=true;
   try{
-    const inviteToken=new URLSearchParams(location.search).get('invite')||'';
+    const inviteToken=readInviteToken();
     const d=await api('team-invite-redeem',{token:inviteToken,name,pinHash:await pinHash(pin)});
     localStorage.setItem('club_coach_token',d.token);
     $('acceptCard').style.display='none';
@@ -423,7 +435,7 @@ $('acceptBtn').onclick=async()=>{
     $('acceptBtn').disabled=false;
   }
 };
-if(new URLSearchParams(location.search).get('invite'))show('accept');
+if(readInviteToken())show('accept');
 else if(token())loadAdmin();
 else show('login');
 </script><nav aria-label="التنقل" style="position:fixed;inset-inline:0;bottom:0;z-index:50;display:flex;gap:4px;padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:rgba(11,18,32,0.92);border-top:1px solid rgba(125,211,252,0.22);backdrop-filter:blur(14px)">

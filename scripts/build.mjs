@@ -10,7 +10,9 @@ const dist = join(root, 'dist');
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
-const skipTop = new Set(['dist', 'scripts', 'node_modules', '.git']);
+/* api/ stays out of the static output: serverless source must never
+   be downloadable as a static file; Vercel serves it as functions. */
+const skipTop = new Set(['dist', 'scripts', 'node_modules', '.git', 'api']);
 let copied = 0, decoded = 0;
 function walk(dir) {
   for (const name of readdirSync(dir)) {

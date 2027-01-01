@@ -343,7 +343,7 @@ $('createInviteBtn').onclick=async()=>{
   try{
     const d=await api('team-invite-create',{team:inviteTeam,role:$('inviteRole').value});
     lastInviteId=d.invite.id;
-    $('inviteLink').textContent=location.origin+'/club-admin.html?invite='+encodeURIComponent(d.token);
+    $('inviteLink').textContent=location.origin+'/club-admin.html#invite='+encodeURIComponent(d.token);
     $('inviteLinkBox').style.display='block';
   }catch(e){err('inviteErr',t('common.error',{msg:e.message}))}
   $('createInviteBtn').disabled=false;
@@ -369,6 +369,18 @@ $('loginBtn').onclick=async()=>{
   }catch(e){err('loginErr',/wrong/.test(e.message)?t('admin.loginWrong'):t('common.error',{msg:e.message}))}
   $('loginBtn').disabled=false;
 };
+let inviteTokenCache='';
+function readInviteToken(){
+  if(inviteTokenCache)return inviteTokenCache;
+  const fromHash=new URLSearchParams(location.hash.replace(/^#/,'')).get('invite')||'';
+  const fromQuery=new URLSearchParams(location.search).get('invite')||'';
+  inviteTokenCache=fromHash||fromQuery;
+  if(inviteTokenCache){
+    const q=new URLSearchParams(location.search);q.delete('invite');
+    history.replaceState(null,'',location.pathname+(q.toString()?'?'+q.toString():''));
+  }
+  return inviteTokenCache;
+}
 $('acceptBtn').onclick=async()=>{
   const name=$('acceptName').value.trim(),pin=$('acceptPin').value,pin2=$('acceptPin2').value;
   err('acceptErr','');
@@ -377,7 +389,7 @@ $('acceptBtn').onclick=async()=>{
   if(pin!==pin2){err('acceptErr',t('admin.pinMismatch'));return}
   $('acceptBtn').disabled=true;
   try{
-    const inviteToken=new URLSearchParams(location.search).get('invite')||'';
+    const inviteToken=readInviteToken();
     const d=await api('team-invite-redeem',{token:inviteToken,name,pinHash:await pinHash(pin)});
     $('acceptCard').style.display='none';
     if(d.role==='club_admin'){
@@ -400,7 +412,7 @@ document.addEventListener('hc-lang',()=>{if(state&&$('admin').classList.contains
   await HC_I18N.init({defaultLang:'de',
     onSave:code=>token()?api('lang-pref',{lang:code}):Promise.resolve()});
   HC_I18N.switcher($('langSwitch'));
-  if(new URLSearchParams(location.search).get('invite'))show('accept');
+  if(readInviteToken())show('accept');
   else if(token())loadAdmin();
   else show('login');
 })();

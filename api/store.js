@@ -57,6 +57,59 @@ function teamKey(key, team) {
   if (!team || team === DEFAULT_TEAM || SHARED_KEYS.has(k) || PERSONAL_COACH_KEYS.has(k)) return k;
   return 'team_' + team + '__' + k;
 }
+/* Owner-only key families: never readable/writable through generic
+   get/set by anyone but the owner, whatever team_ prefix is used.
+   Checks always run on the normalized base key (C1). */
+const OWNER_ONLY_PREFIXES = ['club_', 'trainer_server_pin', 'analyzer', 'prompt', 'coach_helper'];
+function isOwnerOnlyKey(key) {
+  const k = baseKey(key);
+  return OWNER_ONLY_PREFIXES.some((pre) => k.startsWith(pre));
+}
+/* Prototype-pollution guard: client-supplied object keys named
+   __proto__/constructor/prototype are dropped recursively before any
+   merge or store write (C2). */
+const DANGEROUS_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+function cleanClientValue(value, depth) {
+  depth = depth || 0;
+  if (!value || typeof value !== 'object' || depth > 14) return value;
+  if (Array.isArray(value)) return value.map((v) => cleanClientValue(v, depth + 1));
+  const out = {};
+  for (const k of Object.keys(value)) {
+    if (DANGEROUS_KEYS.has(k)) continue;
+    out[k] = cleanClientValue(value[k], depth + 1);
+  }
+  return out;
+}
+function isDangerousName(name) { return DANGEROUS_KEYS.has(String(name || '').trim()); }
+/* Per-account PIN lockout (H1): consecutive failures are counted on the
+   account record itself, so guessing is locked per account, not only
+   per IP. 5 failures lock the account for 15 minutes; a success
+   clears the counter. */
+const PIN_MAX_FAILS = 5;
+const PIN_LOCK_MS = 15 * 60 * 1000;
+function pinLocked(rec) {
+  return !!(rec && rec.locked_until && Date.parse(rec.locked_until) > Date.now());
+}
+function pinFail(rec) {
+  if (!rec) return;
+  rec.fail_count = (Number(rec.fail_count) || 0) + 1;
+  if (rec.fail_count >= PIN_MAX_FAILS) {
+    rec.locked_until = new Date(Date.now() + PIN_LOCK_MS).toISOString();
+    rec.fail_count = 0;
+  }
+}
+function pinOk(rec) {
+  if (rec && (rec.fail_count || rec.locked_until)) {
+    delete rec.fail_count; delete rec.locked_until; return true;
+  }
+  return false;
+}
+async function teamIsActive(team) {
+  if (!team || team === DEFAULT_TEAM) return true;
+  const teams = await clubTeams();
+  const row = teams.find((t) => t.slug === team);
+  return !!row && row.active !== false;
+}
 function isClubAdmin(auth) {
   return !!(auth && (auth.role === 'club_admin' ||
     (Array.isArray(auth.roles) && auth.roles.includes('club_admin'))));
@@ -88,10 +141,24 @@ async function revalidateAuth(auth) {
     if (!acc || acc.active === false || accountSv(acc) !== (Number(auth.sv) || 0)) return null;
     return auth;
   }
+  if (auth.role === 'kid') {
+    /* Player sessions die on delete/deactivate/move/PIN change (sv
+       bump) and when his team is disabled (H2). */
+    const reg = await loadPlayerRegistry();
+    const player = reg.players.find((x) =>
+      (auth.player_id && x.id === auth.player_id) ||
+      (!auth.player_id && auth.login && x.login === auth.login));
+    if (!player || player.active === false || isPending(player)) return null;
+    if (player.team !== (auth.team || DEFAULT_TEAM)) return null;
+    if ((Number(player.session_version) || 0) !== (Number(auth.sv) || 0)) return null;
+    if (!(await teamIsActive(player.team))) return null;
+    return auth;
+  }
   if ((auth.role === 'coach' || auth.role === 'assistant_coach') && auth.name && auth.name !== 'Trainer') {
     const coaches = (await sbGet('club_coaches_v1')) || {};
     const acc = coaches[auth.name];
     if (!acc || acc.active === false) return null;
+    if (!(await teamIsActive(acc.team))) return null;
     if (isPreview(auth)) {
       /* Owner preview stays bound to the coach's current team/role. */
       if (acc.team !== auth.team || acc.role !== (auth.roles || [])[0]) return null;
@@ -325,13 +392,18 @@ function filterForKid(key, value, name, auth) {
   }
   return value;
 }
-function canRead(key, auth, parentId) {
+function canRead(rawKey, auth, parentId) {
+  const key = baseKey(rawKey);
   if (key.startsWith('recipe_') || key.startsWith('club_')) return false;
+  if (isOwnerOnlyKey(key)) return isNader(auth);
+  if (key === 'kid_accounts') {
+    return !!(auth && (auth.role === 'coach' || auth.role === 'kid' || isClubAdmin(auth)));
+  }
   /* Player evaluations are served only through player-development
      (team-checked, assistant excluded), never via generic get. */
   if (key === 'player_evaluations_v1') return false;
   if (PERSONAL_COACH_KEYS.has(key)) return isNader(auth);
-  if (PUBLIC_KEYS.has(key) || key === 'kid_accounts') return true;
+  if (PUBLIC_KEYS.has(key)) return true;
   if (key === 'spiel_klug_parents' && parentId) return true;
   if (!auth) return false;
   if (auth.role === 'assistant_coach') return !ASSISTANT_BLOCKED.has(key);
@@ -370,14 +442,19 @@ async function rosterForTeam(team, rawEntries) {
 }
 async function handleGet(keys, auth, parentId, team) {
   const rows = [];
-  for (const key of keys) {
-    if (!/^[a-z0-9_]+$/i.test(key) || !canRead(key, auth, parentId)) {
+  for (const rawKey of keys) {
+    const key = baseKey(rawKey);
+    if (!/^[a-z0-9_]+$/i.test(rawKey) || !canRead(key, auth, parentId)) {
       const e = new Error('forbidden'); e.code = 403; throw e;
     }
     const row = await sbGetRaw(teamKey(key, team));
     if (!row) {
       if (key === 'team_roster') {
-        rows.push({ key, value: await rosterForTeam(team, []), updated_at: null });
+        let roster = await rosterForTeam(team, []);
+        if (!auth || auth.role === 'kid') {
+          roster = roster.map((e) => ({ name: e.name, position: e.position, foot: e.foot }));
+        }
+        rows.push({ key, value: roster, updated_at: null });
       }
       continue;
     }
@@ -389,14 +466,26 @@ async function handleGet(keys, auth, parentId, team) {
         raw = await syncRosterPlayers(team, raw);
       }
       value = await rosterForTeam(team, raw);
+      /* Visitors/kids get names only: no player ids or login names
+         (H3). Coach/assistant/admin keep the full roster. */
+      if (!auth || auth.role === 'kid') {
+        value = value.map((e) => ({ name: e.name, position: e.position, foot: e.foot }));
+      }
     }
-    if (key === 'spiel_klug_parents' && parentId && (!auth || auth.role !== 'coach')) {
-      value = (Array.isArray(value) ? value : []).filter((e) => e && e.id === parentId &&
-        Date.now() - (Date.parse(e.at) || 0) < PARENT_TTL_MS);
+    if (key === 'kid_accounts') {
+      /* PIN hashes never leave the server, for anyone (C3): every
+         reader gets registered flags only. */
+      value = filterForKid(key, value, auth && auth.name, auth);
+    } else if (key === 'spiel_klug_parents' &&
+        !(auth && (auth.role === 'coach' || isClubAdmin(auth)))) {
+      /* Always filtered (H7): a caller sees only his own parent entry,
+         and only while it is fresh. No parentId = empty. */
+      value = parentId
+        ? (Array.isArray(value) ? value : []).filter((e) => e && e.id === parentId &&
+            Date.now() - (Date.parse(e.at) || 0) < PARENT_TTL_MS)
+        : [];
     } else if (auth && auth.role === 'kid') {
       value = filterForKid(key, value, auth.name, auth);
-    } else if (!auth && key === 'kid_accounts') {
-      value = filterForKid(key, value, null);
     }
     rows.push({ key, value, updated_at: row.updated_at });
   }
@@ -600,6 +689,7 @@ async function syncRosterPlayers(team, entries) {
          omits them; only coach-added entries deactivate by omission. */
       if (!used.has(x.id) && x.active && !isPending(x) && x.status !== 'approved' && x.name !== 'Trainer (Test)') {
         x.active = false;
+        x.session_version = (Number(x.session_version) || 0) + 1;
         if (!reg.reserved.includes(x.login)) reg.reserved.push(x.login);
       }
     }
@@ -620,13 +710,18 @@ async function playerByLogin(login) {
 }
 function kidToken(player) {
   return sign({ role: 'kid', name: player.name, player_id: player.id, login: player.login,
-    team: player.team, teams: [player.team], exp: Date.now() + 180 * 24 * 3600 * 1000 });
+    team: player.team, teams: [player.team], sv: Number(player.session_version) || 0,
+    exp: Date.now() + 180 * 24 * 3600 * 1000 });
 }
 
 async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
-  for (const row of rowsIn) {
-    const key = String(row.key || '');
-    if (!/^[a-z0-9_]+$/i.test(key) || key.startsWith('recipe_') || key.startsWith('club_') || key === 'player_evaluations_v1') {
+  for (const rowIn of rowsIn) {
+    const rawKey = String(rowIn.key || '');
+    const key = baseKey(rawKey);
+    const row = { key, value: cleanClientValue(rowIn.value) };
+    if (!/^[a-z0-9_]+$/i.test(rawKey) || key.startsWith('recipe_') || key.startsWith('club_') ||
+        key === 'player_evaluations_v1' || key === 'kid_accounts' ||
+        (isOwnerOnlyKey(key) && !isNader(auth))) {
       const e = new Error('forbidden'); e.code = 403; throw e;
     }
     if (JSON.stringify(row.value).length > 900000) { const e = new Error('too big'); e.code = 413; throw e; }
@@ -689,6 +784,21 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
       const pts = Number(v.total != null ? v.total : (v.points != null ? v.points : v.pts));
       const prevPts = prev ? Number(prev.total != null ? prev.total : (prev.points != null ? prev.points : prev.pts)) : 0;
       if (isFinite(pts) && isFinite(prevPts) && pts < prevPts) { const e = new Error('score decrease'); e.code = 403; throw e; }
+      /* Reasonable ceiling (H7): 1000 questions, points once each;
+         20000 is twice the theoretical maximum. Topic counters and
+         the answers map are capped the same way. */
+      if (!isFinite(pts) || pts < 0 || pts > 20000) { const e = new Error('score cap'); e.code = 403; throw e; }
+      for (const field of ['topicCorrect', 'topicWrong']) {
+        const counters = v[field];
+        if (counters && typeof counters === 'object') {
+          for (const t of Object.keys(counters)) {
+            const n = Number(counters[t]);
+            if (!isFinite(n) || n < 0 || n > 1000) { const e = new Error('score cap'); e.code = 403; throw e; }
+          }
+        }
+      }
+      if (v.answers && typeof v.answers === 'object' &&
+          Object.keys(v.answers).length > 1000) { const e = new Error('score cap'); e.code = 403; throw e; }
       await sbSet(skey, row.value);
       if (isFinite(pts) && pts > prevPts && (prevPts === 0 || pts - prevPts >= 30)) {
         queueCoachEvent('game', 'score-' + slug(name) + '-' + pts, name);
@@ -712,6 +822,7 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
     if (key === 'kid_feedback') {
       const existing = (await sbGet(skey)) || {};
       for (const iso of Object.keys(row.value || {})) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) continue;
         const src = row.value[iso] || {};
         const fk = [name, auth.login, auth.player_id].find((x) => x && src[x]);
         if (fk) {
@@ -734,7 +845,8 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
             /* Other boys get the challenge push; sender excluded server-side.
                Only the authenticated writer's name is trusted as sender. */
             queueKidEvent('challenge', 'challenge-' + e.id,
-              { from: name, round: Number(e.round) || null });
+              { from: name, from_login: auth.login || null, team,
+                round: Number(e.round) || null });
           }
         }
       } else if (['spiel_klug_race','spiel_klug_secret','spiel_klug_star','spiel_klug_tournament'].includes(key)) {
@@ -808,7 +920,7 @@ function teamFilter(team, hasCol) {
   return team === DEFAULT_TEAM ? '&or=(team_id.eq.' + DEFAULT_TEAM + ',team_id.is.null)'
     : '&team_id=eq.' + encodeURIComponent(team);
 }
-async function handleTable(data, auth, ip, team) {
+async function handleTable(data, auth, ip, team, adminEdit) {
   const action = data.action;
   const tableOf = { 'next-drill': 'video_drills', 'coach-drill-next': 'video_drills',
     'next-plan': 'training_sessions', 'coach-plan-publish': 'training_sessions',
@@ -865,6 +977,11 @@ async function handleTable(data, auth, ip, team) {
      is the head coach's alone. */
   if (auth.role === 'assistant_coach' && (action === 'coach-plan-publish' || action === 'coach-drill-next'))
     throw forbid('assistant read-only');
+  /* Club admin publishing a plan / marking a drill for a team that is
+     not his own needs the explicit adminEdit flag, and is audited (H6). */
+  const adminOutside = isClubAdmin(auth) && !authTeams(auth).includes(team) &&
+    (action === 'coach-plan-publish' || action === 'coach-drill-next');
+  if (adminOutside && !adminEdit) throw forbid('admin edit needs explicit flag');
   if (action === 'coach-rsvps') {
     const date = isIsoDate(data.date) ? '&session_date=eq.' + data.date : '';
     return sbTable('rsvps?select=player_name,session_date,status,note,created_at' + date + tf +
@@ -887,6 +1004,7 @@ async function handleTable(data, auth, ip, team) {
       await sbTable('video_drills?id=eq.' + data.id, { method: 'PATCH',
         body: { is_next: true, next_session_date: isIsoDate(data.date) && !CANCELLED_SESSIONS.has(data.date) ? data.date : '2027-01-05' } });
     }
+    if (adminOutside) await audit(auth, 'admin-edit-drill-next', team + ':' + String(data.id || ''));
     return null;
   }
   if (action === 'coach-plan-publish') {
@@ -896,7 +1014,8 @@ async function handleTable(data, auth, ip, team) {
       { method: 'POST', prefer: 'resolution=merge-duplicates,return=minimal',
       body: [Object.assign(hasCol ? { team_id: team } : {}, {
       session_date: row.session_date, title: String(row.title || '').slice(0, 200),
-      plan: row.plan || {}, updated_at: new Date().toISOString() })] });
+      plan: cleanClientValue(row.plan || {}), updated_at: new Date().toISOString() })] });
+    if (adminOutside) await audit(auth, 'admin-edit-plan-publish', team + ':' + row.session_date);
     return null;
   }
   throw forbid('unknown table action');
@@ -2323,7 +2442,8 @@ function validLang(v) {
 async function setLangPref(auth, lang) {
   if (!auth) throw forbid('auth');
   if (isNader(auth)) {
-    const rec = (await sbGet('trainer_server_pin_v1')) || {};
+    const rec = await sbGet('trainer_server_pin_v1');
+    if (!rec || !rec.hash) throw forbid('forbidden');
     rec.lang = lang; await sbSet('trainer_server_pin_v1', rec); return;
   }
   if (auth.role === 'club_admin') {
@@ -2382,13 +2502,28 @@ module.exports = async (req, res) => {
         const reg = await ensureU12Players();
         player = reg.players.find((x) => x.team === DEFAULT_TEAM && x.name === name && !isPending(x));
       }
+      if (!player) return json(res, 401, { error: 'wrong pin' });
+      /* Disabled player or disabled team: no login by name or login
+         name, no registration (H2). */
+      if (!isPending(player) && player.active === false) return json(res, 401, { error: 'wrong pin' });
+      if (!(await teamIsActive(player.team))) return json(res, 403, { error: 'forbidden' });
+      if (pinLocked(player)) return json(res, 429, { error: 'locked' });
+      const savePlayerLock = async (failed) => {
+        const regL = await loadPlayerRegistry();
+        const rec = regL.players.find((x) => x.id === player.id);
+        if (!rec) return;
+        if (failed) { pinFail(rec); await sbSet('club_players_v1', regL); }
+        else if (pinOk(rec)) await sbSet('club_players_v1', regL);
+      };
       /* Pending self-signup: no session and no data before his own
          coach approves, even with the correct login name + PIN. The
          pending answer goes only to whoever proves the PIN. */
       if (isPending(player)) {
         if (player.pin_hash && player.pin_hash === pinHash(player.name, pin)) {
+          await savePlayerLock(false);
           return json(res, 403, { error: 'pending', pending: true, name: player.name, team: player.team });
         }
+        await savePlayerLock(true);
         return json(res, 401, { error: 'wrong pin' });
       }
       const accKey = teamKey('kid_accounts', player.team);
@@ -2396,7 +2531,11 @@ module.exports = async (req, res) => {
       const isRegister = data.action === 'register' || data.action === 'kid-register';
       if (!isRegister) {
         const acc = accountEntryFor(player, accounts);
-        if (!acc || acc.pin_hash !== pinHash(player.name, pin)) return json(res, 401, { error: 'wrong pin' });
+        if (!acc || acc.pin_hash !== pinHash(player.name, pin)) {
+          await savePlayerLock(true);
+          return json(res, 401, { error: 'wrong pin' });
+        }
+        await savePlayerLock(false);
       } else {
         if (accountEntryFor(player, accounts)) return json(res, 409, { error: 'exists' });
         const regNow2 = await loadPlayerRegistry();
@@ -2415,6 +2554,7 @@ module.exports = async (req, res) => {
       const tokenPayload = { role: 'kid', name: player.name, player_id: player.id,
         login: player.login, team: player.team, teams: [player.team],
         rsvp_name: dup ? player.name + ' (' + player.login + ')' : player.name,
+        sv: Number(player.session_version) || 0,
         exp: Date.now() + 180 * 24 * 3600 * 1000 };
       const kidAcc = accountEntryFor(player, accounts);
       return json(res, 200, { ok: true, name: player.name, login: player.login,
@@ -2422,13 +2562,18 @@ module.exports = async (req, res) => {
         token: sign(tokenPayload) });
     }
     if (data.action === 'player-logins') {
-      /* Public U12 name picker enrichment: display name + login name +
-         registered flag only, never hashes. */
+      /* Public U12 name picker enrichment: display name + login name
+         only for visitors (H3: no player id, no registered flag,
+         never hashes). Coach/admin keep id + registered. */
+      if (rateLimited(ip, 'player-logins', 30)) return json(res, 429, { error: 'rate' });
       const reg = await ensureU12Players();
-      const accounts = (await sbGet('kid_accounts')) || {};
+      const staff = !!(auth && (auth.role === 'coach' || auth.role === 'assistant_coach' || isClubAdmin(auth)));
+      const accounts = staff ? ((await sbGet('kid_accounts')) || {}) : {};
       return json(res, 200, { ok: true, players: reg.players
         .filter((x) => x.team === DEFAULT_TEAM && x.active !== false && !isPending(x))
-        .map((x) => ({ id: x.id, name: x.name, login: x.login, registered: !!accountEntryFor(x, accounts) })) });
+        .map((x) => staff
+          ? { id: x.id, name: x.name, login: x.login, registered: !!accountEntryFor(x, accounts) }
+          : { name: x.name, login: x.login }) });
     }
     if (data.action === 'team-players') {
       if (!auth || (auth.role !== 'coach' && auth.role !== 'assistant_coach' && !isClubAdmin(auth)))
@@ -2534,17 +2679,22 @@ module.exports = async (req, res) => {
         player = await playerByLogin(data.login);
         const pin = String(data.pin || '');
         if (!player || !/^\d{4}$/.test(pin)) return json(res, 401, { error: 'wrong pin' });
+        if (pinLocked(player)) return json(res, 429, { error: 'locked' });
+        let pinGood = false;
         if (isPending(player)) {
-          if (!player.pin_hash || player.pin_hash !== pinHash(player.name, pin)) {
-            return json(res, 401, { error: 'wrong pin' });
-          }
+          pinGood = !!(player.pin_hash && player.pin_hash === pinHash(player.name, pin));
         } else {
           const accounts = (await sbGet(teamKey('kid_accounts', player.team))) || {};
           const acc = accountEntryFor(player, accounts);
-          if (!acc || acc.pin_hash !== pinHash(player.name, pin)) {
-            return json(res, 401, { error: 'wrong pin' });
-          }
+          pinGood = !!(acc && acc.pin_hash === pinHash(player.name, pin));
         }
+        const regL = await loadPlayerRegistry();
+        const recL = regL.players.find((x) => x.id === player.id);
+        if (recL) {
+          if (!pinGood) { pinFail(recL); await sbSet('club_players_v1', regL); }
+          else if (pinOk(recL)) await sbSet('club_players_v1', regL);
+        }
+        if (!pinGood) return json(res, 401, { error: 'wrong pin' });
       }
       if (isPending(player) &&
           Date.now() - (Date.parse(player.requested_at || player.created_at || '') || 0) > PENDING_TTL_MS) {
@@ -2646,9 +2796,17 @@ module.exports = async (req, res) => {
       if (!/^[a-f0-9]{64}$/.test(hash)) return json(res, 400, { error: 'bad hash' });
       const stored = await sbGet('trainer_server_pin_v1');
       if (!stored || !stored.hash) {
-        /* trust-on-first-use: coach link is unlisted; first coach device claims */
-        await sbSet('trainer_server_pin_v1', { hash, claimed_at: new Date().toISOString() });
-      } else if (stored.hash !== hash) return json(res, 401, { error: 'wrong coach pin' });
+        /* Fail closed (C5): no trust-on-first-use claim of the owner
+           account. A missing PIN record is a setup error, never an
+           invitation for the first caller to become owner. */
+        return json(res, 503, { error: 'owner not configured' });
+      }
+      if (pinLocked(stored)) return json(res, 429, { error: 'locked' });
+      if (stored.hash !== hash) {
+        pinFail(stored); await sbSet('trainer_server_pin_v1', stored);
+        return json(res, 401, { error: 'wrong coach pin' });
+      }
+      if (pinOk(stored)) await sbSet('trainer_server_pin_v1', stored);
       await migrateEncrypted();
       /* Phase-1 dual-run: first coach login registers the first team in
          teams/team_members (idempotent, invisible to kids/parents). */
@@ -2673,6 +2831,7 @@ module.exports = async (req, res) => {
       if (!/^[a-f0-9]{64}$/.test(hash)) return json(res, 400, { error: 'bad hash' });
       const prevPin = await sbGet('trainer_server_pin_v1');
       await sbSet('trainer_server_pin_v1', { hash, changed_at: new Date().toISOString(),
+        lang: (prevPin && prevPin.lang) || null,
         session_version: accountSv(prevPin) + 1 });
       await audit(auth, 'owner-pin-change', null);
       return json(res, 200, { ok: true });
@@ -2702,6 +2861,7 @@ module.exports = async (req, res) => {
       }
       const prevPin = await sbGet('trainer_server_pin_v1');
       await sbSet('trainer_server_pin_v1', { hash, changed_at: new Date().toISOString(),
+        lang: (prevPin && prevPin.lang) || null,
         session_version: accountSv(prevPin) + 1 });
       const code = await issueRecoveryCode();
       await audit({ name: 'recovery', role: 'owner' }, 'owner-password-reset', null);
@@ -2709,6 +2869,8 @@ module.exports = async (req, res) => {
     }
     if (data.action === 'get') {
       const keys = Array.isArray(data.keys) ? data.keys.map(String).slice(0, 40) : [];
+      if (!auth && keys.some((k) => baseKey(k) === 'team_roster') &&
+          rateLimited(ip, 'team-roster', 60)) return json(res, 429, { error: 'rate' });
       const team = resolveTeam(auth, data.team);
       return json(res, 200, { rows: await handleGet(keys, auth, data.parentId ? String(data.parentId) : null, team) });
     }
@@ -2716,7 +2878,7 @@ module.exports = async (req, res) => {
       const prefix = String(data.prefix || '');
       if (!auth) return json(res, 401, { error: 'auth' });
       const team = resolveTeam(auth, data.team);
-      if (prefix.startsWith('club_')) return json(res, 403, { error: 'forbidden' });
+      if (isOwnerOnlyKey(prefix) || baseKey(prefix).startsWith('club_')) return json(res, 403, { error: 'forbidden' });
       if (prefix === 'spiel_klug_score_') return json(res, 200, { rows: await sbLike(teamKey(prefix, team)) });
       if (prefix === 'spiel_klug_' && auth.role === 'coach') return json(res, 200, { rows: await sbLike(teamKey(prefix, team)) });
       return json(res, 403, { error: 'forbidden prefix' });
@@ -2736,7 +2898,7 @@ module.exports = async (req, res) => {
     }
     if (['next-drill','next-plan','my-rsvps','rsvp-insert','coach-rsvps','coach-drills',
          'coach-drill-next','coach-plan-publish'].includes(data.action)) {
-      const rows = await handleTable(data, auth, ip, resolveTeam(auth, data.team));
+      const rows = await handleTable(data, auth, ip, resolveTeam(auth, data.team), data.adminEdit === true);
       await flushCoachEvents(req);
       return json(res, 200, { ok: true, rows: rows });
     }
@@ -2780,6 +2942,11 @@ module.exports = async (req, res) => {
       }
       const team = resolveTeam(auth, data.team);
       const role = data.role === 'assistant_coach' ? 'assistant_coach' : 'head_coach';
+      /* A head coach may invite an assistant for his own team only;
+         creating another head coach needs club admin / owner (H6). */
+      if (role === 'head_coach' && !isClubAdmin(auth)) {
+        return json(res, 403, { error: 'head coach invite needs club admin' });
+      }
       const token = crypto.randomBytes(24).toString('base64url');
       const invite = { id: 'inv' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
         token_hash: crypto.createHash('sha256').update(token).digest('hex'),
@@ -2796,7 +2963,7 @@ module.exports = async (req, res) => {
       if (rateLimited(ip, 'invite', 20)) return json(res, 429, { error: 'rate' });
       const name = String(data.name || '').trim().slice(0, 80);
       const hash = String(data.pinHash || '');
-      if (!name || !/^[a-f0-9]{64}$/.test(hash)) return json(res, 400, { error: 'bad redeem' });
+      if (!name || isDangerousName(name) || !/^[a-f0-9]{64}$/.test(hash)) return json(res, 400, { error: 'bad redeem' });
       const tokenHash = crypto.createHash('sha256').update(String(data.token || '')).digest('hex');
       const invites = (await sbGet('club_invites_v1')) || [];
       const invite = invites.find((i) => i.token_hash === tokenHash && !i.used_at && !i.revoked &&
@@ -2810,7 +2977,7 @@ module.exports = async (req, res) => {
         invite.used_at = new Date().toISOString(); invite.used_by = name;
         await sbSet('club_invites_v1', invites);
         await audit({ name, role: 'club_admin' }, 'admin-account-created', name);
-        return json(res, 200, { ok: true, name, role: 'club_admin', lang: acc.lang || null,
+        return json(res, 200, { ok: true, name, role: 'club_admin', lang: null,
           token: sign({ role: 'club_admin', name, team: null, teams: [], roles: ['club_admin'], sv: 0,
             exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
       }
@@ -2849,7 +3016,12 @@ module.exports = async (req, res) => {
               norm(n).startsWith(q + ' ') && a.pin_hash === hash && a.active !== false);
         if (pool.length === 1) { name = pool[0][0]; acc = pool[0][1]; }
       }
-      if (!acc || acc.pin_hash !== hash || acc.active === false) return json(res, 401, { error: 'wrong pin' });
+      if (acc && pinLocked(acc)) return json(res, 429, { error: 'locked' });
+      if (!acc || acc.pin_hash !== hash || acc.active === false) {
+        if (acc && acc.active !== false) { pinFail(acc); await sbSet('club_coaches_v1', coaches); }
+        return json(res, 401, { error: 'wrong pin' });
+      }
+      if (pinOk(acc)) await sbSet('club_coaches_v1', coaches);
       const registry = (await sbGet('club_teams_v1')) || [];
       const teamRow = registry.find((t) => t.slug === acc.team);
       if (teamRow && teamRow.active === false) return json(res, 403, { error: 'forbidden' });
@@ -2876,8 +3048,13 @@ module.exports = async (req, res) => {
               norm(n).startsWith(q + ' ') && a.pin_hash === hash && a.active !== false);
         if (pool.length === 1) { name = pool[0][0]; acc = pool[0][1]; }
       }
-      if (!acc || acc.pin_hash !== hash || acc.active === false) return json(res, 401, { error: 'wrong pin' });
-      return json(res, 200, { ok: true, name, role: 'club_admin',
+      if (acc && pinLocked(acc)) return json(res, 429, { error: 'locked' });
+      if (!acc || acc.pin_hash !== hash || acc.active === false) {
+        if (acc && acc.active !== false) { pinFail(acc); await sbSet('club_admins_v1', admins); }
+        return json(res, 401, { error: 'wrong pin' });
+      }
+      if (pinOk(acc)) await sbSet('club_admins_v1', admins);
+      return json(res, 200, { ok: true, name, role: 'club_admin', lang: acc.lang || null,
         token: sign({ role: 'club_admin', name, team: null, teams: [], roles: ['club_admin'], sv: accountSv(acc),
           exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
     }
@@ -3078,7 +3255,7 @@ module.exports = async (req, res) => {
       const teamName = String(data.team_name || '').trim().slice(0, 80);
       const ageGroup = String(data.age_group || '').trim().slice(0, 30);
       const hash = String(data.pinHash || '');
-      if (coachName.length < 2 || teamName.length < 2 || !ageGroup || !/^[a-f0-9]{64}$/.test(hash))
+      if (coachName.length < 2 || isDangerousName(coachName) || teamName.length < 2 || !ageGroup || !/^[a-f0-9]{64}$/.test(hash))
         return json(res, 400, { error: 'bad signup' });
       const requests = (await sbGet('club_signup_requests_v1')) || [];
       const pending = requests.filter((r) => r.status === 'pending');
@@ -3271,7 +3448,7 @@ module.exports = async (req, res) => {
         .filter((r) => r.status === 'pending');
       if (data.action === 'club-badges-seen') {
         const seen = (await sbGet('club_admin_seen_v1')) || {};
-        seen[auth.name || 'admin'] = new Date().toISOString();
+        if (!isDangerousName(auth.name)) seen[auth.name || 'admin'] = new Date().toISOString();
         await sbSet('club_admin_seen_v1', seen);
         return json(res, 200, { ok: true, seen: true });
       }

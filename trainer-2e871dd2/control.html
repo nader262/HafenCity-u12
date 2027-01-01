@@ -400,7 +400,7 @@ $('adminInviteBtn').onclick=async()=>{
   try{
     const d=await api('owner-admin-invite-create');
     lastAdminInviteId=d.invite.id;
-    $('adminInviteLink').textContent=location.origin+'/club-admin.html?invite='+encodeURIComponent(d.token);
+    $('adminInviteLink').textContent=location.origin+'/club-admin.html#invite='+encodeURIComponent(d.token);
     $('adminInviteBox').style.display='block';
   }catch(e){err('mainErr','تعذّر إنشاء الدعوة: '+e.message)}
   $('adminInviteBtn').disabled=false;
