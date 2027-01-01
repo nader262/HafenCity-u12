@@ -3873,6 +3873,34 @@ async function handleTestCleanup(data, ip) {
       JSON.stringify(done).slice(0, 190));
     return { ok: true, done, counts_before: st.counts };
   }
+  if (mode === 'ref-inspect') {
+    const st = await tcState();
+    const out = {};
+    const walk = (v, path, acc) => {
+      if (typeof v === 'string') {
+        for (const n of st.needles) {
+          if (n && v.includes(String(n))) {
+            acc.push({ path, needle: String(n), exact: v === String(n),
+              len: v.length });
+          }
+        }
+        return;
+      }
+      if (Array.isArray(v)) { v.forEach((x, i) => walk(x, path + '[' + i + ']', acc)); return; }
+      if (v && typeof v === 'object') {
+        for (const k of Object.keys(v)) {
+          if (st.needles.has(k)) acc.push({ path: path + '.' + k, needle: k, exact: true, len: k.length });
+          walk(v[k], path + '.' + k, acc);
+        }
+      }
+    };
+    for (const k of Object.keys(st.refHits)) {
+      const acc = [];
+      walk(await sbGet(k), k, acc);
+      out[k] = acc;
+    }
+    return { ok: true, refs: out };
+  }
   throw forbid('bad mode');
 }
 
