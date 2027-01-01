@@ -88,6 +88,10 @@ async function teamIsActivePush(team) {
    (team_<slug>__<key>, same scheme as api/store.js) and its own
    calendar/plans for time and place; nothing is borrowed from U12. */
 const DEFAULT_TEAM = 'u12';
+/* Home-team identity is the team id ONLY: another team in the same
+   age group (a second U12) never inherits Nader's name, brand or
+   Tue/Thu rhythm. age_group never decides identity here. */
+function isHomeTeam(team) { return team === DEFAULT_TEAM; }
 function validTeamSlug(team) { return /^[a-z0-9][a-z0-9-]{0,39}$/.test(String(team || '')); }
 function teamKeyPush(key, team) {
   return (!team || team === DEFAULT_TEAM) ? key : 'team_' + team + '__' + key;
@@ -110,7 +114,7 @@ function ageNumberPush(text) {
   return null;
 }
 function isYoungRowPush(row) {
-  if (!row || row.slug === DEFAULT_TEAM) return false;
+  if (!row || isHomeTeam(row.slug)) return false;
   const n = ageNumberPush(row.age_group);
   if (n !== null) return n <= 10;
   const m = ageNumberPush(row.name);
@@ -124,12 +128,12 @@ async function teamRowPush(team) {
 /* Display label in notification titles. U12 keeps the exact legacy
    brand; other teams carry their own registered name. */
 function teamLabel(row, team) {
-  if (!team || team === DEFAULT_TEAM) return 'HafenCity U12';
+  if (!team || isHomeTeam(team)) return 'HafenCity U12';
   const name = String((row && row.name) || team).trim().slice(0, 60);
   return 'HafenCity ' + name;
 }
 async function headCoachName(team) {
-  if (!team || team === DEFAULT_TEAM) return 'Nader';
+  if (!team || isHomeTeam(team)) return 'Nader';
   try {
     const coaches = (await sbGet('club_coaches_v1')) || {};
     const hit = Object.entries(coaches).find(([, a]) => a && a.team === team &&
@@ -302,7 +306,8 @@ async function sbGet(key) {
   }
   return value;
 }
-const ENCRYPTED_KEYS = new Set([HELPER_KEY, 'coach_notify_v1', 'kid_notify_v1']);
+const ENCRYPTED_KEYS = new Set([HELPER_KEY, 'coach_notify_v1', 'kid_notify_v1',
+  'club_backup_status_v1']);
 function encryptValue(value) {
   const secret = crypto.createHash('sha256')
     .update('u12-store-v1:' + (process.env.STORE_SECRET || process.env.VAPID_PRIVATE_KEY || '') +
@@ -396,14 +401,14 @@ function vapidHeader(endpoint) {
   const sig = crypto.sign('sha256', Buffer.from(head + '.' + body), { key, dsaEncoding: 'ieee-p1363' });
   return 'vapid t=' + head + '.' + body + '.' + b64u(sig) + ', k=' + process.env.VAPID_PUBLIC_KEY;
 }
-async function sendOne(sub, payload, topic, urgency) {
+async function sendOne(sub, payload, topic, urgency, ttlSeconds) {
   const r = await fetch(sub.endpoint, {
     method: 'POST',
     headers: {
       Authorization: vapidHeader(sub.endpoint),
       'Content-Encoding': 'aes128gcm',
       'Content-Type': 'application/octet-stream',
-      TTL: '86400', Urgency: urgency || 'high', Topic: topic
+      TTL: String(ttlSeconds || 86400), Urgency: urgency || 'high', Topic: topic
     },
     body: encryptPayload(sub, payload)
   });
@@ -431,7 +436,8 @@ const COACH_TITLE_AR = {
   rsvp: 'رد حضور جديد',
   game: 'نشاط بلعبة التكتيك',
   test: 'اختبار إشعارات المدرب',
-  'player-request': 'طلب حساب لاعب جديد'
+  'player-request': 'طلب حساب لاعب جديد',
+  'backup-failed': 'فشلت النسخة الاحتياطية اليومية'
 };
 const COACH_TEXT_AR = {
   message: 'أحد لاعبي فريقك بعتلك رسالة. افتح تطبيق المدرب لقراءتها.',
@@ -439,7 +445,8 @@ const COACH_TEXT_AR = {
   rsvp: 'أحد لاعبي فريقك رد على حضور التمرين الجاي.',
   game: 'أحد لاعبي فريقك لعب بلعبة التكتيك Spiel klug.',
   test: 'هاد إشعار اختبار طلبتو أنت من تطبيق المدرب، والإشعارات شغالة.',
-  'player-request': 'في لاعب عمل بروفايل وبانتظار قبولك. افتح تطبيق المدرب لقبول الطلب أو رفضه.'
+  'player-request': 'في لاعب عمل بروفايل وبانتظار قبولك. افتح تطبيق المدرب لقبول الطلب أو رفضه.',
+  'backup-failed': 'النسخة الاحتياطية اليومية للنادي فشلت اليوم. افتح حالة النسخ الاحتياطي لتشوف آخر نسخة ناجحة والخطأ.'
 };
 const COACH_TITLE_DE = {
   message: 'Neue Nachricht an den Trainer',
@@ -447,7 +454,8 @@ const COACH_TITLE_DE = {
   rsvp: 'Neue Rückmeldung zum Training',
   game: 'Aktivität in Spiel klug',
   test: 'Test der Trainer-Benachrichtigungen',
-  'player-request': 'Neuer Spieler-Account wartet'
+  'player-request': 'Neuer Spieler-Account wartet',
+  'backup-failed': 'Tägliches Backup fehlgeschlagen'
 };
 const COACH_TEXT_DE = {
   message: 'Ein Spieler deines Teams hat dir geschrieben. Öffne die Trainer-App zum Lesen.',
@@ -455,9 +463,10 @@ const COACH_TEXT_DE = {
   rsvp: 'Ein Spieler deines Teams hat zum nächsten Training geantwortet.',
   game: 'Ein Spieler deines Teams hat Spiel klug gespielt.',
   test: 'Das ist eine Test-Benachrichtigung aus deiner Trainer-App. Benachrichtigungen funktionieren.',
-  'player-request': 'Ein Spieler hat ein Profil erstellt und wartet auf deine Freigabe in der Trainer-App.'
+  'player-request': 'Ein Spieler hat ein Profil erstellt und wartet auf deine Freigabe in der Trainer-App.',
+  'backup-failed': 'Das tägliche Club-Backup ist heute fehlgeschlagen. Bitte den Backup-Status prüfen.'
 };
-const COACH_THROTTLE_MS = { message: 2 * 60000, feedback: 10 * 60000, rsvp: 0, game: 6 * 3600000, test: 60000, 'player-request': 0 };
+const COACH_THROTTLE_MS = { message: 2 * 60000, feedback: 10 * 60000, rsvp: 0, game: 6 * 3600000, test: 60000, 'player-request': 0, 'backup-failed': 24 * 3600000 };
 function coachNotification(type, detail, ctx) {
   const team = (ctx && ctx.team) || DEFAULT_TEAM;
   const label = (ctx && ctx.label) || teamLabel(null, team);
@@ -497,6 +506,13 @@ function coachNotification(type, detail, ctx) {
     body: texts[type] || texts.message };
 }
 async function sendCoachPush(type, eventId, kidHash, detail) {
+  const flightKey = 'coach:' + eventId;
+  if (sendingNow.has(flightKey)) return { duplicate: true, sent: 0 };
+  sendingNow.add(flightKey);
+  try { return await sendCoachPushInner(type, eventId, kidHash, detail); }
+  finally { sendingNow.delete(flightKey); }
+}
+async function sendCoachPushInner(type, eventId, kidHash, detail) {
   const eventTeam = detail && validTeamSlug(detail.team) ? detail.team : DEFAULT_TEAM;
   if (!(await teamIsActivePush(eventTeam))) {
     return { sent: 0, failed: 0, devices: 0, skipped: 'team inactive' };
@@ -519,6 +535,7 @@ async function sendCoachPush(type, eventId, kidHash, detail) {
      to the watch, so name, answer, date and time survive Mi Fitness.
      The helper is the owner's own watch: only first-team events enter
      it, never another team's coach events. */
+  let helperLogged = false;
   if (eventTeam === DEFAULT_TEAM) {
     try {
       const hs = await helperState();
@@ -528,6 +545,7 @@ async function sendCoachPush(type, eventId, kidHash, detail) {
         body: note.body
       }]).slice(-50);
       await sbSet(HELPER_KEY, hs);
+      helperLogged = true;
     } catch (e) { /* web push below must not depend on the helper feed */ }
   }
   const list = (await sbGet(SUBS_KEY)) || [];
@@ -557,10 +575,16 @@ async function sendCoachPush(type, eventId, kidHash, detail) {
     } catch (e) { failed++; }
   }
   if (dead.size) await sbSet(SUBS_KEY, list.filter((r) => !dead.has(r.id)));
-  state.seen = state.seen.concat([eventId]).slice(-1000);
-  state.last[throttleKey] = Date.now();
-  await sbSet('coach_notify_v1', state);
-  return { sent: ok, failed, devices: targets.length };
+  /* Total failure (no device, no watch feed) does not consume the
+     event or start the throttle: a later retry can still deliver. */
+  const delivered = ok > 0 || helperLogged;
+  if (delivered) {
+    state.seen = state.seen.concat([eventId]).slice(-1000);
+    state.last[throttleKey] = Date.now();
+    await sbSet('coach_notify_v1', state);
+  }
+  return { sent: ok, failed, devices: targets.length, delivered,
+    retryable: !delivered };
 }
 
 
@@ -583,7 +607,8 @@ async function cancelledDates(team) {
   });
   return set;
 }
-function kidNotification(type, detail, ctx) {
+function kidNotification(type, detail, ctx, audience) {
+  const parent = audience === 'parent';
   const team = (ctx && ctx.team) || DEFAULT_TEAM;
   const label = (ctx && ctx.label) || teamLabel(null, team);
   const session = (ctx && ctx.session) || null;
@@ -597,8 +622,9 @@ function kidNotification(type, detail, ctx) {
     const where = session && session.place ? ', ' + session.place : '';
     return { title: label + ' — Heute Training' + start,
       body: 'Heute (' + weekdayDe + ', ' + ddmm + ') Training' + when + where +
-        '. Bitte Zu- oder Absage in der Team-App!',
-      url: '/?anmeldung=1' };
+        (parent ? '. Bitte Zu- oder Absage für Ihr Kind in der Eltern-App!'
+          : '. Bitte Zu- oder Absage in der Team-App!'),
+      url: parent ? '/eltern.html' : '/?anmeldung=1' };
   }
   if (type === 'cancel' && d) {
     const start = session && session.start ? ' um ' + session.start : '';
@@ -607,7 +633,7 @@ function kidNotification(type, detail, ctx) {
       body: 'Das Training am ' + weekdayDe + ', ' + ddmm + start + where +
         ' fällt aus. ' + trainerLabel(coach) +
         ' meldet sich mit dem nächsten Termin.',
-      url: '/' };
+      url: parent ? '/eltern.html' : '/' };
   }
   if (type === 'challenge' && detail) {
     const from = detail.from === 'coach' ? trainerLabel(coach) :
@@ -624,6 +650,13 @@ function kidNotification(type, detail, ctx) {
   return null;
 }
 async function sendKidPush(type, eventId, detail) {
+  const flightKey = 'kid:' + eventId;
+  if (sendingNow.has(flightKey)) return { duplicate: true, sent: 0 };
+  sendingNow.add(flightKey);
+  try { return await sendKidPushInner(type, eventId, detail); }
+  finally { sendingNow.delete(flightKey); }
+}
+async function sendKidPushInner(type, eventId, detail) {
   const eventTeam = detail && validTeamSlug(detail.team) ? detail.team : DEFAULT_TEAM;
   if (!(await teamIsActivePush(eventTeam))) {
     return { sent: 0, failed: 0, devices: 0, skipped: 'team inactive' };
@@ -633,8 +666,9 @@ async function sendKidPush(type, eventId, detail) {
     ? await sessionFor(eventTeam, detail.date) : null;
   let coach = (detail && detail.coach) || await headCoachName(eventTeam);
   if (eventTeam === DEFAULT_TEAM && (!coach || coach === 'Trainer')) coach = 'Nader';
-  const note = kidNotification(type, detail,
-    { team: eventTeam, label: teamLabel(row, eventTeam), session, coach });
+  const ctx = { team: eventTeam, label: teamLabel(row, eventTeam), session, coach };
+  const note = kidNotification(type, detail, ctx, 'kid');
+  const parentNote = kidNotification(type, detail, ctx, 'parent');
   if (!note) return { sent: 0, failed: 0, devices: 0, invalid: true };
   const state = (await sbGet(KID_NOTIFY_KEY)) || {};
   state.seen = Array.isArray(state.seen) ? state.seen : [];
@@ -645,26 +679,40 @@ async function sendKidPush(type, eventId, detail) {
     r && r.player !== COACH_ID && !exclude.has(r.player) &&
     (type !== 'challenge' || r.role !== 'parent') &&
     (r.team || DEFAULT_TEAM) === eventTeam);
-  const payload = JSON.stringify({
-    title: note.title, body: note.body, url: note.url,
-    tag: 'kid-' + type + '-' + sha256hex(eventId).slice(0, 10),
-    lang: 'de', dir: 'ltr', actionLabel: 'Team-App öffnen'
-  });
+  /* Role-filtered payloads: parents get parent wording and the
+     parents' page, never the kid text or the kid PIN page. */
+  const payloadFor = (rec) => {
+    const n = rec.role === 'parent' && parentNote ? parentNote : note;
+    return JSON.stringify({
+      title: n.title, body: n.body, url: n.url,
+      tag: 'kid-' + type + '-' + sha256hex(eventId).slice(0, 10),
+      lang: 'de', dir: 'ltr',
+      actionLabel: rec.role === 'parent' ? 'Eltern-App öffnen' : 'Team-App öffnen'
+    });
+  };
+  /* Short TTL: a reminder is useless after the session starts and a
+     cancellation must not arrive a day late on a phone that was off. */
+  const ttl = type === 'reminder' ? 2 * 3600 : (type === 'cancel' ? 6 * 3600 : 86400);
   const topic = b64u(crypto.createHash('sha256').update(eventId).digest().subarray(0, 16));
   let ok = 0, failed = 0; const dead = new Set();
   for (const rec of targets) {
     try {
       const sub = decryptRecord(rec);
       if (!validSubscription(sub, rec.player)) { dead.add(rec.id); failed++; continue; }
-      const status = await sendOne(sub, payload, topic, type === 'challenge' ? 'normal' : 'high');
+      const status = await sendOne(sub, payloadFor(rec), topic,
+        type === 'challenge' ? 'normal' : 'high', ttl);
       if (status >= 200 && status < 300) ok++;
       else { if (status === 404 || status === 410) dead.add(rec.id); failed++; }
     } catch (e) { failed++; }
   }
   if (dead.size) await sbSet(SUBS_KEY, list.filter((r) => !dead.has(r.id)));
-  state.seen = state.seen.concat([eventId]).slice(-1000);
-  await sbSet(KID_NOTIFY_KEY, state);
-  return { sent: ok, failed, devices: targets.length };
+  /* Nothing delivered (all failed or no device yet): keep the event
+     unconsumed so the scheduler / a repeat cancel tap can retry. */
+  if (ok > 0) {
+    state.seen = state.seen.concat([eventId]).slice(-1000);
+    await sbSet(KID_NOTIFY_KEY, state);
+  }
+  return { sent: ok, failed, devices: targets.length, retryable: ok === 0 };
 }
 
 /* Daily club backup (2027-01-01): the scheduler already calls the
@@ -673,6 +721,14 @@ async function sendKidPush(type, eventId, detail) {
    where applicable) into one encrypted snapshot with a SHA-256,
    30 days kept. Same format api/store.js restores from. A backup
    failure never blocks reminders. */
+const BACKUP_STATUS_KEY = 'club_backup_status_v1';
+async function recordBackupStatusPush(patch) {
+  try {
+    const prev = (await sbGet(BACKUP_STATUS_KEY)) || {};
+    await sbSet(BACKUP_STATUS_KEY, Object.assign({}, prev, patch));
+    return Object.assign({}, prev, patch);
+  } catch (e) { return null; }
+}
 async function ensureDailyBackupPush(date) {
   try {
     const index = (await sbGet('club_backup_index_v1')) || { snapshots: [] };
@@ -682,7 +738,7 @@ async function ensureDailyBackupPush(date) {
     for (let offset = 0; offset < 5000; offset += 1000) {
       const r = await fetch(SB + 'coach_store?select=key,value&order=key.asc' +
         '&limit=1000&offset=' + offset, { headers: sbHeaders() });
-      if (!r.ok) return;
+      if (!r.ok) throw new Error('db ' + r.status);
       const page = await r.json();
       rows.push(...page);
       if (page.length < 1000) break;
@@ -714,7 +770,28 @@ async function ensureDailyBackupPush(date) {
         { method: 'DELETE', headers: sbHeaders({ Prefer: 'return=minimal' }) })
         .catch(() => {});
     }
-  } catch (e) { /* reminders continue without the backup */ }
+    await recordBackupStatusPush({ last_attempt_at: created_at,
+      last_success_at: created_at, last_success_date: date,
+      last_error: null, last_error_at: null, source: 'push',
+      rows_count: kept.length, sha256 });
+  } catch (e) {
+    /* Record the failure under the owner-readable status key and
+       alert the owner/coach devices once per day; reminders still
+       continue whatever happens here. */
+    const nowIso = new Date().toISOString();
+    const status = await recordBackupStatusPush({
+      last_attempt_at: nowIso,
+      last_error: String((e && e.message) || e).slice(0, 200),
+      last_error_at: nowIso, source: 'push' });
+    try {
+      if (!status || status.last_notified_date !== date) {
+        const r = await sendCoachPush('backup-failed',
+          'backup-failed-' + date, '', { team: DEFAULT_TEAM });
+        if (r && r.delivered)
+          await recordBackupStatusPush({ last_notified_date: date });
+      }
+    } catch (e2) { /* alert failure must not block reminders */ }
+  }
 }
 
 function berlinNow() {
@@ -917,29 +994,43 @@ module.exports = async (req, res) => {
         if (team === DEFAULT_TEAM && (!fromName || fromName === 'Trainer')) {
           fromName = 'Nader';
         }
-        const payload = JSON.stringify({
-          title: teamLabel(row, team) + ' — Nachricht von ' + trainerLabel(fromName),
-          body: 'Dein Trainer hat dir geschrieben. Öffne die Team-App und tippe auf Nachrichten.',
-          url: '/?nachrichten=1', tag: messageId, lang: 'de', dir: 'ltr', actionLabel: 'Team-App öffnen'
-        });
+        /* Parents (U10) receive parent wording + the parents' page;
+           kids keep their text and page. Role comes from the
+           subscription record bound at subscribe time. */
+        const payloadFor = (rec) => rec.role === 'parent'
+          ? JSON.stringify({
+              title: teamLabel(row, team) + ' — Nachricht von ' + trainerLabel(fromName),
+              body: 'Der Trainer hat eine Nachricht für Ihr Kind geschrieben. Öffnen Sie die Eltern-App.',
+              url: '/eltern.html', tag: messageId, lang: 'de', dir: 'ltr',
+              actionLabel: 'Eltern-App öffnen' })
+          : JSON.stringify({
+              title: teamLabel(row, team) + ' — Nachricht von ' + trainerLabel(fromName),
+              body: 'Dein Trainer hat dir geschrieben. Öffne die Team-App und tippe auf Nachrichten.',
+              url: '/?nachrichten=1', tag: messageId, lang: 'de', dir: 'ltr',
+              actionLabel: 'Team-App öffnen' });
         const topic = b64u(crypto.createHash('sha256').update(messageId).digest().subarray(0, 16));
         let ok = 0, failed = 0; const dead = new Set();
         for (const rec of targets) {
           try {
             const sub = decryptRecord(rec);
             if (!validSubscription(sub, rec.player)) { dead.add(rec.id); failed++; continue; }
-            const status = await sendOne(sub, payload, topic);
+            const status = await sendOne(sub, payloadFor(rec), topic);
             if (status >= 200 && status < 300) ok++;
             else if (status === 404 || status === 410) { dead.add(rec.id); failed++; }
             else failed++;
           } catch (e) { failed++; }
         }
         if (dead.size) await sbSet(SUBS_KEY, list.filter((r) => !dead.has(r.id)));
-        sent[sentKey] = { at: new Date().toISOString(), sent: ok, failed, devices: targets.length };
-        const keys = Object.keys(sent).sort();
-        while (keys.length > 500) delete sent[keys.shift()];
-        await sbSet(SENT_KEY, sent);
-        return json(res, 200, { ok: true, sent: ok, failed, devices: targets.length, removed: dead.size });
+        /* Total failure stays retryable: the message is only marked
+           sent once at least one device actually received it. */
+        if (ok > 0) {
+          sent[sentKey] = { at: new Date().toISOString(), sent: ok, failed, devices: targets.length };
+          const keys = Object.keys(sent).sort();
+          while (keys.length > 500) delete sent[keys.shift()];
+          await sbSet(SENT_KEY, sent);
+        }
+        return json(res, 200, { ok: true, sent: ok, failed, devices: targets.length,
+          removed: dead.size, retryable: ok === 0 });
       } finally { sendingNow.delete(sentKey); }
     }
     if (data.action === 'coach-test') {
@@ -953,7 +1044,7 @@ module.exports = async (req, res) => {
     if (data.action === 'coach-event') {
       const type = String(data.type || '');
       const eventId = String(data.eventId || '');
-      if (!['message', 'rsvp', 'game', 'feedback', 'player-request'].includes(type) || !/^[A-Za-z0-9:_-]{4,120}$/.test(eventId)) {
+      if (!['message', 'rsvp', 'game', 'feedback', 'player-request', 'backup-failed'].includes(type) || !/^[A-Za-z0-9:_-]{4,120}$/.test(eventId)) {
         return json(res, 400, { error: 'bad event' });
       }
       const detail = data.detail || null;
@@ -1003,13 +1094,24 @@ module.exports = async (req, res) => {
       const existing = (await sbGet(cancelKey)) || [];
       const list = (Array.isArray(existing) ? existing : [])
         .filter((e) => isIsoDate(typeof e === 'string' ? e : (e && e.date)));
-      if (!list.some((e) => (typeof e === 'string' ? e : e.date) === date)) {
-        list.push({ date, at: new Date().toISOString() });
+      /* Cancellation instance id (timestamp) in the event id: cancel
+         -> uncancel -> cancel again notifies again, while a repeat
+         tap reuses the same instance id (dedupe, or retry after a
+         fully failed first push). */
+      let entry = list.find((e) =>
+        (typeof e === 'string' ? e : e && e.date) === date);
+      const already = !!entry;
+      if (!entry) {
+        entry = { date, at: new Date().toISOString() };
+        list.push(entry);
         await sbSet(cancelKey, list.slice(-60));
       }
-      const r = await sendKidPush('cancel', team === DEFAULT_TEAM ? 'cancel-' + date : 'cancel-' + team + '-' + date,
+      const inst = entry && entry.at && !isNaN(Date.parse(entry.at))
+        ? '-' + Date.parse(entry.at).toString(36) : '';
+      const r = await sendKidPush('cancel',
+        (team === DEFAULT_TEAM ? 'cancel-' + date : 'cancel-' + team + '-' + date) + inst,
         { date, team, coach: coach.name || '' });
-      return json(res, 200, Object.assign({ ok: true, date }, r));
+      return json(res, 200, Object.assign({ ok: true, date, duplicate: already }, r));
     }
     if (data.action === 'helper-pair-create') {
       const coach = await verifyCoachAuth(data.coachToken);

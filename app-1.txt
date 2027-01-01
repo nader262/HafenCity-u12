@@ -1,27 +1,9 @@
 var SB='https://opomryumeppnrzeoopfc.supabase.co/rest/v1/';
 var KEY='sb_publishable_asfEUTVcUepJt70kIQUUAQ_qkDpQrI1';
-var DEFAULT_PLAYERS=['Gulien','Navin','Mio','Fritz','Ibrahim','Freddy','Baran','Raysa','Dereck','Charlie','Tim','Luan','Vincent'];
-/* pure-roster-start */
-function normalizeRosterNames(value){
- var out=[],seen={};
- (Array.isArray(value)?value:[]).forEach(function(item){
-  var name=String(item&&typeof item==='object'?(item.name||''):item||'').trim().replace(/\s+/g,' ');
-  var key=name.toLowerCase();
-  if(!name||name==='Trainer (Test)'||seen[key])return;
-  seen[key]=1;out.push(name);
- });
- return out;
-}
-/* pure-roster-end */
-var PLAYERS=normalizeRosterNames(lsGet('u12kids_roster',null));
-if(!PLAYERS.length)PLAYERS=DEFAULT_PLAYERS.slice();
-function fetchRoster(){
- return api('coach_store?select=value&key=eq.team_roster').then(function(rows){
-  var names=normalizeRosterNames(rows&&rows.length?rows[0].value:null);
-  if(names.length){PLAYERS=names;lsSet('u12kids_roster',names)}
-  return PLAYERS;
- });
-}
+/* No player names or logins are shipped or fetched before login:
+   sign-in is username + PIN only (see who()). Any roster cached by
+   older versions on this device is dropped so it cannot resurface. */
+try{localStorage.removeItem('u12kids_roster')}catch(e){}
 var TEST_NAME='Trainer (Test)';
 var app=document.getElementById('app');
 var page=document.getElementById('page');
@@ -607,7 +589,8 @@ function trainingDates(){
 
 /* ================= Navigation with history stack ================= */
 var me=lsGet('u12kids_session',null);
-if(me&&PLAYERS.indexOf(me)<0&&me!==TEST_NAME&&!(lsGet('u12kids_saved_login',null)&&lsGet('u12kids_saved_login',null).name===me)){me=null;lsDel('u12kids_session')}
+/* A session counts only together with its server token; there is no
+   public roster to validate the name against anymore. */
 if(me&&!storeToken()){me=null;lsDel('u12kids_session')}
 var _wantMessages=/[?&]nachrichten=1/.test(location.search);
 var stack=(function(){
@@ -825,19 +808,27 @@ function render(dir){
    of another team never sees Trainer Nader or U12 dates/places. */
 var playerHome=null,playerHomeLoading=false,playerHomeError=false;
 function _isU12Value(v){return /(^|[^a-z0-9])u12([^a-z0-9]|$)/i.test(String(v||''))}
+/* Nader's own team, confirmed by the server payload: the game is
+   visible only there, and its coach is Nader. A second U12 team of
+   another coach must never inherit his name or Tue/Thu times. */
+function isNaderTeam(){
+ if(!playerHome||!playerHome.player)return false;
+ if(playerHome.game&&playerHome.game.visible)return true;
+ var pl=playerHome.player;
+ return /nader/i.test(String(pl.coach_name||''))&&
+  (_isU12Value(pl.age_group)||_isU12Value(pl.team)||_isU12Value(pl.team_name));
+}
 function homeIsU12(){
- if(playerHome&&playerHome.player){
-  var pl=playerHome.player;
-  return _isU12Value(pl.age_group)||_isU12Value(pl.team)||_isU12Value(pl.team_name);
- }
+ if(playerHome&&playerHome.player)return isNaderTeam();
  var sv=(typeof savedLogin==='function')?savedLogin():null;
  if(sv&&sv.team)return _isU12Value(sv.team);
- return true; /* legacy default until the server says otherwise */
+ return false; /* fail-closed until the server answers;
+                 the header below never uses this default */
 }
 function coachNameOnly(){
- if(homeIsU12())return 'Nader';
  var c=playerHome&&playerHome.player?String(playerHome.player.coach_name||'').trim():'';
- return c.replace(/^Trainer\s+/i,'');
+ if(c)return c.replace(/^Trainer\s+/i,'');
+ return isNaderTeam()?'Nader':'';
 }
 function coachDisplayName(){var n=coachNameOnly();return n?('Trainer '+n):'Dein Trainer'}
 function coachGenitive(){var n=coachNameOnly();return n?('von Trainer '+n):'von deinem Trainer'}
@@ -847,8 +838,9 @@ function teamDisplayName(){
  var pl=playerHome&&playerHome.player;
  if(pl&&(pl.team_name||pl.age_group))return pl.team_name||('HafenCity '+pl.age_group);
  var sv=(typeof savedLogin==='function')?savedLogin():null;
- if(sv&&sv.team&&!_isU12Value(sv.team))return 'HafenCity '+String(sv.team).toUpperCase();
- return 'HafenCity U12';
+ if(sv&&sv.team_name)return sv.team_name;
+ if(sv&&sv.team)return 'HafenCity '+String(sv.team).toUpperCase();
+ return 'Hamburg HafenCity FC';
 }
 function upcomingList(){
  var list=(playerHome&&Array.isArray(playerHome.upcoming))?playerHome.upcoming.slice():[];
@@ -859,18 +851,25 @@ function upcomingList(){
 function applyTeamIdentity(){
  var h1=document.querySelector('header h1'),sub=document.querySelector('header .headsub');
  var club=document.querySelector('header .club');
- if(!me||homeIsU12()){
-  if(h1)h1.textContent='HafenCity U12';
-  document.title='HafenCity U12';
-  if(sub)sub.textContent='Training Dienstag & Donnerstag · 18:30–20:00';
-  if(club)club.textContent='Hamburg HafenCity FC · Dein Hafen ⚓';
+ /* Before login (and until the server confirms the team) the header
+    stays club-generic: no U12, no Tue/Thu times, no coach name. */
+ if(!me){
+  if(h1)h1.textContent='Hamburg HafenCity FC';
+  document.title='Hamburg HafenCity FC';
+  if(sub)sub.textContent='Melde dich an, um dein Team zu sehen.';
+  if(club)club.textContent='Dein Team · Dein Hafen ⚓';
   return;
  }
  var name=teamDisplayName();
  if(h1)h1.textContent=name;
  document.title=name;
- if(club)club.textContent='Hamburg HafenCity FC · Dein Hafen ⚓';
+ if(club)club.textContent=(name==='Hamburg HafenCity FC')
+  ?'Dein Team · Dein Hafen ⚓':'Hamburg HafenCity FC · Dein Hafen ⚓';
  if(sub){
+  if(isNaderTeam()){
+   sub.textContent='Training Dienstag & Donnerstag · 18:30–20:00';
+   return;
+  }
   var up=upcomingList(),next=null;
   for(var i=0;i<up.length;i++){if(up[i].type==='training'){next=up[i];break}}
   if(!next&&up.length)next=up[0];
@@ -888,7 +887,7 @@ function fetchPlayerHome(){
    playerHome=j;
    var pl=j.player;
    if(pl.login)playerLogins[pl.name||me]=pl.login;
-   lsSet('u12kids_saved_login',{name:pl.name||me,login:pl.login||'',team:pl.team||pl.age_group||''});
+   lsSet('u12kids_saved_login',{name:pl.name||me,login:pl.login||'',team:pl.team||pl.age_group||'',team_name:pl.team_name||''});
    applyTeamIdentity();
    var curName=cur().name;
    if(['home','plan','anmeldung','training'].indexOf(curName)>=0&&!_typing())render('back');
@@ -948,91 +947,61 @@ function upcomingSectionHtml(withRsvp){
  return html+list.map(function(e,i){return upcomingCardHtml(e,i,withRsvp)}).join('');
 }
 
-/* ================= Accounts (coach_store: kid_accounts) ================= */
-var accountsCache=null;
-function fetchAccounts(){
- return api('coach_store?select=value&key=eq.kid_accounts').then(function(rows){
-  var map=(rows&&rows.length&&rows[0].value&&typeof rows[0].value==='object')?rows[0].value:{};
-  accountsCache=map;return map;
- }).catch(function(){accountsCache={};return {}});
-}
-function saveAccounts(map){
- return api('coach_store?on_conflict=key',{method:'POST',
-  headers:{'Prefer':'resolution=merge-duplicates,return=minimal'},
-  body:JSON.stringify([{key:'kid_accounts',value:map,updated_at:new Date().toISOString()}])});
-}
-
-/* ================= Who are you? ================= */
+/* ================= Sign-in (username + PIN only) =================
+   No names, no login names and no roster are shown or fetched
+   before login. A saved login on this device is offered without
+   printing whose it is. */
 var playerLogins={};
+function _isYoungValue(v){
+ return /(^|[^a-z0-9])u\s?(6|7|8|9|10)([^0-9]|$)/i.test(String(v||''));
+}
+function youngNoticeHtml(){
+ return '<div class="err u10notice">\u{1F468}\u200D\u{1F469}\u200D\u{1F467} '+
+ 'F\u00FCr U10 und j\u00FCnger melden sich die Eltern an. '+
+ 'Bitte hier weiter: <a href="eltern.html">Zur Eltern-Seite</a></div>';
+}
 function who(done){
- var show=function(map){
-  app.innerHTML='<img class="coachwho" src="coach.jpg" alt="Trainer"><h2 style="text-align:center">Wer bist du? 👋</h2>'+
-  '<p class="muted" style="text-align:center">Tippe auf deinen Namen!</p>'+
-  savedLoginCardHtml()+pendingCardHtml()+
-  '<div class="names">'+PLAYERS.map(function(n,i){
-   var reg=!!(map&&map[n]);
-   var cols=['linear-gradient(145deg,#4fd2ff,#1288C7)','linear-gradient(145deg,#2ee6a8,#0da678)',
-    'linear-gradient(145deg,#ffb35c,#f07300)','linear-gradient(145deg,#c39bff,#7c4dff)',
-    'linear-gradient(145deg,#ff8fb2,#e84393)','linear-gradient(145deg,#ffd166,#f5a301)',
-    'linear-gradient(145deg,#6ee7e0,#0ea5a4)','linear-gradient(145deg,#8fd14f,#4c9a2a)',
-    'linear-gradient(145deg,#7aa8ff,#3b5bdb)','linear-gradient(145deg,#ff9a7a,#e4572e)'];
-   var lg=playerLogins[n]||'';
-   return '<button class="namebtn" onclick="pickName(decodeURIComponent(\''+encodeURIComponent(n)+'\'))">'+
-    '<span class="avatar" style="background:'+cols[i%cols.length]+'">'+esc(n.charAt(0))+'</span>'+esc(n)+
-    '<small>'+(reg?'🔑 PIN eingeben':'🔑 PIN eingeben / neu anmelden')+(lg?' · '+esc(lg):'')+'</small></button>';
-  }).join('')+'</div>'+
-  '<button class="testbtn" onclick="pickName(\''+TEST_NAME+'\')">👨‍🏫 Trainer-Test'+
-  '<small>Nur für den Trainer zum Testen</small></button>'+
-  '<div class="card" style="text-align:center"><h3>🔑 Mit Benutzername anmelden</h3>'+
-  '<p class="muted">Zum Beispiel ali.u12 – dann deine PIN.</p>'+
-  '<input id="loginname" autocomplete="username" autocapitalize="none" placeholder="benutzername.u12" '+
-  'style="width:100%;padding:13px;min-height:44px;border-radius:12px;font-size:16px;text-align:center">'+
-  '<div id="loginname-msg"></div>'+
-  '<button class="bigbtn" onclick="pickLogin()">Weiter</button></div>'+
-  '<div class="card" style="text-align:center"><h3>✨ Neu hier? Profil erstellen</h3>'+
-  '<p class="muted">Dein Name, dein Team und deine eigene PIN. '+
-  'Deinen Benutzernamen erstellt das System automatisch – er wird auf deinem Handy gespeichert. '+
-  'Dein Trainer muss dein Profil erst freigeben.</p>'+
-  '<button class="bigbtn sky" onclick="go(\'signup\')">Profil erstellen</button></div>';
-  if(done)done();
- };
- var shown=false;
- if(accountsCache){show(accountsCache);shown=true}
- else{loading('Einen Moment …');if(done)done()}
- var rosterP=fetchRoster().catch(function(){return PLAYERS});
- var accountsP=fetchAccounts();
- storeCall({action:'player-logins'}).then(function(j){
-  (j.players||[]).forEach(function(x){playerLogins[x.name]=x.login;
-   if(accountsCache&&x.registered)accountsCache[x.name]={registered:true}});
-  if(cur().name==='who'&&accountsCache)show(accountsCache);
- }).catch(function(){});
- Promise.all([rosterP,accountsP]).then(function(result){
-  if(cur().name==='who')show(result[1]);
- }).catch(function(){
-  if(cur().name!=='who'||shown)return;
-  app.innerHTML='<div class="err">😕 Keine Verbindung.<br>Bitte Internet prüfen.</div>'+
-  '<button class="bigbtn" onclick="accountsCache=null;render(\'fwd\')">↻ Nochmal versuchen</button>';
- });
+ app.innerHTML='<div class="loginhero" aria-hidden="true">\u26BD</div>'+
+ '<h2 style="text-align:center">Hallo! \u{1F44B}</h2>'+
+ '<p class="muted" style="text-align:center">Melde dich mit deinem Benutzernamen und deiner PIN an.</p>'+
+ savedLoginCardHtml()+pendingCardHtml()+
+ '<div class="card" style="text-align:center"><h3>\u{1F511} Mit Benutzername anmelden</h3>'+
+ '<p class="muted">Zum Beispiel ali.u12 \u2013 dann deine PIN.</p>'+
+ '<label for="loginname">Benutzername</label>'+
+ '<input id="loginname" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="benutzername.u12" '+
+ 'onkeydown="if(event.key===\'Enter\')pickLogin()" '+
+ 'style="width:100%;padding:13px;min-height:44px;border-radius:12px;font-size:16px;text-align:center">'+
+ '<div id="loginname-msg"></div>'+
+ '<button class="bigbtn" onclick="pickLogin()">Weiter</button></div>'+
+ '<div class="card" style="text-align:center"><h3>\u2728 Neu hier? Profil erstellen</h3>'+
+ '<p class="muted">Dein Name, dein Team und deine eigene PIN. '+
+ 'Deinen Benutzernamen erstellt das System automatisch \u2013 er wird auf deinem Handy gespeichert. '+
+ 'Dein Trainer muss dein Profil erst freigeben.</p>'+
+ '<button class="bigbtn sky" onclick="go(\'signup\')">Profil erstellen</button></div>'+
+ '<div class="card" style="text-align:center"><h3>\u{1F468}\u200D\u{1F469}\u200D\u{1F467} U10 oder j\u00FCnger?</h3>'+
+ '<p class="muted">Dann melden sich deine Eltern f\u00FCr dich an.</p>'+
+ '<a class="bigbtn navy" style="display:block;text-decoration:none" href="eltern.html">Zur Eltern-Seite</a></div>';
+ if(done)done();
 }
 function savedLogin(){return lsGet('u12kids_saved_login',null)}
 function savedLoginCardHtml(){
  var sv=savedLogin();
- if(!sv||!sv.login||!sv.name)return '';
- return '<div class="card" style="text-align:center"><h3>👋 Weiter als '+esc(sv.name)+'</h3>'+
- '<p class="muted">Benutzername: <b>'+esc(sv.login)+'</b> · nur noch deine PIN</p>'+
- '<button class="bigbtn" onclick="continueSaved()">Weiter als '+esc(sv.name)+'</button></div>';
+ if(!sv||!sv.login)return '';
+ return '<div class="card" style="text-align:center"><h3>\u{1F44B} Weiter geht\u2019s</h3>'+
+ '<p class="muted">Auf diesem Handy ist eine Anmeldung gespeichert \u2013 nur noch deine PIN.</p>'+
+ '<button class="bigbtn" onclick="continueSaved()">Mit gespeicherter Anmeldung weiter</button></div>';
 }
 function continueSaved(){
- var sv=savedLogin();if(!sv)return;
- go('pin',{name:sv.name,login:sv.login,mode:'login'});
+ var sv=savedLogin();if(!sv||!sv.login)return;
+ go('pin',{name:sv.name||'',login:sv.login,mode:'login'});
 }
 function pendingProfile(){return lsGet('u12kids_pending',null)}
 function pendingCardHtml(){
  var pp=pendingProfile();
  if(!pp||!pp.status_token)return '';
- return '<div class="card" style="text-align:center"><h3>⏳ Wartet auf Freigabe</h3>'+
- '<p class="muted">Hallo '+esc(pp.name)+'! Dein Trainer muss dein Profil erst freigeben.</p>'+
- '<button class="bigbtn sky" onclick="go(\'waiting\')">Status prüfen</button></div>';
+ return '<div class="card" style="text-align:center"><h3>\u23F3 Wartet auf Freigabe</h3>'+
+ '<p class="muted">Dein Trainer muss dein Profil erst freigeben.</p>'+
+ '<button class="bigbtn sky" onclick="go(\'waiting\')">Status pr\u00FCfen</button></div>';
 }
 /* ===== Player profile signup (coach approval) ===== */
 var signupTeams=null;
@@ -1041,16 +1010,16 @@ function signupScreen(){
  '<div class="card"><h2 style="text-align:center">✨ Profil erstellen</h2>'+
  '<p class="muted" style="text-align:center">Deinen Benutzernamen erstellt das System automatisch. '+
  'Er wird auf deinem Handy gespeichert – du musst ihn dir nicht merken.</p>'+
- '<label>Dein Name</label>'+
+ '<label for="su-name">Dein Name</label>'+
  '<input id="su-name" autocomplete="name" placeholder="z. B. Ali" maxlength="40" '+
  'style="width:100%;padding:13px;min-height:44px;border-radius:12px;font-size:16px;margin:6px 0 12px">'+
- '<label>Dein Team</label>'+
- '<select id="su-team" style="width:100%;padding:13px;min-height:44px;border-radius:12px;font-size:16px;margin:6px 0 12px">'+
+ '<label for="su-team">Dein Team</label>'+
+ '<select id="su-team" onchange="signupTeamChanged()" style="width:100%;padding:13px;min-height:44px;border-radius:12px;font-size:16px;margin:6px 0 12px">'+
  '<option value="">Team lädt …</option></select>'+
- '<label>Deine PIN (selbst wählen, 4 Zahlen)</label>'+
+ '<label for="su-pin">Deine PIN (selbst wählen, 4 Zahlen)</label>'+
  '<input id="su-pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="4" placeholder="••••" '+
  'style="width:100%;padding:13px;min-height:44px;border-radius:12px;font-size:16px;text-align:center;margin:6px 0 12px">'+
- '<label>PIN nochmal</label>'+
+ '<label for="su-pin2">PIN nochmal</label>'+
  '<input id="su-pin2" type="password" inputmode="numeric" autocomplete="new-password" maxlength="4" placeholder="••••" '+
  'style="width:100%;padding:13px;min-height:44px;border-radius:12px;font-size:16px;text-align:center;margin:6px 0 12px">'+
  '<input id="su-website" type="text" tabindex="-1" autocomplete="off" aria-hidden="true" '+
@@ -1064,6 +1033,7 @@ function signupScreen(){
   sel.innerHTML=teams.map(function(t){
    return '<option value="'+esc(t.slug)+'">'+esc(t.name)+'</option>'}).join('')||
    '<option value="">Kein Team gefunden</option>';
+  signupTeamChanged();
  };
  if(signupTeams){fill(signupTeams);return}
  storeCall({action:'player-teams'}).then(function(j){
@@ -1072,6 +1042,21 @@ function signupScreen(){
   var sel=document.getElementById('su-team');
   if(sel)sel.innerHTML='<option value="">Keine Verbindung – bitte neu laden</option>';
  });
+}
+function signupTeamIsYoung(){
+ var sel=document.getElementById('su-team');if(!sel)return false;
+ var opt=sel.options&&sel.selectedIndex>=0?sel.options[sel.selectedIndex]:null;
+ return _isYoungValue(sel.value)||_isYoungValue(opt?opt.textContent:'');
+}
+function signupTeamChanged(){
+ var msg=document.getElementById('su-msg'),btn=document.getElementById('su-btn');
+ if(signupTeamIsYoung()){
+  if(msg)msg.innerHTML=youngNoticeHtml();
+  if(btn)btn.disabled=true;
+ }else{
+  if(msg&&msg.querySelector('.u10notice'))msg.innerHTML='';
+  if(btn)btn.disabled=false;
+ }
 }
 function submitSignup(){
  var name=String((document.getElementById('su-name')||{}).value||'').trim();
@@ -1084,6 +1069,7 @@ function submitSignup(){
  var err=function(t){if(msg)msg.innerHTML='<div class="err">'+esc(t)+'</div>'};
  if(name.length<2){err('Bitte deinen Namen eingeben.');return}
  if(!team){err('Bitte dein Team wählen.');return}
+ if(signupTeamIsYoung()){if(msg)msg.innerHTML=youngNoticeHtml();return}
  if(!/^\d{4}$/.test(pin)){err('Deine PIN braucht genau 4 Zahlen.');return}
  if(pin!==pin2){err('Die PINs sind nicht gleich. Versuch es nochmal!');return}
  if(btn)btn.disabled=true;
@@ -1092,11 +1078,12 @@ function submitSignup(){
   if(btn)btn.disabled=false;
   if(!j||!j.status_token){err('Das hat nicht geklappt. Bitte nochmal versuchen.');return}
   lsSet('u12kids_pending',{name:j.name,login:j.login,team:j.team,team_name:j.team_name,status_token:j.status_token});
-  lsSet('u12kids_saved_login',{name:j.name,login:j.login,team:j.team});
+  lsSet('u12kids_saved_login',{name:j.name,login:j.login,team:j.team,team_name:j.team_name||''});
   resetTo('waiting');
  }).catch(function(e){
   if(btn)btn.disabled=false;
-  if(e&&e.status===429)err('Zu viele Versuche. Warte kurz und versuch es dann nochmal.');
+  if(e&&/u10|eltern|parent/i.test(JSON.stringify(e.body||''))){if(msg)msg.innerHTML=youngNoticeHtml()}
+  else if(e&&e.status===429)err('Zu viele Versuche. Warte kurz und versuch es dann nochmal.');
   else err('Keine Verbindung. Bitte Internet prüfen und nochmal versuchen.');
  });
 }
@@ -1140,9 +1127,6 @@ function checkPendingStatus(){
   if(msg)msg.innerHTML='<div class="err">Keine Verbindung. Bitte Internet prüfen.</div>';
  });
 }
-function pickName(name){
- go('pin',{name:name,login:playerLogins[name]||'',mode:'login'});
-}
 function pickLogin(){
  var el=document.getElementById('loginname');
  var login=String(el?el.value:'').trim().toLowerCase();
@@ -1150,9 +1134,11 @@ function pickLogin(){
  if(!/^[a-z0-9]+(\.[a-z0-9]+)+$/.test(login)){
   if(msg)msg.innerHTML='<div class="err">Bitte Benutzername eingeben, z. B. ali.u12</div>';return;
  }
- var name=null;
- Object.keys(playerLogins).forEach(function(n){if(playerLogins[n]===login)name=n});
- go('pin',{name:name||login,login:login,mode:'login'});
+ if(_isYoungValue(login)){
+  if(msg)msg.innerHTML=youngNoticeHtml();return;
+ }
+ /* The name is only revealed by the server after a correct PIN. */
+ go('pin',{name:'',login:login,mode:'login'});
 }
 
 /* ================= PIN pad ================= */
@@ -1160,9 +1146,11 @@ var pinEntry='';
 function pinScreen(p){
  pinEntry='';
  var title,sub;
- if(p.mode==='login'){title='Hallo, '+p.name+'! 👋';sub='Gib deine PIN ein 🔑'+(p.login?' ('+p.login+')':'')}
- else if(p.mode==='setup'){title='Hallo, '+p.name+'! 🎉';sub='Wähle deine geheime PIN (4 Zahlen)'+(p.login?' ('+p.login+')':'')}
- else{title='Nochmal, '+p.name+'!';sub='Gib deine PIN nochmal ein'}
+ /* No name and no login name on this screen: both stay hidden
+    until the server accepts the PIN. */
+ if(p.mode==='login'){title='Hallo! 👋';sub='Gib deine PIN ein 🔑'}
+ else if(p.mode==='setup'){title='Hallo! 🎉';sub='Wähle deine geheime PIN (4 Zahlen)'}
+ else{title='Nochmal!';sub='Gib deine PIN nochmal ein'}
  app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
  '<div id="pinbox" style="text-align:center"><h2>'+esc(title)+'</h2>'+
  '<p class="muted">'+esc(sub)+'</p>'+
@@ -1212,8 +1200,9 @@ function pinSubmit(p,pin){
   register(p.name,pin,p.login);
   return;
  }
- /* login */
- var payload=p.login?{action:'kid-login',login:p.login,pin:pin}:{action:'login',name:p.name,pin:pin};
+ /* login: username + PIN only */
+ if(!p.login){pinError('Bitte zuerst deinen Benutzernamen eingeben.');return}
+ var payload={action:'kid-login',login:p.login,pin:pin};
  storeCall(payload).then(function(j){
   try{localStorage.setItem('u12_store_token',j.token)}catch(e){}
   loginOk(j.name||p.name,j.login,j.team);
@@ -1232,18 +1221,15 @@ function resetPinToSetup(name,login){
 function register(name,pin,login){
  var msg=document.getElementById('pinmsg');
  if(msg)msg.innerHTML='<div class="card loadwrap"><div class="spinner"></div><div>Anmelden …</div></div>';
- /* Coach-added players (any team) register by username; the legacy
-    name-based register stays only as fallback for U12 names whose
-    login is not known on this device yet. */
- var payload=login?{action:'kid-register',login:login,pin:pin}
-                  :{action:'register',name:name,pin:pin};
+ /* Coach-added players (any team) set their first PIN by username. */
+ if(!login){pinError('Bitte zuerst deinen Benutzernamen eingeben.');return}
+ var payload={action:'kid-register',login:login,pin:pin};
  storeCall(payload).then(function(j){
   try{localStorage.setItem('u12_store_token',j.token)}catch(e){}
-  if(accountsCache)accountsCache[name]={registered:true};
   loginOk(j.name||name,j.login||login,j.team);
  }).catch(function(e){
   if(String(e&&e.message).indexOf('409')>=0){
-   if(msg)msg.innerHTML='<div class="err">Dieser Name ist schon angemeldet. Gib deine PIN ein!</div>';
+   if(msg)msg.innerHTML='<div class="err">Dieser Benutzername ist schon angemeldet. Gib deine PIN ein!</div>';
    setTimeout(function(){stack.pop();stack.pop();stack.push({name:'pin',param:{name:name,login:login||'',mode:'login'},scroll:0});render('back')},1100);
   }else pinError('Keine Verbindung. Bitte Internet prüfen und nochmal versuchen.');
  });
@@ -1251,8 +1237,10 @@ function register(name,pin,login){
 function loginOk(name,login,team){
  me=name;lsSet('u12kids_session',name);
  var lg=login||playerLogins[name]||(savedLogin()&&savedLogin().name===name?savedLogin().login:'');
- var tm=team||(savedLogin()&&savedLogin().name===name?(savedLogin()||{}).team||'':'');
- if(lg)lsSet('u12kids_saved_login',{name:name,login:lg,team:tm});
+ var sv0=savedLogin();
+ var tm=team||(sv0&&sv0.name===name?sv0.team||'':'');
+ var tn=(sv0&&sv0.name===name)?(sv0.team_name||''):'';
+ if(lg)lsSet('u12kids_saved_login',{name:name,login:lg,team:tm,team_name:tn});
  lsDel('u12kids_pending');
  trainingCache=null;planCache=null;myRsvps=null;messagesCache=null;
  playerHome=null;playerHomeError=false;
@@ -2044,7 +2032,7 @@ function sendDirectMessage(){
  var el=document.getElementById('direct-text');
  var body=(el?el.value:directDraft).trim();
  if(!body){directStatus='<div class="err">✏️ Schreib zuerst eine Nachricht!</div>';renderMessages(messagesCache||[],'');return}
- if(!me){directStatus='<div class="err">😕 Bitte melde dich zuerst mit deinem Namen und deiner PIN an.</div>';renderMessages(messagesCache||[],'');return}
+ if(!me){directStatus='<div class="err">😕 Bitte melde dich zuerst mit deinem Benutzernamen und deiner PIN an.</div>';renderMessages(messagesCache||[],'');return}
  directBusy=true;directDraft=body;directStatus='';renderMessages(messagesCache||[],'');
  var msg={id:'dm-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),
   from:me,body:body.slice(0,500),created_at:new Date().toISOString()};

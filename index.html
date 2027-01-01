@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HafenCity U12</title>
+<title>Hamburg HafenCity FC</title>
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="icon" type="image/png" sizes="16x16" href="favicon-16.png">
 <link rel="apple-touch-icon" sizes="180x180" href="icon-192.png">
@@ -11,18 +11,18 @@
 <meta name="theme-color" content="#0B1220">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="HafenCity U12">
+<meta name="apple-mobile-web-app-title" content="HafenCity FC">
 <script>try{var _t=localStorage.getItem('u12kids_theme');if(!localStorage.getItem('u12kids_theme_v5')){_t='hafen';localStorage.setItem('u12kids_theme_v5','1');localStorage.setItem('u12kids_theme','hafen')}if(['hafen','dark','oneui','elegant','sport','clean','pitch'].indexOf(_t)<0)_t='hafen';document.documentElement.setAttribute('data-theme',_t)}catch(e){document.documentElement.setAttribute('data-theme','hafen')}</script>
-<link rel="stylesheet" href="style.css?v=20270101-dark-glass-232">
+<link rel="stylesheet" href="style.css?v=__STYLE_HASH__">
 <link rel="stylesheet" href="dark-glass.css?v=20270101-dg1">
 </head>
 <body>
 <div id="page">
-<header><div class="brand"><span class="ball">⚽</span><div><h1>HafenCity U12</h1><p class="club">Hamburg HafenCity FC · Dein Hafen ⚓</p></div></div><p class="headsub">Training Dienstag &amp; Donnerstag · 18:30–20:00</p></header>
+<header><div class="brand"><span class="ball">⚽</span><div><h1>Hamburg HafenCity FC</h1><p class="club">Dein Team · Dein Hafen ⚓</p></div></div><p class="headsub">Melde dich an, um dein Team zu sehen.</p></header>
 <main id="app"></main>
 </div>
 <nav class="bottomnav" id="bottomnav" style="display:none"><button data-tab="home" onclick="tabGo('home')"><span>🏠</span>Start</button><button data-tab="training" onclick="tabGo('training')"><span>🏃</span>Training</button><button data-tab="anmeldung" onclick="tabGo('anmeldung')"><span>✅</span>Anmeldung</button><button data-tab="plan" onclick="tabGo('plan')"><span>🗓️</span>Plan</button><button data-tab="messages" onclick="tabGo('messages')"><span>✉️</span>Nachrichten<i class="navdot" id="msg-dot"></i></button></nav>
-<script>
-(async()=>{try{const parts=['app-1.txt?v=20270101-player-home-231'];let code='';for(const p of parts){const r=await fetch(p);if(!r.ok)throw new Error(p);code+=await r.text();}(0,eval)(code);}catch(e){document.body.innerHTML='<p style="font-family:sans-serif;padding:24px">Einen Moment … Bitte Seite neu laden.</p>';console.error(e);}})();
-</script><script src="club-upgrades.js?v=20270101-up6" data-mode="kid"></script></body>
+<script src="app.js?v=__APP_HASH__"></script>
+<script src="club-upgrades.js?v=20270101-up6" data-mode="kid"></script>
+<script>(function(){var f=window.fetch;window.fetch=function(){return f.apply(this,arguments).then(function(r){try{var t=r.headers.get('X-Session-Token');if(t){['club_coach_token','club_parent_token','club_admin_token','u12_store_token'].forEach(function(k){if(localStorage.getItem(k))localStorage.setItem(k,t)})}}catch(e){}return r})}})();</script></body>
 </html>

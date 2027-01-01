@@ -4,6 +4,12 @@
 <title>Mein Team — Trainer</title>
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <meta name="theme-color" content="#0B1220">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HafenCity Trainer">
 <style>
 *{box-sizing:border-box}
 body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;color:#E2E8F0;min-height:100vh;
@@ -13,7 +19,7 @@ background:radial-gradient(1000px 500px at 80% -10%,#164E63,transparent),#0B1220
 color:#7DD3FC;padding:5px 12px;border-radius:99px;font-size:12px;backdrop-filter:blur(14px)}
 .tag svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 h1{font-size:clamp(28px,5vw,44px);margin:12px 0 6px}
-.sub{color:#94A3B8;opacity:.7;margin:0 0 22px;line-height:1.7}
+.sub{color:#B6C2D2;margin:0 0 22px;line-height:1.7}
 .card{background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);border-radius:22px;
 padding:20px;margin:12px 0;backdrop-filter:blur(14px);box-shadow:0 18px 45px rgba(0,0,0,0.35);
 animation:rise 400ms ease-out both;transition:transform 200ms ease,box-shadow 200ms ease}
@@ -24,7 +30,7 @@ animation:rise 400ms ease-out both;transition:transform 200ms ease,box-shadow 20
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .row{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .name{font-weight:800;font-size:17px}
-.muted{color:#94A3B8;font-size:13px;margin-top:4px;line-height:1.6}
+.muted{color:#B6C2D2;font-size:13px;margin-top:4px;line-height:1.6}
 .pill{background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.4);color:#34D399;padding:4px 10px;border-radius:99px;font-size:12px;white-space:nowrap}
 .pill.off{background:rgba(244,114,182,0.12);border-color:rgba(244,114,182,0.4);color:#F472B6}
 .pill.warn{background:rgba(251,191,36,0.12);border-color:rgba(251,191,36,0.4);color:#FBBF24}
@@ -38,9 +44,9 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 input,select,textarea{width:100%;padding:13px;min-height:44px;border-radius:12px;
 border:1px solid rgba(125,211,252,0.22);background:rgba(255,255,255,0.055);color:#E2E8F0;
 margin-top:10px;font-size:16px;font-family:inherit}
-input:focus,select:focus,textarea:focus{border-color:#38BDF8;outline:none}
+input:focus,select:focus,textarea:focus{border-color:#38BDF8;outline:3px solid #38BDF8;outline-offset:1px}
 h2{font-size:19px;margin:24px 0 14px}
-label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
+label{font-size:13px;color:#B6C2D2;display:block;margin-top:12px}
 .err{background:rgba(244,114,182,0.12);border:1px solid rgba(244,114,182,0.4);color:#F472B6;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0;display:none}
 .ok{background:rgba(52,211,153,0.12);border:1px solid rgba(52,211,153,0.4);color:#34D399;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0;display:none}
 .screen{display:none}.screen.on{display:block}
@@ -54,14 +60,14 @@ textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1
 .drill:first-child{border-top:0;padding-top:2px}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .chips span{background:rgba(125,211,252,0.12);border:1px solid rgba(125,211,252,0.3);color:#7DD3FC;padding:3px 10px;border-radius:99px;font-size:12px}
-.steps{white-space:pre-wrap;line-height:1.7;font-size:13px;color:#94A3B8;margin-top:8px}
+.steps{white-space:pre-wrap;line-height:1.7;font-size:13px;color:#B6C2D2;margin-top:8px}
 [hidden]{display:none!important}
 .wrap{padding-bottom:120px}
 .bottomnav{position:fixed;inset-inline:0;bottom:0;z-index:50;display:flex;gap:4px;
 padding:8px 10px calc(8px + env(safe-area-inset-bottom));background:rgba(11,18,32,.92);
 border-top:1px solid rgba(125,211,252,.22);backdrop-filter:blur(14px)}
 .bottomnav button{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;min-height:56px;
-justify-content:center;color:#94A3B8;background:transparent;font-size:11px;font-weight:700;
+justify-content:center;color:#B6C2D2;background:transparent;font-size:11px;font-weight:700;
 border-radius:14px;margin:0;padding:6px 2px;position:relative;width:auto}
 .bottomnav button.on{color:#7DD3FC;background:rgba(56,189,248,.16)}
 .bottomnav svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
@@ -73,36 +79,36 @@ display:none;align-items:center;justify-content:center;line-height:1}
 color:#0B1220;font-size:12px;font-weight:800;align-items:center;justify-content:center;vertical-align:middle;margin-inline-start:6px}
 .cal{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;text-align:center;font-size:13px}
 .cal div{padding:10px 0;border-radius:12px;background:rgba(255,255,255,.04);min-height:40px}
-.cal .dow{background:none;color:#94A3B8;font-size:11px;min-height:0;padding:2px 0}
+.cal .dow{background:none;color:#B6C2D2;font-size:11px;min-height:0;padding:2px 0}
 .cal .tr{background:rgba(56,189,248,.22);color:#7DD3FC;font-weight:700;cursor:pointer}
 .cal .today{outline:2px solid #38BDF8}
 .cal .off{background:rgba(244,114,182,.18);color:#F472B6;text-decoration:line-through;cursor:pointer}
 .cal .sel{outline:2px solid #34D399}
 .kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px}
 .kpi{background:rgba(255,255,255,.055);border:1px solid rgba(125,211,252,.22);border-radius:18px;padding:12px;text-align:center}
-.kpi b{font-size:26px;color:#7DD3FC;display:block}.kpi span{font-size:12px;color:#94A3B8}
+.kpi b{font-size:26px;color:#7DD3FC;display:block}.kpi span{font-size:12px;color:#B6C2D2}
 .msg{max-width:85%;padding:11px 14px;border-radius:18px;font-size:14px;margin:8px 0;line-height:1.45;white-space:pre-wrap;word-break:break-word}
 .msg.in{background:rgba(255,255,255,.08);border:1px solid rgba(148,163,184,.25)}
 .msg.out{background:rgba(56,189,248,.22);margin-inline-start:auto}
-.msg .who{font-size:11px;color:#94A3B8;margin-bottom:3px}
+.msg .who{font-size:11px;color:#B6C2D2;margin-bottom:3px}
 .thread{width:100%;text-align:start;background:transparent;color:#E2E8F0;margin:0;padding:12px 0;
 border-top:1px solid rgba(125,211,252,.15);border-radius:0;font-weight:400}
 .thread:first-child{border-top:0}
 .monthnav{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
 .monthnav button{width:auto;margin:0;padding:8px 14px}
-</style><link rel="stylesheet" href="dark-glass.css?v=20270101-dg1"></head><body><div class="wrap">
+</style><link rel="stylesheet" href="dark-glass.css?v=20270101-dg2"></head><body><div class="wrap">
 
 <section class="screen" id="login">
 <span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg>HafenCity FC</span>
-<h1>Mein Team</h1>
-<p class="sub">Trainer-Login für dein Team. Du siehst nur dein eigenes Team.</p>
+<h1 data-i18n="coach.myTeam">Mein Team</h1>
+<p class="sub" data-i18n="coach.loginHint">Trainer-Login für dein Team. Du siehst nur dein eigenes Team.</p>
 <div class="err" id="loginErr"></div>
 <div class="card">
-<label>Name</label><input id="loginName" autocomplete="username" placeholder="Dein Name">
-<label>PIN</label><input id="loginPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••">
-<button id="loginBtn">Einloggen</button>
+<label for="loginName" data-i18n="common.name">Name</label><input id="loginName" autocomplete="username" data-i18n-placeholder="coach.namePh" placeholder="Dein Name">
+<label for="loginPin" data-i18n="common.pin">PIN</label><input id="loginPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••">
+<button id="loginBtn" data-i18n="common.login">Einloggen</button>
 </div>
-<p class="sub">Noch kein Konto? Die Clubleitung schickt dir einen Einladungs- oder Registrierungslink.</p>
+<p class="sub" data-i18n="coach.noAccount">Noch kein Konto? Die Clubleitung schickt dir einen Einladungs- oder Registrierungslink.</p>
 <div><span id="langSwitchLogin"></span></div>
 </section>
 
@@ -114,201 +120,206 @@ border-top:1px solid rgba(125,211,252,.15);border-radius:0;font-weight:400}
 <div class="err" id="mainErr"></div>
 <div class="ok" id="mainOk"></div>
 <div><span id="langSwitch"></span></div>
+<div id="pushCardCoach"></div>
 
 
 <div class="tab-team">
 <div id="insights"></div>
-<h2>Anfragen<span class="hbadge" id="reqBadge" hidden>0</span></h2>
-<div class="card" id="requests"><div class="muted">Lädt …</div></div>
-<h2>Eltern-Anfragen (U10 und jünger)</h2>
-<div class="card" id="parentRequests"><div class="muted">Lädt …</div></div>
+<h2><span data-i18n="coach.requests">Anfragen</span><span class="hbadge" id="reqBadge" hidden>0</span></h2>
+<div class="card" id="requests"><div class="muted" data-i18n="coach.loading">Lädt …</div></div>
+<h2 data-i18n="coach.parentRequests">Eltern-Anfragen (U10 und jünger)</h2>
+<div class="card" id="parentRequests"><div class="muted" data-i18n="coach.loading">Lädt …</div></div>
+<button class="ghost" id="copyParentLinkBtn" type="button" data-i18n="coach.copyParentLink">Eltern-Link kopieren (U10 und jünger)</button>
 
-<h2>Spieler</h2>
+<h2 data-i18n="coach.players">Spieler</h2>
 <div class="card"><div id="roster"></div>
-<button class="ghost" onclick="location.href='usernames.html'">Benutzernamen meiner Spieler (suchen, kopieren, senden)</button>
-<div class="muted">Jeder Spieler bekommt automatisch einen eigenen Benutzernamen (z. B. ali.u12) für die Anmeldung mit PIN. Gleicher Name zweimal ist okay – der Benutzername macht den Unterschied.</div>
-<div class="write-only"><label>Spieler (ein Name pro Zeile)</label>
+<button class="ghost" onclick="location.href='usernames.html'" data-i18n="coach.usernamesBtn">Benutzernamen meiner Spieler (suchen, kopieren, senden)</button>
+<div class="muted" data-i18n="coach.usernamesHint">Jeder Spieler bekommt automatisch einen eigenen Benutzernamen (z. B. ali.u12) für die Anmeldung mit PIN. Gleicher Name zweimal ist okay – der Benutzername macht den Unterschied.</div>
+<div class="write-only"><label for="rosterEdit" data-i18n="coach.playersPerLine">Spieler (ein Name pro Zeile)</label>
 <textarea id="rosterEdit" placeholder="Name 1&#10;Name 2"></textarea>
-<button id="rosterSave">Spieler speichern</button></div></div>
+<button id="rosterSave" data-i18n="coach.savePlayers">Spieler speichern</button></div></div>
 
 </div>
 
 <div class="tab-kalender" hidden>
-<h2>Trainingskalender<span class="hbadge" id="rsvpBadge" hidden>0</span></h2>
+<h2><span data-i18n="coach.calendar">Trainingskalender</span><span class="hbadge" id="rsvpBadge" hidden>0</span></h2>
 <div class="card">
-<div class="monthnav"><button class="ghost" id="calPrev" aria-label="Voriger Monat">‹</button>
-<div class="name" id="calTitle">Kalender</div>
-<button class="ghost" id="calNext" aria-label="Nächster Monat">›</button></div>
-<div class="cal" id="calGrid"><div class="muted">Lädt …</div></div>
-<div class="muted" style="margin-top:12px">Blau = Training · Rosa durchgestrichen = fällt aus · Tippe auf einen Trainingstag für Details.</div>
+<div class="monthnav"><button class="ghost" id="calPrev" data-i18n-aria="coach.prevMonth" aria-label="Voriger Monat">‹</button>
+<div class="name" id="calTitle" data-i18n="coach.calendarShort">Kalender</div>
+<button class="ghost" id="calNext" data-i18n-aria="coach.nextMonth" aria-label="Nächster Monat">›</button></div>
+<div class="cal" id="calGrid"><div class="muted" data-i18n="coach.loading">Lädt …</div></div>
+<div class="muted" style="margin-top:12px" data-i18n="coach.calLegend">Blau = Training · Rosa durchgestrichen = fällt aus · Tippe auf einen Trainingstag für Details.</div>
 <div id="calDetail"></div>
 </div>
 <div class="card write-only">
-<div class="name">Training / Termin hinzufügen</div>
-<label>Datum</label><input id="calAddDate" type="date">
-<label>Titel</label><input id="calAddTitle" placeholder="z. B. Training">
-<label>Zeit (optional)</label><input id="calAddTime" placeholder="z. B. 17:00–18:30">
-<label>Ort (optional)</label><input id="calAddPlace" placeholder="z. B. Platz am Kanal">
-<button id="calAddBtn">Termin hinzufügen</button>
+<div class="name" data-i18n="coach.addSession">Training / Termin hinzufügen</div>
+<label for="calAddDate" data-i18n="common.date">Datum</label><input id="calAddDate" type="date">
+<label for="calAddTitle" data-i18n="coach.title">Titel</label><input id="calAddTitle" data-i18n-placeholder="coach.titlePh" placeholder="z. B. Training">
+<label for="calAddTime" data-i18n="coach.timeOptional">Zeit (optional)</label><input id="calAddTime" data-i18n-placeholder="coach.timePh" placeholder="z. B. 17:00–18:30">
+<label for="calAddPlace" data-i18n="coach.placeOptional">Ort (optional)</label><input id="calAddPlace" data-i18n-placeholder="coach.placePh" placeholder="z. B. Platz am Kanal">
+<button id="calAddBtn" data-i18n="coach.addAppointment">Termin hinzufügen</button>
 </div>
 <div class="card write-only">
-<div class="name">Training absagen</div>
-<div class="muted">Die Spieler bekommen deine Nachricht in der Team-App, und Rückmeldungen für diesen Tag werden gestoppt.</div>
-<label>Datum</label><input id="calCancelDate" type="date">
-<label>Nachricht ans Team</label><textarea id="calCancelMsg" placeholder="z. B. Heute fällt das Training wegen Regen aus."></textarea>
-<button class="danger" id="calCancelBtn">Training absagen (mit Nachricht ans Team)</button>
+<div class="name" data-i18n="coach.cancelTraining">Training absagen</div>
+<div class="muted" data-i18n="coach.cancelHint">Die Spieler bekommen deine Nachricht in der Team-App, und Rückmeldungen für diesen Tag werden gestoppt.</div>
+<label for="calCancelDate" data-i18n="common.date">Datum</label><input id="calCancelDate" type="date">
+<label for="calCancelMsg" data-i18n="coach.msgToTeam">Nachricht ans Team</label><textarea id="calCancelMsg" data-i18n-placeholder="coach.cancelMsgPh" placeholder="z. B. Heute fällt das Training wegen Regen aus."></textarea>
+<button class="danger" id="calCancelBtn" data-i18n="coach.cancelBtn">Training absagen (mit Nachricht ans Team)</button>
 </div>
-<h2>Rückmeldungen</h2>
-<div id="rsvpBoard"><div class="card"><div class="muted">Lädt …</div></div></div>
+<h2 data-i18n="coach.replies">Rückmeldungen</h2>
+<div id="rsvpBoard"><div class="card"><div class="muted" data-i18n="coach.loading">Lädt …</div></div></div>
 </div>
 
 <div class="tab-training" hidden>
-<h2>Trainingspläne</h2>
+<h2 data-i18n="coach.plans">Trainingspläne</h2>
 <div class="card"><div id="plans"></div>
-<div class="write-only"><label>Datum</label><input id="planDate" type="date">
-<label>Titel / Schwerpunkt</label><input id="planTitle" placeholder="z. B. Passen und Freilaufen">
-<button id="planAdd">Plan hinzufügen &amp; veröffentlichen</button></div>
-<div class="muted">Deine Pläne sieht nur dein Team.</div></div>
+<div class="write-only"><label for="planDate" data-i18n="common.date">Datum</label><input id="planDate" type="date">
+<label for="planTitle" data-i18n="coach.planTitle">Titel / Schwerpunkt</label><input id="planTitle" data-i18n-placeholder="coach.planTitlePh" placeholder="z. B. Passen und Freilaufen">
+<button id="planAdd" data-i18n="coach.addPlan">Plan hinzufügen &amp; veröffentlichen</button></div>
+<div class="muted" data-i18n="coach.plansHint">Deine Pläne sieht nur dein Team.</div></div>
 
-<h2>Markierte Übung</h2>
+<h2 data-i18n="coach.markedDrill">Markierte Übung</h2>
 <div class="card"><div id="marked"></div>
-<div class="write-only"><label>Übung aus der Bibliothek</label>
+<div class="write-only"><label for="drillSelect" data-i18n="coach.drillFromLibrary">Übung aus der Bibliothek</label>
 <select id="drillSelect"></select>
-<label>Trainingstag</label><input id="drillDate" type="date">
-<button id="drillMark">Übung markieren</button></div></div>
+<label for="drillDate" data-i18n="coach.trainingDay">Trainingstag</label><input id="drillDate" type="date">
+<button id="drillMark" data-i18n="coach.markDrill">Übung markieren</button></div></div>
 
-<h2>Session-Generator</h2>
+<h2 data-i18n="coach.generator">Session-Generator</h2>
 <div class="card">
-<div class="muted">Baut eine komplette Einheit aus der Bibliothek: Aufwärmen, Hauptteil, Spielform.</div>
-<label>Schwerpunkt</label><select id="genFocus"></select>
-<label>Dauer</label><select id="genMinutes">
-<option value="60">60 Minuten</option>
-<option value="75">75 Minuten</option>
-<option value="90" selected>90 Minuten</option>
+<div class="muted" data-i18n="coach.generatorHint">Baut eine komplette Einheit aus der Bibliothek: Aufwärmen, Hauptteil, Spielform.</div>
+<label for="genFocus" data-i18n="coach.focus">Schwerpunkt</label><select id="genFocus"></select>
+<label for="genMinutes" data-i18n="coach.duration">Dauer</label><select id="genMinutes">
+<option value="60" data-minutes="60">60 Minuten</option>
+<option value="75" data-minutes="75">75 Minuten</option>
+<option value="90" selected data-minutes="90">90 Minuten</option>
 </select>
-<label>Trainingstag</label><input id="genDate" type="date">
-<button id="genBtn">Einheit bauen</button>
+<label for="genDate" data-i18n="coach.trainingDay">Trainingstag</label><input id="genDate" type="date">
+<button id="genBtn" data-i18n="coach.buildSession">Einheit bauen</button>
 <div id="genOut"></div>
-<div class="write-only"><button id="genSave" hidden>Als Plan speichern &amp; veröffentlichen</button></div>
+<div class="write-only"><button id="genSave" hidden data-i18n="coach.saveAsPlan">Als Plan speichern &amp; veröffentlichen</button></div>
 </div>
 
-<h2>Einheit nach Zusagen</h2>
+<h2 data-i18n="coach.adaptive">Einheit nach Zusagen</h2>
 <div class="card">
-<div class="muted">Zusagen für den Trainingstag ansehen: Der Vorschlag passt die Gruppen an die Spielerzahl an – alle spielen gleichzeitig, keiner wartet. Die aktuelle Einheit bleibt bestehen, bis du den Vorschlag übernimmst.</div>
-<label>Trainingstag</label><input id="adDate" type="date">
-<div id="adBoard"><div class="muted">Lädt …</div></div>
-<label>Schwerpunkt (optional)</label><select id="adFocus"><option value="">Allgemein</option></select>
-<label>Dauer</label><select id="adMinutes">
-<option value="60">60 Minuten</option>
-<option value="75">75 Minuten</option>
-<option value="90" selected>90 Minuten</option>
+<div class="muted" data-i18n="coach.adaptiveHint">Zusagen für den Trainingstag ansehen: Der Vorschlag passt die Gruppen an die Spielerzahl an – alle spielen gleichzeitig, keiner wartet. Die aktuelle Einheit bleibt bestehen, bis du den Vorschlag übernimmst.</div>
+<label for="adDate" data-i18n="coach.trainingDay">Trainingstag</label><input id="adDate" type="date">
+<div id="adBoard"><div class="muted" data-i18n="coach.loading">Lädt …</div></div>
+<label for="adFocus" data-i18n="coach.focusOptional">Schwerpunkt (optional)</label><select id="adFocus"><option value="" data-i18n="coach.general">Allgemein</option></select>
+<label for="adMinutes" data-i18n="coach.duration">Dauer</label><select id="adMinutes">
+<option value="60" data-minutes="60">60 Minuten</option>
+<option value="75" data-minutes="75">75 Minuten</option>
+<option value="90" selected data-minutes="90">90 Minuten</option>
 </select>
-<label>Spielerzahl für den Vorschlag</label><input id="adCount" type="number" min="2" max="40" inputmode="numeric">
+<label for="adCount" data-i18n="coach.playerCount">Spielerzahl für den Vorschlag</label><input id="adCount" type="number" min="2" max="40" inputmode="numeric">
 <div id="adOut"></div>
-<div class="write-only"><button id="adApply" hidden>Vorschlag übernehmen</button></div>
+<div class="write-only"><button id="adApply" hidden data-i18n="coach.applySuggestion">Vorschlag übernehmen</button></div>
 </div>
 
-<h2>Saisonplan</h2>
+<h2 data-i18n="coach.seasonPlan">Saisonplan</h2>
 <div class="card">
-<div class="muted">Wochenplan mit steigenden Themen für dein Team: Dauer, Start und Schwerpunkt wählen, Einheiten aus der Bibliothek erzeugen, Übungen wechseln, Wochen verschieben und jede Einheit mit einem Tipp veröffentlichen. Der Plan gehört nur deinem Team.</div>
+<div class="muted" data-i18n="coach.seasonHint">Wochenplan mit steigenden Themen für dein Team: Dauer, Start und Schwerpunkt wählen, Einheiten aus der Bibliothek erzeugen, Übungen wechseln, Wochen verschieben und jede Einheit mit einem Tipp veröffentlichen. Der Plan gehört nur deinem Team.</div>
 <div class="muted" id="spMeta"></div>
-<label>Dauer</label><select id="spWeeks">
-<option value="4">4 Wochen</option>
-<option value="6">6 Wochen</option>
-<option value="8">8 Wochen</option>
-<option value="10">10 Wochen</option>
-<option value="12" selected>12 Wochen</option>
-<option value="16">16 Wochen</option>
+<label for="spWeeks" data-i18n="coach.duration">Dauer</label><select id="spWeeks">
+<option value="4" data-weeks="4">4 Wochen</option>
+<option value="6" data-weeks="6">6 Wochen</option>
+<option value="8" data-weeks="8">8 Wochen</option>
+<option value="10" data-weeks="10">10 Wochen</option>
+<option value="12" selected data-weeks="12">12 Wochen</option>
+<option value="16" data-weeks="16">16 Wochen</option>
 </select>
-<label>Startdatum</label><input id="spStart" type="date">
-<label>Schwerpunkt</label><select id="spFocus"><option value="">Ausgewogen (alle Themen)</option></select>
-<label>Trainingsdauer</label><select id="spMinutes">
-<option value="60">60 Minuten</option>
-<option value="75">75 Minuten</option>
-<option value="90" selected>90 Minuten</option>
+<label for="spStart" data-i18n="coach.startDate">Startdatum</label><input id="spStart" type="date">
+<label for="spFocus" data-i18n="coach.focus">Schwerpunkt</label><select id="spFocus"><option value="" data-i18n="coach.balanced">Ausgewogen (alle Themen)</option></select>
+<label for="spMinutes" data-i18n="coach.trainingDuration">Trainingsdauer</label><select id="spMinutes">
+<option value="60" data-minutes="60">60 Minuten</option>
+<option value="75" data-minutes="75">75 Minuten</option>
+<option value="90" selected data-minutes="90">90 Minuten</option>
 </select>
-<label>Trainingstage</label><div id="spDays" class="chips"></div>
-<div class="write-only"><button id="spGenerate">Saisonplan erzeugen</button></div>
+<span class="lbl" id="spDaysLbl" data-i18n="coach.trainingDays">Trainingstage</span><div id="spDays" class="chips" role="group" aria-labelledby="spDaysLbl"></div>
+<div class="write-only"><button id="spGenerate" data-i18n="coach.generateSeason">Saisonplan erzeugen</button></div>
 <div id="spOut"></div>
 <div class="muted" id="spNote"></div>
-<div class="write-only"><button id="spSave" hidden>Saisonplan speichern</button></div>
+<div class="write-only"><button id="spSave" hidden data-i18n="coach.saveSeason">Saisonplan speichern</button></div>
 </div>
 
-<h2>Übungsbibliothek</h2>
+<h2 data-i18n="coach.library">Übungsbibliothek</h2>
 <div class="card">
-<label>Suche</label><input id="libSearch" placeholder="Übung suchen …">
-<label>Kategorie</label><select id="libCategory"><option value="">Alle Kategorien</option></select>
+<label for="libSearch" data-i18n="coach.search">Suche</label><input id="libSearch" data-i18n-placeholder="coach.searchPh" placeholder="Übung suchen …">
+<label for="libCategory" data-i18n="coach.category">Kategorie</label><select id="libCategory"><option value="" data-i18n="coach.allCategories">Alle Kategorien</option></select>
 <div class="muted" id="libCount"></div>
-<div id="library"><div class="muted">Lädt …</div></div>
+<div id="library"><div class="muted" data-i18n="coach.loading">Lädt …</div></div>
 </div>
 </div>
 
 <div class="tab-nachrichten" hidden>
-<h2>Nachrichten<span class="hbadge" id="msgBadge" hidden>0</span></h2>
-<div class="card"><div class="name">Posteingang</div>
-<div class="muted">Nur zwischen dir und deinen Spielern.</div>
-<div id="inbox"><div class="muted">Lädt …</div></div></div>
+<h2><span data-i18n="coach.messages">Nachrichten</span><span class="hbadge" id="msgBadge" hidden>0</span></h2>
+<div class="card"><div class="name" data-i18n="coach.inbox">Posteingang</div>
+<div class="muted" data-i18n="coach.inboxHint">Nur zwischen dir und deinen Spielern.</div>
+<div id="inbox"><div class="muted" data-i18n="coach.loading">Lädt …</div></div></div>
 <div class="card" id="threadCard" hidden>
 <div class="row"><div class="name" id="threadTitle"></div>
-<button class="ghost" id="threadBack" style="width:auto;margin:0">‹ Alle</button></div>
+<button class="ghost" id="threadBack" style="width:auto;margin:0" data-i18n="coach.allThreads">‹ Alle</button></div>
 <div id="threadMsgs"></div>
-<div class="write-only"><textarea id="replyText" placeholder="Antwort schreiben …"></textarea>
-<button id="replySend">Antwort senden</button></div>
+<div class="write-only"><label for="replyText" data-i18n="coach.replyPh">Antwort schreiben …</label><textarea id="replyText" data-i18n-placeholder="coach.replyPh" placeholder="Antwort schreiben …"></textarea>
+<button id="replySend" data-i18n="coach.sendReply">Antwort senden</button></div>
 <div class="muted" id="threadNote"></div>
 </div>
-<h2>Nachricht schreiben</h2>
+<h2 data-i18n="coach.writeMessage">Nachricht schreiben</h2>
 <div class="card"><div id="messages"></div>
-<div class="write-only"><label>Empfänger</label>
-<select id="msgTarget"><option value="all">Alle Spieler</option></select>
-<textarea id="msgText" placeholder="Nachricht schreiben …"></textarea>
-<button id="msgSend">Nachricht senden</button></div></div>
+<div class="write-only"><label for="msgTarget" data-i18n="coach.recipient">Empfänger</label>
+<select id="msgTarget"><option value="all" data-i18n="coach.allPlayers">Alle Spieler</option></select>
+<label for="msgText" data-i18n="coach.messagePh">Nachricht schreiben …</label><textarea id="msgText" data-i18n-placeholder="coach.messagePh" placeholder="Nachricht schreiben …"></textarea>
+<button id="msgSend" data-i18n="coach.sendMessage">Nachricht senden</button></div></div>
 </div>
 
 <div class="tab-mehr" hidden>
-<h2>Aufgaben</h2>
+<h2 data-i18n="coach.tasks">Aufgaben</h2>
 <div class="card"><div id="tasks"></div>
-<div class="write-only"><input id="taskTitle" placeholder="Neue Aufgabe">
-<button id="taskAdd">Aufgabe hinzufügen</button></div></div>
+<div class="write-only"><label for="taskTitle" data-i18n="coach.newTaskPh">Neue Aufgabe</label><input id="taskTitle" data-i18n-placeholder="coach.newTaskPh" placeholder="Neue Aufgabe">
+<button id="taskAdd" data-i18n="coach.addTask">Aufgabe hinzufügen</button></div></div>
 
-<h2>Aufstellung / Notizen</h2>
+<h2 data-i18n="coach.lineupNotes">Aufstellung / Notizen</h2>
 <div class="card"><div id="lineup"></div>
-<div class="write-only"><textarea id="lineupEdit" placeholder="Aufstellung, Notizen …"></textarea>
-<button id="lineupSave">Speichern</button></div></div>
+<div class="write-only"><label for="lineupEdit" data-i18n="coach.lineupPh">Aufstellung, Notizen …</label><textarea id="lineupEdit" data-i18n-placeholder="coach.lineupPh" placeholder="Aufstellung, Notizen …"></textarea>
+<button id="lineupSave" data-i18n="common.save">Speichern</button></div></div>
 
 <div id="kasseSection">
-<h2>Teamkasse</h2>
+<h2 data-i18n="coach.teamCash">Teamkasse</h2>
 <div class="card"><div id="kasse"></div>
-<div class="write-only"><label>Betrag (€)</label><input id="kasseAmount" inputmode="decimal" placeholder="0">
-<label>Notiz</label><input id="kasseNote" placeholder="z. B. Trikots">
-<button id="kasseSave">Kasse speichern</button>
-<button class="ghost" id="kasseHide">Teamkasse ausblenden</button>
-<div class="muted">Nur ausblenden, wenn du keine Teamkasse brauchst. Die Daten bleiben gespeichert und du kannst sie jederzeit wieder anzeigen.</div></div></div>
+<div class="write-only"><label for="kasseAmount" data-i18n="coach.amountEur">Betrag (€)</label><input id="kasseAmount" inputmode="decimal" placeholder="0">
+<label for="kasseNote" data-i18n="common.note">Notiz</label><input id="kasseNote" data-i18n-placeholder="coach.notePh" placeholder="z. B. Trikots">
+<button id="kasseSave" data-i18n="coach.saveCash">Kasse speichern</button>
+<button class="ghost" id="kasseHide" data-i18n="coach.hideCash">Teamkasse ausblenden</button>
+<div class="muted" data-i18n="coach.hideCashHint">Nur ausblenden, wenn du keine Teamkasse brauchst. Die Daten bleiben gespeichert und du kannst sie jederzeit wieder anzeigen.</div></div></div>
 </div>
 <div id="kasseHiddenCard" hidden>
-<h2>Teamkasse</h2>
-<div class="card"><div class="muted">Die Teamkasse ist für dein Team ausgeblendet. Die gespeicherten Daten bleiben erhalten.</div>
-<div class="write-only"><button class="ghost" id="kasseShow">Teamkasse wieder anzeigen</button></div></div>
+<h2 data-i18n="coach.teamCash">Teamkasse</h2>
+<div class="card"><div class="muted" data-i18n="coach.cashHidden">Die Teamkasse ist für dein Team ausgeblendet. Die gespeicherten Daten bleiben erhalten.</div>
+<div class="write-only"><button class="ghost" id="kasseShow" data-i18n="coach.showCash">Teamkasse wieder anzeigen</button></div></div>
 </div>
 
-<h2>Spiel klug</h2>
-<div class="card" id="game"><div class="muted">Lädt …</div></div>
+<div id="gameSection" hidden>
+<h2 data-i18n="coach.game">Spiel klug</h2>
+<div class="card" id="game"><div class="muted" data-i18n="coach.loading">Lädt …</div></div>
+</div>
 </div>
 
-<button class="ghost" id="refreshBtn">Aktualisieren</button>
+<button class="ghost" id="refreshBtn" data-i18n="common.refresh">Aktualisieren</button>
 <button class="ghost" id="logoutBtn">Abmelden</button>
 </section>
 
 </div>
-<nav class="bottomnav" id="bottomNav" hidden aria-label="Trainer-Navigation">
-<button data-tab="team" class="on"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><span>Team</span><span class="badge" id="badgeTeam">0</span></button>
-<button data-tab="kalender"><svg viewBox="0 0 24 24"><path d="M5 4h14a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1M4 9h16M8 2v4M16 2v4"/></svg><span>Kalender</span><span class="badge" id="badgeKalender">0</span></button>
-<button data-tab="training"><svg viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 7l3 2.2-1.1 3.6h-3.8L9 9.2z"/></svg><span>Training</span></button>
-<button data-tab="nachrichten"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg><span>Nachrichten</span><span class="badge" id="badgeNachrichten">0</span></button>
-<button data-tab="mehr"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Mehr</span></button>
-</nav><script src="i18n/i18n.js?v=20270101-links1"></script>
-<script src="club-insights.js?v=20270101-links1"></script><script>
+<nav class="bottomnav" id="bottomNav" hidden data-i18n-aria="coach.navLabel" aria-label="Trainer-Navigation">
+<button data-tab="team" class="on"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8M22 21v-2a4 4 0 0 0-3-3.9M16 3.1a4 4 0 0 1 0 7.8"/></svg><span data-i18n="coach.navTeam">Team</span><span class="badge" id="badgeTeam">0</span></button>
+<button data-tab="kalender"><svg viewBox="0 0 24 24"><path d="M5 4h14a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1M4 9h16M8 2v4M16 2v4"/></svg><span data-i18n="coach.calendarShort">Kalender</span><span class="badge" id="badgeKalender">0</span></button>
+<button data-tab="training"><svg viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18M12 7l3 2.2-1.1 3.6h-3.8L9 9.2z"/></svg><span data-i18n="coach.navTraining">Training</span></button>
+<button data-tab="nachrichten"><svg viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H4l-1 1V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8z"/></svg><span data-i18n="coach.messages">Nachrichten</span><span class="badge" id="badgeNachrichten">0</span></button>
+<button data-tab="mehr"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span data-i18n="coach.navMore">Mehr</span></button>
+</nav><script src="i18n/i18n.js?v=20270101-links2"></script>
+<script src="club-insights.js?v=20270101-links2"></script><script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const t=(k,v)=>window.HC_I18N?HC_I18N.t(k,v):k;
 function show(id){document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));scrollTo(0,0)}
 function err(id,msg){const e=$(id);e.textContent=msg||'';e.style.display=msg?'block':'none'}
 function ok(id,msg){const e=$(id);e.textContent=msg||'';e.style.display=msg?'block':'none'}
@@ -352,6 +363,23 @@ function rosterEntries(v){
   return raw.map(x=>typeof x==='string'?{name:x}:(x&&x.name?x:null)).filter(Boolean);
 }
 function rosterNames(v){return rosterEntries(v).map(x=>x.name)}
+/* Spiel klug belongs to the U12 head coach only: other teams'
+   coaches and assistant coaches never see the (empty) game card. */
+function gameVisible(){const m=meta();
+  return m.team==='u12'&&m.role!=='assistant_coach'}
+function applyCoachLang(){
+  const m=meta();
+  $('coachLine').textContent=(m.name||'')+' · '+
+    t(m.role==='assistant_coach'?'coach.assistantReadOnly':'coach.roleHead');
+  $('roleTag').textContent=t(m.role==='assistant_coach'?'coach.roleAssistant':'coach.roleHead');
+  $('gameSection').hidden=!gameVisible();
+  document.querySelectorAll('[data-minutes]').forEach(o=>{
+    o.textContent=t('coach.minutes',{n:o.dataset.minutes})});
+  document.querySelectorAll('[data-weeks]').forEach(o=>{
+    o.textContent=t('coach.weeks',{n:o.dataset.weeks})});
+  if(!isPreview())$('logoutBtn').textContent=t('common.logout');
+}
+document.addEventListener('hc-lang',applyCoachLang);
 async function load(){
   err('mainErr','');ok('mainOk','');
   const m=meta();
@@ -361,20 +389,20 @@ async function load(){
     data=await getKeys(keys);
   }catch(e){
     if(e.status===403||e.status===401){if(!isPreview()){localStorage.removeItem('club_coach_token');localStorage.removeItem('club_coach_meta')}show('login');return}
-    show('main');err('mainErr','Laden fehlgeschlagen: '+e.message);return;
+    show('main');err('mainErr',t('coach.loadFailed',{msg:e.message}));return;
   }
   show('main');
-  $('teamTitle').textContent=m.team_name||'Mein Team';
-  $('coachLine').textContent=(m.name||'')+(m.role==='assistant_coach'?' · Assistenztrainer (nur lesen)':' · Trainer');
-  $('roleTag').textContent=m.role==='assistant_coach'?'Assistenztrainer':'Trainer';
+  $('teamTitle').textContent=m.team_name||t('coach.myTeam');
+  applyCoachLang();
   applyWriteOnly();
   $('previewBanner').style.display=isPreview()?'block':'none';
   if(isPreview())$('logoutBtn').textContent='إنهاء المعاينة والرجوع لصفحتي';
   $('bottomNav').hidden=false;
   render();loadCalendar();loadBoard();loadInbox();loadBadges();startBadgePolling();
-  loadDrills();loadGame();loadRequests();loadRecipients();loadAdaptive();loadSeason();
+  loadDrills();if(gameVisible())loadGame();loadRequests();loadRecipients();loadAdaptive();loadSeason();
   HC_I18N.setUser(m.name||'coach');
-  if(!window._insights)window._insights=HC_INSIGHTS.mount($('insights'),{api,team:()=>meta().team});
+  if(!window._insights)window._insights=HC_INSIGHTS.mount($('insights'),
+    {api,team:()=>meta().team,showGame:gameVisible});
   window._insights.load();
 }
 function render(){
@@ -515,7 +543,7 @@ async function loadParentRequests(){
       const when=x.requested_at?new Date(x.requested_at).toLocaleString('de-DE',
         {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}):'';
       const cand=(x.candidates||[]).length>1
-        ?'<label>Welches Kind? (Name doppelt)</label><select data-cand="'+esc(x.id)+'">'+
+        ?'<label for="cand-'+esc(x.id)+'">'+esc(t('coach.whichChild'))+'</label><select id="cand-'+esc(x.id)+'" data-cand="'+esc(x.id)+'">'+
           x.candidates.map(c=>'<option value="'+esc(c.id)+'">'+esc(c.name)+' ('+esc(c.login)+')</option>').join('')+'</select>':'';
       return '<div style="padding:12px 0;border-top:1px solid rgba(125,211,252,0.15)">'+
         '<div class="name">Elternteil: '+esc(x.parent_name)+'</div>'+
@@ -930,6 +958,7 @@ $('genSave').onclick=async()=>{
     ok('mainOk','Einheit gespeichert und veröffentlicht.')}catch(e){}
 };
 async function loadGame(){
+  if(!gameVisible())return;
   try{
     const d=await api('coach-game-dashboard');
     const g=d.dashboard||{};
@@ -1480,6 +1509,11 @@ $('spSave').onclick=async()=>{
   catch(e){err('mainErr','Speichern fehlgeschlagen: '+e.message);}
   btn.disabled=false;
 };
+$('copyParentLinkBtn').onclick=async()=>{
+  try{await navigator.clipboard.writeText(location.origin+'/eltern.html');
+    ok('mainOk',t('coach.copiedParentLink'))}
+  catch(e){err('mainErr',t('common.copyFailed'))}
+};
 $('refreshBtn').onclick=load;
 $('logoutBtn').onclick=()=>{
   if(isPreview()){sessionStorage.removeItem('club_coach_preview_token');
@@ -1488,7 +1522,7 @@ $('logoutBtn').onclick=()=>{
   localStorage.removeItem('club_coach_token');localStorage.removeItem('club_coach_meta');$('bottomNav').hidden=true;show('login')};
 $('loginBtn').onclick=async()=>{
   const name=$('loginName').value.trim(),pin=$('loginPin').value.trim();
-  if(!name||!pin){err('loginErr','Name und PIN ausfüllen.');return}
+  if(!name||!pin){err('loginErr',t('coach.loginFill'));return}
   $('loginBtn').disabled=true;err('loginErr','');
   try{
     const d=await api('coach2',{name,pinHash:await pinHash(pin)});
@@ -1498,13 +1532,13 @@ $('loginBtn').onclick=async()=>{
     localStorage.setItem('club_coach_meta',JSON.stringify({name:d.name,team:d.team,team_name:d.team_name,role:d.role}));
     await HC_I18N.setUser(d.name,d.lang);
     await load();
-  }catch(e){err('loginErr',e.status===429?'Zu viele Versuche. Bitte 15 Minuten warten und dann erneut versuchen.'
-    :e.status===403?'Dein Team ist aktuell gesperrt. Bitte Clubleitung fragen.'
-    :/wrong/.test(e.message)?'Name oder PIN falsch.':'Login fehlgeschlagen: '+e.message)}
+  }catch(e){err('loginErr',e.status===429?t('coach.loginRate')
+    :e.status===403?t('coach.loginSuspended')
+    :/wrong/.test(e.message)?t('coach.loginWrong'):t('coach.loginFailed',{msg:e.message}))}
   $('loginBtn').disabled=false;
 };
 HC_I18N.init({defaultLang:'de',user:(meta().name||null),
   onSave:code=>(token()&&!isPreview())?api('lang-pref',{lang:code}):Promise.resolve()})
   .then(()=>{HC_I18N.switcher($('langSwitch'));HC_I18N.switcher($('langSwitchLogin'));});
 if(token())load();else show('login');
-</script><script src="club-upgrades.js?v=20270101-up6" data-mode="coach"></script></body></html>
+</script><script src="club-upgrades.js?v=20270101-up7" data-mode="coach"></script><script>(function(){var f=window.fetch;window.fetch=function(){return f.apply(this,arguments).then(function(r){try{var t=r.headers.get('X-Session-Token');if(t){['club_coach_token','club_parent_token','club_admin_token','u12_store_token'].forEach(function(k){if(localStorage.getItem(k))localStorage.setItem(k,t)})}}catch(e){}return r})}})();</script></body></html>

@@ -130,11 +130,16 @@
     opts = opts || {};
     if (opts.user) userKey = String(opts.user);
     if (opts.onSave) onSave = opts.onSave;
+    /* A page that declares a default language (coach/admin: German)
+       must not silently start in the browser language while its static
+       text is German — lang/dir would lie to screen readers. Saved and
+       server choices still win over the page default. */
     var pick = (opts.serverLang && meta(opts.serverLang) && opts.serverLang) ||
       stored() ||
+      opts.defaultLang ||
       (meta(String(navigator.language || '').slice(0, 2)) &&
         String(navigator.language).slice(0, 2)) ||
-      opts.defaultLang || FALLBACK;
+      FALLBACK;
     return setLang(pick, { skipSave: true });
   }
   function setUser(user, serverLang) {

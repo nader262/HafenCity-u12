@@ -1043,3 +1043,7 @@ html[data-theme=hafen] .bottomnav button.on{background:linear-gradient(135deg,#3
 .upcomingcard .muted{margin-top:5px}
 .coachavatar{display:flex;align-items:center;justify-content:center;width:86px;height:86px;border-radius:18px;flex:0 0 auto;font-size:44px;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.35)}
 .msgcoach .coachavatar{width:54px;height:54px;font-size:28px;border-radius:14px}
+
+/* Sign-in (username + PIN only) and U10 parents redirect */
+.loginhero{text-align:center;font-size:56px;line-height:1.15;margin:10px 0 2px}
+.u10notice a{color:inherit;font-weight:700;text-decoration:underline;text-underline-offset:3px}

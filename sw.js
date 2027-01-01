@@ -1,18 +1,20 @@
 'use strict';
-/* HafenCity U12 service worker: Web Push only, no caching of app data. */
+/* Hamburg HafenCity FC service worker: Web Push only, no caching of app data.
+   Fallback texts stay club-generic; the server payload carries the
+   sender's own team/coach wording. */
 self.addEventListener('install', function (event) { self.skipWaiting(); });
 self.addEventListener('activate', function (event) { event.waitUntil(self.clients.claim()); });
 function safeAsset(v) {
   if (!v || typeof v !== 'string') return null;
   try {
     var u = new URL(v, self.location.origin);
-    return (u.origin === self.location.origin || u.protocol === 'https:') ? u.href : null;
+    return u.origin === self.location.origin ? u.href : null;
   } catch (e) { return null; }
 }
 self.addEventListener('push', function (event) {
   var data = {};
   try { data = event.data ? event.data.json() : {}; } catch (e) { data = {}; }
-  var title = data.title || 'HafenCity U12 — Nachricht von Trainer Nader';
+  var title = data.title || 'Hamburg HafenCity FC — Nachricht von deinem Trainer';
   event.waitUntil(self.registration.showNotification(title, {
     body: data.body || 'Öffne die Team-App und tippe auf Nachrichten.',
     /* Coach's own alerts carry his avatar (icon + large image);

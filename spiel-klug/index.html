@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Spiel klug! Fußball-Taktik · HafenCity U12</title>
+<title>Spiel klug! Fußball-Taktik · Hamburg HafenCity FC</title>
 <link rel="icon" type="image/png" sizes="32x32" href="../favicon-32.png">
 <link rel="apple-touch-icon" sizes="180x180" href="../icon-192.png">
 <link rel="manifest" href="../manifest.webmanifest">
@@ -13,18 +13,61 @@
 <link rel="stylesheet" href="step2.css?v=20261231-step2">
 </head>
 <body>
-<p style="font-family:sans-serif;margin:10px"><a href="../">← Zurück zu HafenCity U12</a></p>
+<p style="font-family:sans-serif;margin:10px"><a href="../">← Zurück zur Team-App</a></p>
 <div id="root"><p style="font-family:sans-serif">Einen Moment …</p></div>
 <script>
-(async()=>{try{
- const parts=4; let b64=''; for(let i=1;i<=parts;i++){b64+=await (await fetch('part-'+i+'.txt?v=20261227-1000-229')).text();}
- const bin=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
- const stream=new Blob([bin]).stream().pipeThrough(new DecompressionStream('gzip'));
- const code=await new Response(stream).text();
- (0,eval)(code);
-}catch(e){document.getElementById('root').innerHTML='<p style="font-family:sans-serif">Bitte Seite neu laden.</p>';console.error(e);}})();
+/* Gate: the game scripts (and with them the questions) are loaded
+   only after the server confirms, via player-home, that the signed-in
+   player belongs to Trainer Nader's team (game.visible). Everyone
+   else gets a German notice and no game code is fetched.
+   Limit: spiel-klug.js itself stays a static file, so a direct fetch
+   of that URL can still read the questions; points/challenges are
+   already enforced server-side. Full protection needs the API to
+   serve the game code only after this check. */
+(async()=>{
+ const root=document.getElementById('root');
+ const deny=(text)=>{
+  root.innerHTML='<div style="font-family:sans-serif;max-width:520px;margin:32px auto;padding:24px;'+
+   'border-radius:16px;background:rgba(255,255,255,.08);text-align:center">'+
+   '<div style="font-size:48px" aria-hidden="true">⚽</div>'+
+   '<h1 style="font-size:22px">Spiel klug!</h1><p>'+text+'</p>'+
+   '<p><a href="../" style="display:inline-block;min-height:44px;line-height:44px;padding:0 22px;'+
+   'border-radius:12px;background:#1288C7;color:#fff;text-decoration:none;font-weight:700">'+
+   'Zur Team-App</a></p></div>';
+ };
+ let token=null;
+ try{token=localStorage.getItem('u12_store_token')}catch(e){}
+ if(!token){
+  deny('Bitte melde dich zuerst in der Team-App mit deinem Benutzernamen und deiner PIN an. '+
+       'Das Spiel ist nur für die Spieler von Trainer Nader.');
+  return;
+ }
+ let home=null;
+ try{
+  const r=await fetch('/api/store',{method:'POST',
+   headers:{'Content-Type':'application/json','Authorization':'Bearer '+token},
+   body:JSON.stringify({action:'player-home'})});
+  if(r.ok)home=await r.json();
+ }catch(e){home=null}
+ if(!home||!home.ok||!home.game||!home.game.visible){
+  deny('Dieses Spiel ist nur für die Spieler von Trainer Nader. '+
+       'Wenn du zu einem anderen Team gehörst, findest du deine Termine und Nachrichten in der Team-App.');
+  return;
+ }
+ const load=(src)=>new Promise((resolve,reject)=>{
+  const s=document.createElement('script');
+  s.src=src;s.onload=resolve;s.onerror=reject;
+  document.body.appendChild(s);
+ });
+ try{
+  await load('spiel-klug.js?v=__SPIEL_HASH__');
+  await load('step1.js?v=20261231-step1c');
+  await load('step2.js?v=20261231-step2');
+ }catch(e){
+  root.innerHTML='<p style="font-family:sans-serif">Bitte Seite neu laden.</p>';
+  console.error(e);
+ }
+})();
 </script>
-<script src="step1.js?v=20261231-step1c" defer></script>
-<script src="step2.js?v=20261231-step2" defer></script>
 </body>
 </html>

@@ -3,13 +3,20 @@
 <meta name="robots" content="noindex,nofollow">
 <title>Trainer-Anmeldung — Hamburg HafenCity FC</title>
 <meta name="theme-color" content="#0B1220">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="HafenCity Trainer">
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:system-ui;background:#07111f;color:#eef6ff}
 .wrap{max-width:430px;margin:auto;padding:22px 16px 40px}
 .tag{display:inline-block;background:#12365e;color:#8fd0ff;padding:5px 10px;border-radius:99px;font-size:12px}
-h1{font-size:27px;margin:12px 0 4px}.sub{color:#9db4cc;margin:0 0 18px;line-height:1.65}
+h1{font-size:27px;margin:12px 0 4px}.sub{color:#B6C2D2;margin:0 0 18px;line-height:1.65}
 .card{background:#0d1d33;border:1px solid #1d3a5f;border-radius:20px;padding:16px;margin:12px 0}
-label{font-size:13px;color:#9db4cc;display:block;margin-top:12px}
+label{font-size:13px;color:#B6C2D2;display:block;margin-top:12px}
 input,select{width:100%;padding:13px;border-radius:14px;border:1px solid #24466e;background:#08172a;color:white;margin-top:8px;font-size:16px}
 button{border:0;border-radius:14px;padding:13px 14px;font-weight:800;font-size:15px;background:#1683ff;color:white;width:100%;margin-top:16px;cursor:pointer}
 button:disabled{opacity:.5}
@@ -17,27 +24,27 @@ button:disabled{opacity:.5}
 .err{background:#3d1d24;border:1px solid #7a2b3a;color:#ffb3bc;border-radius:16px;padding:12px;line-height:1.65;margin:12px 0;display:none}
 .ok{background:#123d2b;border:1px solid #1f6b45;color:#a9f0c6;border-radius:16px;padding:14px;line-height:1.7;margin:12px 0;display:none}
 .hp{position:absolute;left:-9999px;opacity:0}
-</style><link rel="stylesheet" href="dark-glass.css?v=20270101-dg1"></head><body><div class="wrap">
+</style><link rel="stylesheet" href="dark-glass.css?v=20270101-dg2"></head><body><div class="wrap">
 <span class="tag">Hamburg HafenCity FC</span>
 <h1>Trainer-Anmeldung</h1>
 <p class="sub">Lege dein Team an. Nach der Freigabe durch die Vereinsleitung kannst du dich mit deinem Namen und PIN anmelden und siehst nur dein eigenes Team.</p>
 <div class="err" id="err"></div>
 <div class="ok" id="ok"></div>
 <form class="card" id="form">
-<label>Dein Name</label>
+<label for="coachName">Dein Name</label>
 <input id="coachName" autocomplete="name" placeholder="Vor- und Nachname" required>
-<label>Name deines Teams</label>
+<label for="teamName">Name deines Teams</label>
 <input id="teamName" placeholder="z. B. 1. E-Jugend" required>
-<label>Altersklasse</label>
+<label for="ageGroup">Altersklasse</label>
 <select id="ageGroup" required>
 <option value="">Bitte wählen</option>
 <option>G-Jugend (U7)</option><option>F-Jugend (U9)</option><option>E-Jugend (U11)</option>
 <option>D-Jugend (U13)</option><option>C-Jugend (U15)</option><option>B-Jugend (U17)</option>
 <option>A-Jugend (U19)</option><option>Herren</option><option>Damen</option><option>Sonstige</option>
 </select>
-<label>PIN wählen (mind. 4 Ziffern)</label>
+<label for="pin">PIN wählen (mind. 4 Ziffern)</label>
 <input id="pin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="••••" required>
-<label>PIN wiederholen</label>
+<label for="pin2">PIN wiederholen</label>
 <input id="pin2" type="password" inputmode="numeric" autocomplete="new-password" placeholder="••••" required>
 <input class="hp" id="website" tabindex="-1" autocomplete="off">
 <button id="sendBtn" type="submit">Anmeldung senden</button>

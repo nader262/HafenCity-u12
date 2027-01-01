@@ -1,19 +1,22 @@
 /* Dark Glass — unified design language for all HafenCity club pages.
    Source values: bg #0B1220 + glow #164E63, card rgba(255,255,255,.055),
    border rgba(125,211,252,.22), radius 22px, blur 14px, sky #38BDF8/#7DD3FC,
-   text #E2E8F0/#94A3B8, primary button sky with navy text, touch >= 44px.
+   text #E2E8F0/#B6C2D2 (muted >=4.5:1 even over the glow), primary button sky with navy text, touch >= 44px.
    Loaded after each page's own styles. CSS only — no logic. */
 :root{
   --dg-bg:#0B1220;--dg-glow:#164E63;
   --dg-card:rgba(255,255,255,0.055);--dg-card-hi:rgba(255,255,255,0.09);
   --dg-line:rgba(125,211,252,0.22);
   --dg-sky:#38BDF8;--dg-sky2:#7DD3FC;
-  --dg-text:#E2E8F0;--dg-muted:#94A3B8;
+  --dg-text:#E2E8F0;--dg-muted:#B6C2D2;
   --dg-radius:22px;--dg-radius-ctl:12px;--dg-blur:14px;
   --dg-shadow:0 18px 45px rgba(0,0,0,0.35);
   color-scheme:dark;
 }
-:focus-visible{outline:2px solid var(--dg-sky);outline-offset:2px}
+:focus-visible{outline:3px solid var(--dg-sky);outline-offset:2px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{
+  outline:3px solid var(--dg-sky)!important;outline-offset:1px;
+  border-color:var(--dg-sky);box-shadow:0 0 0 4px rgba(56,189,248,.25)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}
 }
@@ -39,9 +42,20 @@ html:not([data-theme]) input,html:not([data-theme]) select,html:not([data-theme]
   border-radius:var(--dg-radius-ctl);min-height:44px;
 }
 html:not([data-theme]) input:focus,html:not([data-theme]) select:focus,html:not([data-theme]) textarea:focus{
-  border-color:var(--dg-sky);outline:none;
+  border-color:var(--dg-sky);outline:3px solid var(--dg-sky);outline-offset:1px;
+  box-shadow:0 0 0 4px rgba(56,189,248,.25);
 }
-html:not([data-theme]) ::placeholder{color:var(--dg-muted)}
+/* Muted text stays readable over the top glow (was #94A3B8 at opacity .7
+   in places, ~3.6:1 there); group captions (.lbl) match label styling. */
+html:not([data-theme]) .muted,html:not([data-theme]) .sub,html:not([data-theme]) label,
+html:not([data-theme]) .lbl,html:not([data-theme]) .steps,html:not([data-theme]) .foot,
+html:not([data-theme]) .msg .who,
+html:not([data-theme]) .kpi span,html:not([data-theme]) .cal .dow{
+  color:var(--dg-muted);opacity:1}
+html:not([data-theme]) .lbl{font-size:13px;display:block;margin-top:12px}
+html:not([data-theme]) .bottomnav button,html:not([data-theme]) .bottombar a{color:var(--dg-muted)}
+html:not([data-theme]) .bottomnav button.on,html:not([data-theme]) .bottombar a.on{color:var(--dg-sky2)}
+html:not([data-theme]) ::placeholder{color:#A8B6C8;opacity:1}
 html:not([data-theme]) button,html:not([data-theme]) .btn{
   border-radius:var(--dg-radius-ctl);min-height:44px;
 }
@@ -205,7 +219,7 @@ html[data-theme=lux] .fbtext,html[data-theme=lux] .compose-text{
   border-radius:var(--dg-radius-ctl);box-shadow:none!important;min-height:44px;
   color-scheme:dark;
 }
-html[data-theme=hafen] ::placeholder,html[data-theme=lux] ::placeholder{color:var(--dg-muted)}
+html[data-theme=hafen] ::placeholder,html[data-theme=lux] ::placeholder{color:#A8B6C8;opacity:1}
 
 html[data-theme=hafen] .bottomnav,html[data-theme=lux] .bottomnav{
   background:rgba(11,18,32,.92)!important;border-top:1px solid var(--dg-line);
@@ -218,3 +232,6 @@ html[data-theme=hafen] .bottomnav button,html[data-theme=lux] .bottomnav button{
 html[data-theme=hafen] .bottomnav button.on,html[data-theme=lux] .bottomnav button.on{
   background:rgba(56,189,248,.18);color:var(--dg-sky2);box-shadow:none!important;
 }
+
+html[data-theme=hafen] .muted,html[data-theme=lux] .muted,
+html[data-theme=hafen] .sub,html[data-theme=lux] .sub{color:var(--dg-muted);opacity:1}

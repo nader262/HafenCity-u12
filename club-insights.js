@@ -33,7 +33,7 @@
       '.hci-row:first-child{border-top:0}' +
       '.hci-kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin:12px 0}' +
       '.hci-kpi{background:rgba(255,255,255,.055);border:1px solid rgba(125,211,252,.22);border-radius:18px;padding:12px;text-align:center}' +
-      '.hci-kpi b{font-size:26px;color:#7DD3FC;display:block}.hci-kpi span{font-size:12px;color:#94A3B8}' +
+      '.hci-kpi b{font-size:26px;color:#7DD3FC;display:block}.hci-kpi span{font-size:12px;color:#B6C2D2}' +
       '.hci-bar{height:12px;border-radius:99px;background:rgba(148,163,184,.18);overflow:hidden;margin:5px 0 10px}' +
       '.hci-bar i{display:block;height:100%;background:#38BDF8;border-radius:99px}' +
       '.hci-monthnav{display:flex;justify-content:space-between;align-items:center;gap:10px;margin:8px 0}' +
@@ -48,7 +48,7 @@
       return '<svg class="hci-donut" width="170" height="170" viewBox="0 0 170 170" role="img">' +
         '<circle cx="85" cy="85" r="59" fill="none" stroke="rgba(148,163,184,.25)" stroke-width="26"/>' +
         '<text x="85" y="82" text-anchor="middle" fill="#E2E8F0" font-size="34" font-weight="800">—</text>' +
-        '<text x="85" y="106" text-anchor="middle" fill="#94A3B8" font-size="12">' +
+        '<text x="85" y="106" text-anchor="middle" fill="#B6C2D2" font-size="12">' +
         esc(T().t('donut.total')) + '</text></svg>';
     }
     var a0 = -Math.PI / 2, paths = '';
@@ -75,11 +75,13 @@
     return '<svg class="hci-donut" width="170" height="170" viewBox="0 0 170 170" role="img">' + paths +
       '<text x="85" y="82" text-anchor="middle" fill="#E2E8F0" font-size="34" font-weight="800">' +
       esc(T().fmtNum(total)) + '</text>' +
-      '<text x="85" y="106" text-anchor="middle" fill="#94A3B8" font-size="12">' +
+      '<text x="85" y="106" text-anchor="middle" fill="#B6C2D2" font-size="12">' +
       esc(T().t('donut.total')) + '</text></svg>';
   }
+  var mountSeq = 0;
   function mount(el, opts) {
     injectCss();
+    var uid = 'hci' + (++mountSeq) + '-';
     var state = { data: null, mode: 'next', slice: null, month: null,
       playerId: null, dev: null, msg: '', err: '' };
     function team() { return typeof opts.team === 'function' ? opts.team() : opts.team; }
@@ -202,8 +204,8 @@
           (p.id === state.playerId ? ' selected' : '') + '>' + esc(p.name) + '</option>';
       }).join('');
       return '<h2>' + esc(t.t('dev.title')) + '</h2><div class="card">' +
-        '<label>' + esc(t.t('dev.pickPlayer')) + '</label>' +
-        '<select data-dev-player="1">' + optsHtml + '</select>' +
+        '<label for="' + uid + 'player">' + esc(t.t('dev.pickPlayer')) + '</label>' +
+        '<select id="' + uid + 'player" data-dev-player="1">' + optsHtml + '</select>' +
         '<div data-dev-body="1"><div class="muted">' + esc(t.t('common.loading')) + '</div></div>' +
         '<div class="muted">' + esc(t.t('dev.privateNote')) + '</div></div>';
     }
@@ -222,7 +224,7 @@
       var grid = [0, 0.5, 1].map(function (g) {
         return '<line x1="' + padL + '" y1="' + y(g) + '" x2="' + (W - padR) + '" y2="' + y(g) +
           '" stroke="rgba(148,163,184,.25)"/><text x="' + (padL - 6) + '" y="' + (y(g) + 4) +
-          '" text-anchor="end" fill="#94A3B8" font-size="12">' + esc(T().fmtPercent(g * 100)) + '</text>';
+          '" text-anchor="end" fill="#B6C2D2" font-size="12">' + esc(T().fmtPercent(g * 100)) + '</text>';
       }).join('');
       var line = pts.filter(function (p) { return p.rate != null; })
         .map(function (p) { return x(p.i).toFixed(1) + ',' + y(p.rate).toFixed(1); }).join(' ');
@@ -233,9 +235,9 @@
           '" r="5" fill="' + col + '"><title>' + esc(p.date) + '</title></circle>';
       }).join('');
       var first = series[0], lastS = series[series.length - 1];
-      var axis = first ? '<text x="' + padL + '" y="' + (H - 10) + '" fill="#94A3B8" font-size="12">' +
+      var axis = first ? '<text x="' + padL + '" y="' + (H - 10) + '" fill="#B6C2D2" font-size="12">' +
         esc(T().fmtDate(first.date, { day: '2-digit', month: '2-digit' })) + '</text>' +
-        '<text x="' + (W - padR) + '" y="' + (H - 10) + '" text-anchor="end" fill="#94A3B8" font-size="12">' +
+        '<text x="' + (W - padR) + '" y="' + (H - 10) + '" text-anchor="end" fill="#B6C2D2" font-size="12">' +
         esc(T().fmtDate(lastS.date, { day: '2-digit', month: '2-digit', year: 'numeric' })) + '</text>' : '';
       return '<svg class="hci-chart" viewBox="0 0 640 220" role="img" aria-label="' +
         esc(T().t('dev.attendance')) + '">' + grid +
@@ -264,7 +266,11 @@
         (a.last_reply ? esc(t.fmtDate(a.last_reply.session_date)) + ' · ' +
           esc(t.t(a.last_reply.status === 'zusage' ? 'donut.coming' : 'donut.absent'))
           : esc(t.t('dev.noReplyYet'))) + '</div>';
-      /* Spiel klug */
+      /* Spiel klug — only where the game belongs to this team/role
+         (opts.showGame); other teams and assistant coaches see no
+         empty game block. */
+      var showGame = !opts.showGame || opts.showGame();
+      if (showGame) {
       html += '<h2 style="font-size:16px">' + esc(t.t('dev.game')) + '</h2>';
       if (!d.game) {
         html += '<div class="muted">' + esc(t.t('dev.gameNoData')) + '</div>';
@@ -284,6 +290,7 @@
               (x.rate == null ? '—' : esc(t.fmtPercent(x.rate))) + ' (' + esc(t.fmtNum(x.total)) + ')</div>' +
               '<div class="hci-bar"><i style="width:' + (x.rate || 0) + '%"></i></div>';
           }).join('');
+      }
       }
       /* Evaluations */
       html += '<h2 style="font-size:16px">' + esc(t.t('dev.evaluations')) + '</h2>';
@@ -311,16 +318,16 @@
       if (d.can_evaluate) {
         html += '<div class="muted" style="margin-top:14px">' + esc(t.t('dev.scale')) + '</div>' +
           SKILLS.map(function (s) {
-            return '<label>' + esc(t.t('skill.' + s)) + '</label>' +
-              '<select data-eval-skill="' + s + '"><option value="">—</option>' +
+            return '<label for="' + uid + 'eval-' + s + '">' + esc(t.t('skill.' + s)) + '</label>' +
+              '<select id="' + uid + 'eval-' + s + '" data-eval-skill="' + s + '"><option value="">—</option>' +
               [1, 2, 3, 4, 5].map(function (n) {
                 return '<option value="' + n + '">' + n + '</option>';
               }).join('') + '</select>';
           }).join('') +
-          '<label>' + esc(t.t('dev.evalDate')) + '</label>' +
-          '<input type="date" data-eval-date="1" value="' + esc(state.data.today) + '">' +
-          '<label>' + esc(t.t('dev.evalNote')) + '</label>' +
-          '<textarea data-eval-note="1" maxlength="500"></textarea>' +
+          '<label for="' + uid + 'eval-date">' + esc(t.t('dev.evalDate')) + '</label>' +
+          '<input type="date" id="' + uid + 'eval-date" data-eval-date="1" value="' + esc(state.data.today) + '">' +
+          '<label for="' + uid + 'eval-note">' + esc(t.t('dev.evalNote')) + '</label>' +
+          '<textarea id="' + uid + 'eval-note" data-eval-note="1" maxlength="500"></textarea>' +
           '<button type="button" data-eval-save="1">' + esc(t.t('dev.addEvaluation')) + '</button>' +
           '<div class="muted" data-eval-msg="1"></div>';
       }

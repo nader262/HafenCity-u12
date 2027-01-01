@@ -21,8 +21,10 @@ function sbHeaders(extra) {
   return h;
 }
 const PLAYERS = ['Gulien','Navin','Mio','Fritz','Ibrahim','Freddy','Baran','Raysa','Dereck','Charlie','Tim','Luan','Vincent'];
-const PUBLIC_KEYS = new Set(['team_roster','episode_visible','custom_next','u12_events_public',
-  'spiel_klug_weekly','spiel_klug_training','spiel_klug_tournament','spiel_klug_coach']);
+/* spiel_klug_* keys are NOT public (audit fix 2027-01-01): the game
+   belongs to the home team only, so anonymous callers and every other
+   team are refused server-side (see gameKeyBlocked). */
+const PUBLIC_KEYS = new Set(['team_roster','episode_visible','custom_next','u12_events_public']);
 const ENCRYPTED_KEYS = new Set(['kid_accounts','kid_messages','kid_direct_messages','kid_feedback',
   'spiel_klug_parents','spiel_klug_trades','trainer_inbox_read','trainer_server_pin_v1','u12_profiles','analyzer_jobs',
   'custom_drills','drill_link_requests','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests',
@@ -46,12 +48,44 @@ const PARENT_TTL_MS = 14 * 24 * 3600 * 1000;
    data only with an explicit adminEdit flag. Shared: drill library and
    question bank. Personal to the head coach: analyzer, prompt queue. */
 const DEFAULT_TEAM = 'u12';
+/* Home-team identity is the team id ONLY (audit fix 2027-01-01): a
+   second team in the same age group (another U12) is not Nader's team
+   and inherits nothing of it -- no coach name, rhythm, game or places.
+   age_group is a label for logins/pickers, never an identity check. */
+function isHomeTeam(team) { return team === DEFAULT_TEAM; }
+/* Session lifetimes (audit fix 2027-01-01, was 180 days for everyone):
+   owner/club-admin 30 days, coach/assistant 90, kid/parent 90.
+   Sliding renewal: a session in its last third is re-issued in the
+   X-Session-Token response header (same payload, fresh exp); clients
+   that store it stay signed in, clients that ignore it simply expire
+   at the stated lifetime. Preview/pending tokens never renew. */
+const SESSION_TTL_MS = { ownerAdmin: 30 * 24 * 3600 * 1000,
+  coach: 90 * 24 * 3600 * 1000, kidParent: 90 * 24 * 3600 * 1000 };
+function sessionTtlMs(auth) {
+  if (!auth || auth.preview === true) return 0;
+  if (isOwner(auth) || isClubAdmin(auth)) return SESSION_TTL_MS.ownerAdmin;
+  if (auth.role === 'coach' || auth.role === 'assistant_coach') return SESSION_TTL_MS.coach;
+  if (auth.role === 'kid' || auth.role === 'parent') return SESSION_TTL_MS.kidParent;
+  return 0;
+}
+function maybeRenewSession(res, auth) {
+  try {
+    const ttl = sessionTtlMs(auth);
+    if (!ttl || !auth.exp) return;
+    const remaining = auth.exp - Date.now();
+    if (remaining <= 0 || remaining >= ttl / 3) return;
+    res.setHeader('X-Session-Token',
+      sign(Object.assign({}, auth, { exp: Date.now() + ttl })));
+    res.setHeader('Access-Control-Expose-Headers', 'X-Session-Token');
+  } catch (e) { /* renewal must never break the request itself */ }
+}
 const SHARED_KEYS = new Set(['custom_drills']);
 const PERSONAL_COACH_KEYS = new Set(['analyzer_jobs','prompt_photo_requests',
   'trainer_server_pin_v1','coach_helper_v1','coach_notify_v1','push_subscriptions_v1','push_sent_v1']);
 const ASSISTANT_BLOCKED = new Set(['u12_kasse','team_settings_v1','u12_profiles','analyzer_jobs','custom_drills',
   'drill_link_requests','trainer_inbox_read','trainer_server_pin_v1','coach_helper_v1',
-  'coach_notify_v1','prompt_photo_requests','push_subscriptions_v1','push_sent_v1','kid_notify_v1','coach_inbox_read']);
+  'coach_notify_v1','prompt_photo_requests','push_subscriptions_v1','push_sent_v1','kid_notify_v1','coach_inbox_read',
+  'fees_v1','development_v1','player_evaluations_v1']);
 function baseKey(key) { return String(key).replace(/^team_[a-z0-9-]+__/, ''); }
 function teamKey(key, team) {
   const k = baseKey(key);
@@ -432,15 +466,18 @@ function filterForKid(key, value, name, auth) {
 /* Spiel klug is Nader's team's game only (2027-01-01): a kid session
    from any other team and every parent session are blocked from all
    spiel_klug_* keys on every path (get via canRead, set, like prefix).
-   U12 kids, the U12 coach and coach-game-dashboard are untouched.
-   Anonymous callers keep the pre-existing narrow surface (PUBLIC_KEYS
-   and the legacy parentId entry on the default team); resolveTeam
-   already keeps them out of every other team. */
+   Home-team kids/coach and coach-game-dashboard are untouched.
+   Anonymous callers (incl. the legacy parentId entry) are refused
+   every game key; a game key addressed to a non-home team is refused
+   for everyone, so no prefixed copy can be read or written. */
 function isGameKey(key) { return baseKey(key).startsWith('spiel_klug_'); }
 function gameKeyBlocked(auth) {
-  if (!auth) return false;
-  if (auth.role === 'parent') return true;
-  return auth.role === 'kid' && (auth.team || DEFAULT_TEAM) !== DEFAULT_TEAM;
+  /* Home team only: anonymous, parents, and every session whose teams
+     do not include the home team id are blocked -- coach, assistant
+     and kid alike. Owner/club-admin keep oversight access. */
+  if (!auth || auth.role === 'parent') return true;
+  if (isOwner(auth) || isClubAdmin(auth)) return false;
+  return !authTeams(auth).includes(DEFAULT_TEAM);
 }
 function canRead(rawKey, auth, parentId) {
   if (auth && auth.role === 'parent') return false; /* parent: dedicated actions only */
@@ -456,7 +493,6 @@ function canRead(rawKey, auth, parentId) {
   if (['player_evaluations_v1','season_plan_v1','fees_v1','attendance_register_v1','matches_v1','development_v1'].includes(key)) return false;
   if (PERSONAL_COACH_KEYS.has(key)) return isNader(auth);
   if (PUBLIC_KEYS.has(key)) return true;
-  if (key === 'spiel_klug_parents' && parentId) return true;
   if (!auth) return false;
   if (auth.role === 'assistant_coach') return !ASSISTANT_BLOCKED.has(key);
   if (auth.role === 'coach' || isClubAdmin(auth)) return true;
@@ -470,9 +506,15 @@ function canRead(rawKey, auth, parentId) {
    recipients) immediately, and only his own team's players ever appear.
    Returned as an array: the legacy coach/kids apps normalize arrays only,
    so the old {players:[...]} shape silently fell back to the fixed 13. */
+const rosterCache = new Map(); /* team+fingerprint -> {at, value}, 5s */
 async function rosterForTeam(team, rawEntries) {
-  if (team === DEFAULT_TEAM) await ensureU12Players();
-  const reg = await loadPlayerRegistry();
+  const fp = team + ':' + crypto.createHash('sha256')
+    .update(JSON.stringify(rawEntries || [])).digest('hex').slice(0, 16);
+  const hit = rosterCache.get(fp);
+  if (hit && Date.now() - hit.at < 5000)
+    return JSON.parse(JSON.stringify(hit.value));
+  const reg = isHomeTeam(team) ? await ensureU12Players()
+    : await loadPlayerRegistry();
   const approved = reg.players.filter((x) => x.team === team && x.active !== false &&
     !isPending(x) && x.name !== 'Trainer (Test)');
   const byId = new Map(approved.map((x) => [x.id, x]));
@@ -490,13 +532,18 @@ async function rosterForTeam(team, rawEntries) {
   for (const player of approved) {
     if (!used.has(player.id)) out.push({ id: player.id, name: player.name, login: player.login, position: '', foot: '' });
   }
-  return out;
+  rosterCache.set(fp, { at: Date.now(), value: out });
+  if (rosterCache.size > 64) rosterCache.clear();
+  return JSON.parse(JSON.stringify(out));
 }
 async function handleGet(keys, auth, parentId, team) {
-  const rows = [];
-  for (const rawKey of keys) {
+  /* Keys fetched in parallel (order preserved); each key's checks and
+     filtering are unchanged, so team_roster no longer waits behind
+     every other key's round-trip. */
+  const rows = (await Promise.all(keys.map(async (rawKey) => {
     const key = baseKey(rawKey);
-    if (!/^[a-z0-9_]+$/i.test(rawKey) || !canRead(key, auth, parentId)) {
+    if (!/^[a-z0-9_]+$/i.test(rawKey) || !canRead(key, auth, parentId) ||
+        (isGameKey(key) && !isHomeTeam(team))) {
       const e = new Error('forbidden'); e.code = 403; throw e;
     }
     const row = await sbGetRaw(teamKey(key, team));
@@ -506,9 +553,9 @@ async function handleGet(keys, auth, parentId, team) {
         if (!auth || auth.role === 'kid') {
           roster = roster.map((e) => ({ name: e.name, position: e.position, foot: e.foot }));
         }
-        rows.push({ key, value: roster, updated_at: null });
+        return { key, value: roster, updated_at: null };
       }
-      continue;
+      return null;
     }
     let value = decryptValue(row.value);
     if (key === 'team_roster') {
@@ -539,8 +586,8 @@ async function handleGet(keys, auth, parentId, team) {
     } else if (auth && auth.role === 'kid') {
       value = filterForKid(key, value, auth.name, auth);
     }
-    rows.push({ key, value, updated_at: row.updated_at });
-  }
+    return { key, value, updated_at: row.updated_at };
+  }))).filter(Boolean);
   return rows;
 }
 /* Coach push: meaningful kid activity only. Message bodies never leave
@@ -651,7 +698,11 @@ function makeLogin(reg, name, ageGroup, team) {
   return base + '.' + Date.now().toString(36);
 }
 async function loadPlayerRegistry() {
-  const reg = (await sbGet('club_players_v1')) || {};
+  /* sbGetLarge validates updated_at with a tiny read and reuses the
+     decrypted copy; cloned here because callers mutate the registry
+     before writing it back. */
+  const rawReg = await sbGetLarge('club_players_v1');
+  const reg = rawReg ? JSON.parse(JSON.stringify(rawReg)) : {};
   if (!Array.isArray(reg.players)) reg.players = [];
   if (!Array.isArray(reg.reserved)) reg.reserved = [];
   return reg;
@@ -695,7 +746,8 @@ function prunePending(reg, nowMs) {
   return changed;
 }
 async function clubTeams() {
-  const registry = (await sbGet('club_teams_v1')) || [];
+  const rawTeams = await sbGetLarge('club_teams_v1');
+  const registry = rawTeams ? JSON.parse(JSON.stringify(rawTeams)) : [];
   const teams = Array.isArray(registry) ? registry.slice() : [];
   if (!teams.some((t) => t.slug === DEFAULT_TEAM)) {
     teams.unshift({ slug: DEFAULT_TEAM, name: '1./2. D-Jugend (U12)', age_group: 'U12', active: true, is_test: false });
@@ -803,6 +855,7 @@ async function ensureU12Players() {
    (duplicates get .2 logins), deactivate removed ones (login reserved).
    Returns enriched entries the coach UI shows with the login name. */
 async function syncRosterPlayers(team, entries) {
+  rosterCache.clear();
   return withPlayerLock(async () => {
     const reg = await loadPlayerRegistry();
     if (team === DEFAULT_TEAM) {
@@ -855,7 +908,7 @@ async function playerByLogin(login) {
 function kidToken(player) {
   return sign({ role: 'kid', name: player.name, player_id: player.id, login: player.login,
     team: player.team, teams: [player.team], sv: Number(player.session_version) || 0,
-    exp: Date.now() + 180 * 24 * 3600 * 1000 });
+    exp: Date.now() + SESSION_TTL_MS.kidParent });
 }
 
 async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
@@ -863,7 +916,7 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
   for (const rowIn of rowsIn) {
     const rawKey = String(rowIn.key || '');
     const key = baseKey(rawKey);
-    if (isGameKey(key) && gameKeyBlocked(auth)) {
+    if (isGameKey(key) && (gameKeyBlocked(auth) || !isHomeTeam(team))) {
       const e = new Error('game forbidden'); e.code = 403; throw e;
     }
     const row = { key, value: cleanClientValue(rowIn.value) };
@@ -1970,6 +2023,7 @@ function finishStats(o) {
 }
 async function coachGameDashboard(auth, team) {
   if (!auth || (auth.role !== 'coach' && !isClubAdmin(auth))) throw forbid('coach only');
+  if (!isHomeTeam(team) || gameKeyBlocked(auth)) throw forbid('game forbidden');
   const rows = await sbLike(teamKey('spiel_klug_score_', team));
   const weekAgo = Date.now() - 7 * 24 * 3600 * 1000;
   const teamCum = topicStats(), teamWeek = topicStats();
@@ -2093,8 +2147,8 @@ function requireHeadCoach(auth, team) {
   if (!authTeams(auth).includes(team)) throw forbid('team forbidden');
 }
 async function approvedPlayers(team) {
-  if (team === DEFAULT_TEAM) await ensureU12Players();
-  const reg = await loadPlayerRegistry();
+  const reg = isHomeTeam(team) ? await ensureU12Players()
+    : await loadPlayerRegistry();
   return reg.players.filter((x) => x.team === team && x.active !== false &&
     !isPending(x) && x.name !== 'Trainer (Test)')
     .sort((a, b) => a.name.localeCompare(b.name) || a.login.localeCompare(b.login));
@@ -2903,8 +2957,9 @@ async function seasonPlanPublish(data, auth, team) {
    Fees, one-tap register, director weekly report, daily backup,
    full matches, periodic development. Every value lives in an
    encrypted per-team coach_store key served only through these
-   actions; generic get/set refuse the keys. Assistant/preview read
-   where the plan allows; only the team's head coach writes (club
+   actions; generic get/set refuse the keys. The assistant never
+   reads fees, periodic development or individual evaluations (403);
+   only the team's head coach writes (club
    admin may set fees / read the report; backup is owner-only).
    Another team's coach, a kid and a parent get 403 before data,
    except my-club which serves exactly the caller's own child/self. */
@@ -2916,6 +2971,8 @@ function money(v) {
   return isFinite(n) && n >= 0 && n <= 10000 ? n : null;
 }
 async function feesRead(auth, team, monthIn) {
+  /* Assistant never reads fees (Beiträge), even of his own team. */
+  if (auth && auth.role === 'assistant_coach') throw forbid('assistant forbidden');
   requireTeamReader(auth, team);
   const month = validMonth(monthIn) ? monthIn : thisMonth();
   const [players, raw] = await Promise.all([
@@ -3187,6 +3244,15 @@ function backupSha(rows) {
   return crypto.createHash('sha256')
     .update(JSON.stringify(rows.map((r) => [r.key, r.value]))).digest('hex');
 }
+const BACKUP_STATUS_KEY = 'club_backup_status_v1';
+/* Last backup outcome (success + error) under an owner-only club_ key,
+   read back through backup-status; recording never breaks a backup. */
+async function recordBackupStatus(patch) {
+  try {
+    const prev = (await sbGet(BACKUP_STATUS_KEY)) || {};
+    await sbSet(BACKUP_STATUS_KEY, Object.assign({}, prev, patch));
+  } catch (e) { /* status recording is best-effort */ }
+}
 async function createBackup(date) {
   const rows = await sbAllRawRows();
   const snap = { date, created_at: new Date().toISOString(),
@@ -3204,21 +3270,48 @@ async function createBackup(date) {
   for (const s of drop) {
     try { await sbDeleteKey('club_backup_' + s.date); } catch (e) {}
   }
+  await recordBackupStatus({ last_attempt_at: snap.created_at,
+    last_success_at: snap.created_at, last_success_date: date,
+    last_error: null, last_error_at: null, source: 'store',
+    rows_count: snap.rows_count, sha256: snap.sha256 });
   return { date, created_at: snap.created_at,
     rows_count: snap.rows_count, sha256: snap.sha256 };
 }
 async function ensureDailyBackup() {
   const today = berlinTodayIso();
-  const index = (await sbGet('club_backup_index_v1')) || { snapshots: [] };
-  const hit = (index.snapshots || []).find((s) => s && s.date === today);
-  if (hit) return Object.assign({ created: false }, hit);
-  return Object.assign({ created: true }, await createBackup(today));
+  try {
+    const index = (await sbGet('club_backup_index_v1')) || { snapshots: [] };
+    const hit = (index.snapshots || []).find((s) => s && s.date === today);
+    if (hit) return Object.assign({ created: false }, hit);
+    return Object.assign({ created: true }, await createBackup(today));
+  } catch (e) {
+    await recordBackupStatus({ last_attempt_at: new Date().toISOString(),
+      last_error: String((e && e.message) || e).slice(0, 200),
+      last_error_at: new Date().toISOString(), source: 'store' });
+    throw e;
+  }
 }
 async function backupStatus(auth) {
   if (!isNader(auth) || isPreview(auth)) throw forbid('owner only');
-  const today = await ensureDailyBackup();
-  const index = (await sbGet('club_backup_index_v1')) || { snapshots: [] };
-  return { today, snapshots: (index.snapshots || []).slice().reverse(),
+  /* A failed backup is reported in-band (status + error), not as a
+     bare 500, so the owner always sees the last success and error. */
+  let today = null, error = null;
+  try { today = await ensureDailyBackup(); }
+  catch (e) { error = String((e && e.message) || e).slice(0, 200); }
+  const [index, statusIn] = await Promise.all([
+    sbGet('club_backup_index_v1'), sbGet(BACKUP_STATUS_KEY)]);
+  let status = statusIn || null;
+  if (today && today.date && (!status || status.last_success_date !== today.date)) {
+    /* Snapshot exists (maybe created via the push path): reconcile a
+       stale failure status instead of alarming the owner wrongly. */
+    const patch = { last_success_date: today.date,
+      last_success_at: today.created_at || new Date().toISOString(),
+      last_error: null, last_error_at: null };
+    await recordBackupStatus(patch);
+    status = Object.assign({}, status || {}, patch);
+  }
+  return { today, error, status,
+    snapshots: (((index || {}).snapshots) || []).slice().reverse(),
     retention_days: 30 };
 }
 async function backupRestoreTest(auth, dateIn) {
@@ -3336,6 +3429,8 @@ async function matchSave(data, auth, team) {
 }
 const DEV_SKILLS = ['passen','erste_beruehrung','entscheidung','tempo_mit_ball'];
 async function developmentRead(auth, team) {
+  /* Assistant never reads periodic development / individual ratings. */
+  if (auth && auth.role === 'assistant_coach') throw forbid('assistant forbidden');
   requireTeamReader(auth, team);
   const [players, raw] = await Promise.all([
     approvedPlayers(team), sbGet(teamKey('development_v1', team))]);
@@ -3415,7 +3510,7 @@ async function myClub(auth) {
     .sort((a, b) => String(b.date).localeCompare(String(a.date)))
     .slice(0, 6).map((e) => ({ date: e.date, scores: e.scores,
       note: e.note, next_step: e.next_step }));
-  return { team, player: { name: player.name }, fee, matches,
+  return { team, is_home_team: isHomeTeam(team), player: { name: player.name }, fee, matches,
     development, skills: DEV_SKILLS };
 }
 
@@ -3432,6 +3527,7 @@ module.exports = async (req, res) => {
        header it counts as anonymous everywhere. */
     if (auth && (auth.role === 'pending' || auth.role === 'pending_parent')) auth = null;
     auth = await revalidateAuth(auth);
+    maybeRenewSession(res, auth);
     if (isPreview(auth) && !['get','coach-rsvps','coach-drills','coach-game-dashboard','team-players','player-requests',
         'coach-calendar','coach-rsvp-board','coach-messages','coach-badges',
         'coach-insights','player-development','adaptive-session','season-plan',
@@ -3508,10 +3604,10 @@ module.exports = async (req, res) => {
         login: player.login, team: player.team, teams: [player.team],
         rsvp_name: dup ? player.name + ' (' + player.login + ')' : player.name,
         sv: Number(player.session_version) || 0,
-        exp: Date.now() + 180 * 24 * 3600 * 1000 };
+        exp: Date.now() + SESSION_TTL_MS.kidParent };
       const kidAcc = accountEntryFor(player, accounts);
       return json(res, 200, { ok: true, name: player.name, login: player.login,
-        player_id: player.id, team: player.team, lang: (kidAcc && kidAcc.lang) || null,
+        player_id: player.id, team: player.team, is_home_team: isHomeTeam(player.team), lang: (kidAcc && kidAcc.lang) || null,
         token: sign(tokenPayload) });
     }
     if (data.action === 'player-logins') {
@@ -3521,12 +3617,11 @@ module.exports = async (req, res) => {
       if (rateLimited(ip, 'player-logins', 30)) return json(res, 429, { error: 'rate' });
       const reg = await ensureU12Players();
       const staff = !!(auth && (auth.role === 'coach' || auth.role === 'assistant_coach' || isClubAdmin(auth)));
-      const accounts = staff ? ((await sbGet('kid_accounts')) || {}) : {};
+      if (!staff) return json(res, 403, { error: 'coach only' });
+      const accounts = (await sbGet('kid_accounts')) || {};
       return json(res, 200, { ok: true, players: reg.players
         .filter((x) => x.team === DEFAULT_TEAM && x.active !== false && !isPending(x))
-        .map((x) => staff
-          ? { id: x.id, name: x.name, login: x.login, registered: !!accountEntryFor(x, accounts) }
-          : { name: x.name, login: x.login }) });
+        .map((x) => ({ id: x.id, name: x.name, login: x.login, registered: !!accountEntryFor(x, accounts) })) });
     }
     if (data.action === 'team-players') {
       if (!auth || (auth.role !== 'coach' && auth.role !== 'assistant_coach' && !isClubAdmin(auth)))
@@ -3567,7 +3662,8 @@ module.exports = async (req, res) => {
       const teams = await clubTeams();
       return json(res, 200, { ok: true, teams: teams
         .filter((t) => t.active !== false)
-        .map((t) => ({ slug: t.slug, name: t.name, age_group: t.age_group || '', parent_only: isYoungAge(t.age_group, t.name) })) });
+        .map((t) => ({ slug: t.slug, name: t.name, age_group: t.age_group || '', is_home_team: isHomeTeam(t.slug),
+          parent_only: !isHomeTeam(t.slug) && isYoungAge(t.age_group, t.name) })) });
     }
     if (data.action === 'player-signup') {
       /* Player creates his own profile: name + team + own PIN. Login
@@ -3586,7 +3682,7 @@ module.exports = async (req, res) => {
       const teams = await clubTeams();
       const teamRow = teams.find((t) => t.slug === team && t.active !== false);
       if (!teamRow) return json(res, 400, { error: 'bad signup' });
-      if (isYoungAge(teamRow.age_group, teamRow.name))
+      if (await teamIsYoung(team))
         return json(res, 403, { error: 'parent_only', parent_only: true });
       const created = await withPlayerLock(async () => {
         const reg = await loadPlayerRegistry();
@@ -3861,7 +3957,7 @@ module.exports = async (req, res) => {
             team: parent.team, teams: [parent.team],
             rsvp_name: dup ? player.name + ' (' + player.login + ')' : player.name,
             sv: Number(parent.session_version) || 0,
-            exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+            exp: Date.now() + SESSION_TTL_MS.kidParent }) });
       }
       if (data.action === 'parent-me') {
         if (!auth || auth.role !== 'parent') return json(res, 403, { error: 'parent only' });
@@ -3934,7 +4030,7 @@ module.exports = async (req, res) => {
             String(a.time).localeCompare(String(b.time))).slice(0, 20);
         return json(res, 200, { ok: true,
           parent_name: auth.name,
-          child: { name: player.name,
+          child: { name: player.name, login: player.login,
             team_name: teamRow ? teamRow.name : team,
             age_group: teamRow ? (teamRow.age_group || '') : '',
             position: mine ? String(mine.position || '').slice(0, 60) : '' },
@@ -4152,7 +4248,7 @@ module.exports = async (req, res) => {
       } catch (e) { /* registry must never block coach login */ }
       const pinRec = await sbGet('trainer_server_pin_v1');
       return json(res, 200, { ok: true, lang: (pinRec && pinRec.lang) || null,
-        token: sign({ role: 'coach', name: 'Trainer', team: DEFAULT_TEAM, teams: [DEFAULT_TEAM], roles: ['head_coach','club_admin','owner'], sv: accountSv(pinRec), exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+        token: sign({ role: 'coach', name: 'Trainer', team: DEFAULT_TEAM, teams: [DEFAULT_TEAM], roles: ['head_coach','club_admin','owner'], sv: accountSv(pinRec), exp: Date.now() + SESSION_TTL_MS.ownerAdmin }) });
     }
     if (data.action === 'coach-change') {
       if (!isNader(auth)) return json(res, 403, { error: 'forbidden' });
@@ -4206,9 +4302,9 @@ module.exports = async (req, res) => {
     if (data.action === 'like') {
       const prefix = String(data.prefix || '');
       if (!auth) return json(res, 401, { error: 'auth' });
-      if (isGameKey(prefix) && gameKeyBlocked(auth))
-        return json(res, 403, { error: 'game forbidden' });
       const team = resolveTeam(auth, data.team);
+      if (isGameKey(prefix) && (gameKeyBlocked(auth) || !isHomeTeam(team)))
+        return json(res, 403, { error: 'game forbidden' });
       if (isOwnerOnlyKey(prefix) || baseKey(prefix).startsWith('club_')) return json(res, 403, { error: 'forbidden' });
       if (prefix === 'spiel_klug_score_') return json(res, 200, { rows: await sbLike(teamKey(prefix, team)) });
       if (prefix === 'spiel_klug_' && auth.role === 'coach') return json(res, 200, { rows: await sbLike(teamKey(prefix, team)) });
@@ -4310,7 +4406,7 @@ module.exports = async (req, res) => {
         await audit({ name, role: 'club_admin' }, 'admin-account-created', name);
         return json(res, 200, { ok: true, name, role: 'club_admin', lang: null,
           token: sign({ role: 'club_admin', name, team: null, teams: [], roles: ['club_admin'], sv: 0,
-            exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+            exp: Date.now() + SESSION_TTL_MS.ownerAdmin }) });
       }
       const registry = (await sbGet('club_teams_v1')) || [];
       const teamRow = registry.find((t) => t.slug === invite.team);
@@ -4327,7 +4423,7 @@ module.exports = async (req, res) => {
         team_name: teamRow ? teamRow.name : invite.team,
         token: sign({ role: invite.role === 'assistant_coach' ? 'assistant_coach' : 'coach',
           name, team: invite.team, teams: [invite.team], roles: [invite.role], sv: 0,
-          exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+          exp: Date.now() + SESSION_TTL_MS.coach }) });
     }
     if (data.action === 'coach2') {
       if (rateLimited(ip, 'coach2', 20)) return json(res, 429, { error: 'rate' });
@@ -4370,7 +4466,7 @@ module.exports = async (req, res) => {
                 team_name: teamRow ? teamRow.name : '1./2. D-Jugend (U12)',
                 token: sign({ role: 'coach', name: 'Trainer', team: DEFAULT_TEAM,
                   teams: [DEFAULT_TEAM], roles: ['head_coach', 'club_admin', 'owner'],
-                  sv: accountSv(pinRec), exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+                  sv: accountSv(pinRec), exp: Date.now() + SESSION_TTL_MS.ownerAdmin }) });
             }
             pinFail(pinRec); await sbSet('trainer_server_pin_v1', pinRec);
           }
@@ -4387,7 +4483,7 @@ module.exports = async (req, res) => {
         team_name: teamRow ? teamRow.name : acc.team,
         token: sign({ role: acc.role === 'assistant_coach' ? 'assistant_coach' : 'coach',
           name, team: acc.team, teams: [acc.team], roles: [acc.role], sv: accountSv(acc),
-          exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+          exp: Date.now() + SESSION_TTL_MS.coach }) });
     }
 
     if (data.action === 'admin2') {
@@ -4413,7 +4509,7 @@ module.exports = async (req, res) => {
       if (pinOk(acc)) await sbSet('club_admins_v1', admins);
       return json(res, 200, { ok: true, name, role: 'club_admin', lang: acc.lang || null,
         token: sign({ role: 'club_admin', name, team: null, teams: [], roles: ['club_admin'], sv: accountSv(acc),
-          exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
+          exp: Date.now() + SESSION_TTL_MS.ownerAdmin }) });
     }
     /* ---- Owner (Nader only, hidden) ----
        Issued solely by his own PIN login above. Every owner action
@@ -4686,25 +4782,37 @@ module.exports = async (req, res) => {
           return json(res, 200, { ok: true, date, cancelled: false });
         }
         const message = String(data.message || '').trim().slice(0, 500);
-        if (!list.some((e) => (typeof e === 'string' ? e : e && e.date) === date)) {
-          list.push({ date, reason: message, cancelled_by: auth.name || 'coach',
-            at: new Date().toISOString() });
+        /* One cancellation instance per cancel tap after an uncancel:
+           its timestamp is part of the push event id, so a second
+           cancellation of the same date notifies again, while a
+           repeat tap on an already-cancelled date neither stacks a
+           new team message nor re-notifies (push dedupe by the same
+           instance id; a fully failed first push stays retryable). */
+        let entry = list.find((e) =>
+          (typeof e === 'string' ? e : e && e.date) === date);
+        const already = !!entry;
+        if (!entry) {
+          entry = { date, reason: message, cancelled_by: auth.name || 'coach',
+            at: new Date().toISOString() };
+          list.push(entry);
           await sbSet(cancelKey, list.slice(-200));
+          const ddmm = date.slice(8, 10) + '.' + date.slice(5, 7) + '.' + date.slice(0, 4);
+          await appendKidMessages(team, [{ id: coachMsgId(), target: 'all',
+            title: 'Training fällt aus',
+            body: message || ('Das Training am ' + ddmm + ' fällt aus. ' +
+              'Dein Trainer meldet sich mit dem nächsten Termin.'),
+            text: message || ('Das Training am ' + ddmm + ' fällt aus.'),
+            from: auth.name || 'Trainer', kind: 'cancel', session_date: date,
+            at: new Date().toISOString(), created_at: new Date().toISOString() }]);
         }
-        const ddmm = date.slice(8, 10) + '.' + date.slice(5, 7) + '.' + date.slice(0, 4);
-        await appendKidMessages(team, [{ id: coachMsgId(), target: 'all',
-          title: 'Training fällt aus',
-          body: message || ('Das Training am ' + ddmm + ' fällt aus. ' +
-            'Dein Trainer meldet sich mit dem nächsten Termin.'),
-          text: message || ('Das Training am ' + ddmm + ' fällt aus.'),
-          from: auth.name || 'Trainer', kind: 'cancel', session_date: date,
-          at: new Date().toISOString(), created_at: new Date().toISOString() }]);
+        const inst = entry && entry.at && !isNaN(Date.parse(entry.at))
+          ? '-' + Date.parse(entry.at).toString(36) : '';
         queueKidEvent('cancel',
-          team === DEFAULT_TEAM ? 'cancel-' + date : 'cancel-' + team + '-' + date,
+          (team === DEFAULT_TEAM ? 'cancel-' + date : 'cancel-' + team + '-' + date) + inst,
           { date, team, coach: auth.name || '' });
         await flushCoachEvents(req);
         await audit(auth, 'coach-session-cancel', team + ':' + date);
-        return json(res, 200, { ok: true, date, cancelled: true });
+        return json(res, 200, { ok: true, date, cancelled: true, duplicate: already });
       }
       if (data.action === 'coach-rsvp-board') {
         requireTeamReader(auth, team);
