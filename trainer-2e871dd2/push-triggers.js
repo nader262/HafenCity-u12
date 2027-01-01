@@ -401,3 +401,65 @@
     obs.observe(document.documentElement, { childList: true, subtree: true });
   }
 })();
+
+/* Message recipients (2027-01-01): the legacy coach screen builds the
+   recipient list from the device-local roster, which can predate a newly
+   approved player. Rebuild it from the server's approved players of
+   Nader's team only; the option value is the unique login name so two
+   same-name boys never merge, and the login is shown when a name repeats. */
+(function () {
+  var cache = null, cacheAt = 0, loading = false;
+  function token() {
+    try { return localStorage.getItem('u12_coach_store_token') || ''; } catch (e) { return ''; }
+  }
+  function apply(players) {
+    var sel = document.getElementById('msg-target');
+    if (!sel || !players) return;
+    var counts = {};
+    players.forEach(function (x) { counts[x.name] = (counts[x.name] || 0) + 1; });
+    var wanted = players.map(function (x) { return x.login; }).join('|');
+    if (sel.dataset.recipients === wanted) return;
+    var current = sel.value;
+    sel.innerHTML = '';
+    var all = document.createElement('option');
+    all.value = 'all'; all.textContent = 'كل الفريق';
+    sel.appendChild(all);
+    players.forEach(function (x) {
+      var o = document.createElement('option');
+      o.value = x.login;
+      o.textContent = x.name + (counts[x.name] > 1 ? ' (' + x.login + ')' : '') + ' فقط';
+      sel.appendChild(o);
+    });
+    sel.dataset.recipients = wanted;
+    var values = ['all'].concat(players.map(function (x) { return x.login; }));
+    /* Legacy draft may hold a display name: map it to that boy's login. */
+    if (values.indexOf(current) < 0) {
+      var byName = players.filter(function (x) { return x.name === current; });
+      current = byName.length === 1 ? byName[0].login : 'all';
+    }
+    sel.value = current;
+    sel.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function refresh(force) {
+    var sel = document.getElementById('msg-target');
+    if (!sel) return;
+    if (cache && !force && Date.now() - cacheAt < 10000) { apply(cache); return; }
+    if (loading) return;
+    loading = true;
+    fetch('/api/store', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token() },
+      body: JSON.stringify({ action: 'team-players', team: 'u12' })
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      loading = false;
+      if (j && j.ok && Array.isArray(j.players)) {
+        cache = j.players; cacheAt = Date.now(); apply(cache);
+      }
+    }).catch(function () { loading = false; });
+  }
+  var timer = setInterval(function () { refresh(false); }, 1000);
+  if (window.MutationObserver) {
+    var obs = new MutationObserver(function () { refresh(false); });
+    obs.observe(document.documentElement, { childList: true, subtree: true });
+  }
+})();

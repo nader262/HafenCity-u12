@@ -328,6 +328,34 @@ function canRead(key, auth, parentId) {
   if (key.startsWith('spiel_klug_score_') || SHARED_GAME.has(key)) return true;
   return ['kid_messages','kid_direct_messages','kid_feedback'].includes(key);
 }
+/* Approved players are the roster source of truth. A stale coach device
+   may still hold the old fixed roster; merging the registry here means a
+   newly approved player appears in every coach list (incl. message
+   recipients) immediately, and only his own team's players ever appear.
+   Returned as an array: the legacy coach/kids apps normalize arrays only,
+   so the old {players:[...]} shape silently fell back to the fixed 13. */
+async function rosterForTeam(team, rawEntries) {
+  if (team === DEFAULT_TEAM) await ensureU12Players();
+  const reg = await loadPlayerRegistry();
+  const approved = reg.players.filter((x) => x.team === team && x.active !== false &&
+    !isPending(x) && x.name !== 'Trainer (Test)');
+  const byId = new Map(approved.map((x) => [x.id, x]));
+  const byLogin = new Map(approved.map((x) => [x.login, x]));
+  const used = new Set(); const out = [];
+  for (const e of (Array.isArray(rawEntries) ? rawEntries : [])) {
+    if (!e || typeof e !== 'object') continue;
+    const player = (e.id && byId.get(e.id)) || (e.login && byLogin.get(e.login)) ||
+      approved.find((x) => x.name === e.name && !used.has(x.id));
+    if (!player || used.has(player.id)) continue;
+    used.add(player.id);
+    out.push({ id: player.id, name: player.name, login: player.login,
+      position: String(e.position || ''), foot: String(e.foot || '') });
+  }
+  for (const player of approved) {
+    if (!used.has(player.id)) out.push({ id: player.id, name: player.name, login: player.login, position: '', foot: '' });
+  }
+  return out;
+}
 async function handleGet(keys, auth, parentId, team) {
   const rows = [];
   for (const key of keys) {
@@ -336,21 +364,19 @@ async function handleGet(keys, auth, parentId, team) {
     }
     const row = await sbGetRaw(teamKey(key, team));
     if (!row) {
-      if (key === 'team_roster' && team === DEFAULT_TEAM) {
-        const reg = await ensureU12Players();
-        rows.push({ key, value: { players: reg.players
-          .filter((x) => x.team === DEFAULT_TEAM && x.active !== false && x.status !== 'pending' && x.name !== 'Trainer (Test)')
-          .map((x) => ({ id: x.id, name: x.name, login: x.login })) }, updated_at: null });
+      if (key === 'team_roster') {
+        rows.push({ key, value: await rosterForTeam(team, []), updated_at: null });
       }
       continue;
     }
     let value = decryptValue(row.value);
     if (key === 'team_roster') {
-      const raw = value && Array.isArray(value.players) ? value.players
+      let raw = value && Array.isArray(value.players) ? value.players
         : (Array.isArray(value) ? value : []);
       if (raw.some((e) => !e || typeof e !== 'object' || !e.login)) {
-        value = { players: await syncRosterPlayers(team, raw) };
+        raw = await syncRosterPlayers(team, raw);
       }
+      value = await rosterForTeam(team, raw);
     }
     if (key === 'spiel_klug_parents' && parentId && (!auth || auth.role !== 'coach')) {
       value = (Array.isArray(value) ? value : []).filter((e) => e && e.id === parentId &&
@@ -558,7 +584,9 @@ async function syncRosterPlayers(team, entries) {
       out.push({ id: player.id, name: player.name, login: player.login });
     }
     for (const x of mine) {
-      if (!used.has(x.id) && x.active && !isPending(x) && x.name !== 'Trainer (Test)') {
+      /* Approved self-signup accounts survive a stale roster save that
+         omits them; only coach-added entries deactivate by omission. */
+      if (!used.has(x.id) && x.active && !isPending(x) && x.status !== 'approved' && x.name !== 'Trainer (Test)') {
         x.active = false;
         if (!reg.reserved.includes(x.login)) reg.reserved.push(x.login);
       }
@@ -1980,13 +2008,15 @@ module.exports = async (req, res) => {
         const rosterKey = teamKey('team_roster', player.team);
         const rosterRaw = await sbGet(rosterKey);
         const entries = rosterRaw && Array.isArray(rosterRaw.players) ? rosterRaw.players
-          : (Array.isArray(rosterRaw) ? rosterRaw : null);
-        if (entries && !entries.some((e) => e && e.id === player.id)) {
-          entries.push({ id: player.id, name: player.name, login: player.login });
-          await sbSet(rosterKey, { players: entries });
-        } else if (!entries && player.team !== DEFAULT_TEAM) {
-          await sbSet(rosterKey, { players: [{ id: player.id, name: player.name, login: player.login }] });
-        }
+          : (Array.isArray(rosterRaw) ? rosterRaw : []);
+        const metaById = new Map(entries.filter((e) => e && e.id).map((e) => [e.id, e]));
+        const roster = reg.players
+          .filter((x) => x.team === player.team && x.active !== false && !isPending(x) &&
+            x.name !== 'Trainer (Test)')
+          .map((x) => ({ id: x.id, name: x.name, login: x.login,
+            position: String((metaById.get(x.id) || {}).position || ''),
+            foot: String((metaById.get(x.id) || {}).foot || '') }));
+        await sbSet(rosterKey, roster);
         return { ok: true, approved: true, name: player.name, login: player.login,
           player_id: player.id, team: player.team };
       });

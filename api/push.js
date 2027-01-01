@@ -125,8 +125,16 @@ function decryptRecord(rec) {
   const plain = Buffer.concat([decipher.update(ct.subarray(0, ct.length - 16)), decipher.final()]);
   return JSON.parse(plain.toString('utf8'));
 }
+async function knownPlayer(player) {
+  if (player === COACH_ID || PLAYERS.indexOf(player) >= 0) return true;
+  try {
+    const reg = (await sbGet('club_players_v1')) || {};
+    return (reg.players || []).some((x) => x && x.team === 'u12' && x.active !== false &&
+      x.status !== 'pending' && (x.login === player || x.name === player || x.id === player));
+  } catch (e) { return false; }
+}
 function validSubscription(sub, player) {
-  if (!sub || sub.player !== player || (player !== COACH_ID && PLAYERS.indexOf(player) < 0)) return false;
+  if (!sub || sub.player !== player) return false;
   let u;
   try { u = new URL(sub.endpoint); } catch (e) { return false; }
   if (u.protocol !== 'https:' || !PUSH_HOSTS.some((re) => re.test(u.hostname))) return false;
@@ -416,7 +424,7 @@ module.exports = async (req, res) => {
         return json(res, 403, { error: 'coach session required' });
       }
       const rec = data.record || {};
-      if (!/^[A-Za-z0-9_-]{16,80}$/.test(rec.id || '') || (rec.player !== COACH_ID && PLAYERS.indexOf(rec.player) < 0) ||
+      if (!/^[A-Za-z0-9_-]{16,80}$/.test(rec.id || '') || !(await knownPlayer(rec.player)) ||
           unb64u(rec.epk).length !== 65 || unb64u(rec.iv).length !== 12 ||
           unb64u(rec.ct).length < 80 || unb64u(rec.ct).length > 4000) {
         return json(res, 400, { error: 'bad record' });
@@ -461,8 +469,17 @@ module.exports = async (req, res) => {
       sendingNow.add(messageId);
       try {
         const list = (await sbGet(SUBS_KEY)) || [];
+        let targetNames = [msg.target];
+        if (msg.target && msg.target !== 'all') {
+          try {
+            const reg = (await sbGet('club_players_v1')) || {};
+            const hit = (reg.players || []).find((x) => x && x.team === 'u12' &&
+              (x.login === msg.target || x.id === msg.target));
+            if (hit) targetNames = [hit.login, hit.id, hit.name];
+          } catch (e) { /* fall back to exact target match */ }
+        }
         const targets = (Array.isArray(list) ? list : []).filter((r) =>
-          r && (msg.target === 'all' || r.player === msg.target));
+          r && (msg.target === 'all' || targetNames.indexOf(r.player) >= 0));
         const payload = JSON.stringify({
           title: 'HafenCity U12 — Nachricht von Trainer Nader',
           body: 'Dein Trainer hat dir geschrieben. Öffne die Team-App und tippe auf Nachrichten.',

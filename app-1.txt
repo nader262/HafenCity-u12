@@ -1129,6 +1129,7 @@ function pushIsIos(){return /iPad|iPhone|iPod/.test(navigator.userAgent)||(navig
 function pushStandalone(){return window.matchMedia('(display-mode: standalone)').matches||window.navigator.standalone===true}
 function pushSupported(){return 'serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window&&window.isSecureContext}
 function pushLocal(){return lsGet('u12kids_push',null)}
+function pushPlayerId(){var sv=savedLogin();return (sv&&sv.name===me&&sv.login)?sv.login:me}
 function pushCardHtml(){return '<div id="push-card"></div>'}
 function pushPaint(html){var el=document.getElementById('push-card');if(el)el.innerHTML=html}
 function pushCardInner(state){
@@ -1147,7 +1148,7 @@ function loadPushCard(){
  pushPaint(pushCardInner('off'));
  navigator.serviceWorker.register('sw.js').then(function(reg){return reg.pushManager.getSubscription()}).then(function(sub){
   var local=pushLocal();
-  if(sub&&local&&local.player===me)pushPaint(pushCardInner('on'));
+  if(sub&&local&&(local.player===me||local.player===pushPlayerId()))pushPaint(pushCardInner('on'));
  }).catch(function(){});
 }
 function pushB64u(buf){var b=new Uint8Array(buf),s='';for(var i=0;i<b.length;i++)s+=String.fromCharCode(b[i]);return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'')}
@@ -1164,7 +1165,7 @@ function pushEncryptRecord(subJson,publicJwk,secretHash){
      return crypto.subtle.deriveKey({name:'HKDF',hash:'SHA-256',salt:new TextEncoder().encode('u12-push-sub-v1'),info:new TextEncoder().encode('subscription')},hkdf,{name:'AES-GCM',length:256},false,['encrypt']);
     }).then(function(key){
      var iv=crypto.getRandomValues(new Uint8Array(12));
-     var plain=new TextEncoder().encode(JSON.stringify({player:me,endpoint:subJson.endpoint,keys:subJson.keys,secretHash:secretHash}));
+     var plain=new TextEncoder().encode(JSON.stringify({player:pushPlayerId(),endpoint:subJson.endpoint,keys:subJson.keys,secretHash:secretHash}));
      return crypto.subtle.encrypt({name:'AES-GCM',iv:iv},key,plain).then(function(ct){
       return {epk:pushB64u(res[0]),iv:pushB64u(iv),ct:pushB64u(ct)};
      });
@@ -1193,9 +1194,9 @@ function enablePush(){
    return pushEncryptRecord(sub.toJSON(),cfg.encryptPublicJwk,hash).then(function(enc){
     var platform=pushIsIos()?'ios':(/Android/.test(navigator.userAgent)?'android':'other');
     return fetch('api/push',{method:'POST',headers:{'Content-Type':'application/json'},
-     body:JSON.stringify({action:'subscribe',record:Object.assign({id:id,player:me,platform:platform},enc)})})
+     body:JSON.stringify({action:'subscribe',record:Object.assign({id:id,player:pushPlayerId(),platform:platform},enc)})})
     .then(function(r){if(!r.ok)throw new Error('save');return r.json()})
-    .then(function(){lsSet('u12kids_push',{id:id,secret:secret,player:me})});
+    .then(function(){lsSet('u12kids_push',{id:id,secret:secret,player:pushPlayerId()})});
    });
   });
  }).then(function(){

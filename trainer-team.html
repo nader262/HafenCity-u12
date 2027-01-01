@@ -103,7 +103,9 @@ textarea{min-height:90px}ul{margin:8px 0;padding-inline-start:20px;line-height:1
 
 <h2>Nachrichten ans Team</h2>
 <div class="card"><div id="messages"></div>
-<div class="write-only"><textarea id="msgText" placeholder="Nachricht an alle Spieler"></textarea>
+<div class="write-only"><label>Empfänger</label>
+<select id="msgTarget"><option value="all">Alle Spieler</option></select>
+<textarea id="msgText" placeholder="Nachricht schreiben …"></textarea>
 <button id="msgSend">Nachricht speichern</button></div></div>
 
 <h2>Aufstellung / Notizen</h2>
@@ -157,7 +159,7 @@ async function api(action,extra){
 }
 const getKeys=async keys=>{const d=await api('get',{keys});const o={};(d.rows||[]).forEach(r=>o[r.key]=r.value);return o};
 const setKey=(key,value)=>api('set',{rows:[{key,value}]});
-let data={},drills=[];
+let data={},drills=[],recipients=[];
 function rosterEntries(v){
   const raw=Array.isArray(v)?v:(v&&Array.isArray(v.players)?v.players:[]);
   return raw.map(x=>typeof x==='string'?{name:x}:(x&&x.name?x:null)).filter(Boolean);
@@ -181,7 +183,7 @@ async function load(){
   document.querySelectorAll('.write-only').forEach(e=>e.style.display=(m.role==='assistant_coach'||isPreview())?'none':'');
   $('previewBanner').style.display=isPreview()?'block':'none';
   if(isPreview())$('logoutBtn').textContent='إنهاء المعاينة والرجوع لصفحتي';
-  render();loadRsvps();loadDrills();loadGame();loadRequests();
+  render();loadRsvps();loadDrills();loadGame();loadRequests();loadRecipients();
 }
 function render(){
   const entries=rosterEntries(data.team_roster);
@@ -217,8 +219,11 @@ function render(){
      <span class="pill${t.done?'':' off'}">${t.done?'erledigt':'offen'}</span></div>`).join('')
     :'<div class="muted">Keine Aufgaben.</div>';
   const msgs=Array.isArray(data.kid_messages)?data.kid_messages:[];
+  const targetLabel=t=>{if(!t||t==='all')return 'Alle Spieler';
+    const hit=recipients.find(x=>x.login===t||x.name===t);
+    return hit?hit.name+(recipients.filter(x=>x.name===hit.name).length>1?' ('+hit.login+')':''):t};
   $('messages').innerHTML=msgs.length?msgs.slice(-5).reverse().map(x=>
-    `<div class="muted">${esc(x.at?new Date(x.at).toLocaleDateString('de'):'')} — ${esc(x.text||x.body||'')}</div>`).join('')
+    `<div class="muted">${esc((x.at||x.created_at)?new Date(x.at||x.created_at).toLocaleDateString('de'):'')} · ${esc(targetLabel(x.target))} — ${esc(x.text||x.body||'')}</div>`).join('')
     :'<div class="muted">Keine Nachrichten.</div>';
   const lu=data.u12_lineup_current;
   const luText=typeof lu==='string'?lu:(lu&&(lu.text||lu.note))||'';
@@ -245,6 +250,18 @@ async function sendLogin(name,login){
   const text=loginText(name,login);
   if(navigator.share){try{await navigator.share({title:'Team-App Anmeldung',text});return}catch(e){if(e&&e.name==='AbortError')return}}
   copyLogin(name,login);
+}
+async function loadRecipients(){
+  try{
+    const d=await api('team-players',{team:meta().team});
+    recipients=(d.players||[]).filter(x=>x.name!=='Trainer (Test)');
+  }catch(e){recipients=[]}
+  const sel=$('msgTarget');const current=sel.value||'all';
+  const counts={};recipients.forEach(x=>counts[x.name]=(counts[x.name]||0)+1);
+  sel.innerHTML='<option value="all">Alle Spieler</option>'+recipients.map(x=>
+    '<option value="'+esc(x.login)+'">'+esc(x.name)+(counts[x.name]>1?' ('+esc(x.login)+')':'')+' nur</option>').join('');
+  sel.value=[...sel.options].some(o=>o.value===current)?current:'all';
+  render();
 }
 async function loadRequests(){
   const box=$('requests');const m=meta();
@@ -372,8 +389,11 @@ $('taskAdd').onclick=()=>{
 };
 $('msgSend').onclick=()=>{
   const text=$('msgText').value.trim();if(!text)return;
+  const target=$('msgTarget').value||'all';
   const msgs=Array.isArray(data.kid_messages)?data.kid_messages.slice():[];
-  msgs.push({id:'msg-'+Date.now().toString(36),target:'all',text,from:meta().name||'Trainer',at:new Date().toISOString()});
+  msgs.push({id:'msg-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2,8),
+    target,title:'Nachricht von deinem Trainer',body:text,text,
+    from:meta().name||'Trainer',at:new Date().toISOString(),created_at:new Date().toISOString()});
   $('msgText').value='';save('kid_messages',msgs,'Nachricht gespeichert.');
 };
 $('lineupSave').onclick=()=>save('u12_lineup_current',{text:$('lineupEdit').value},'Gespeichert.');
