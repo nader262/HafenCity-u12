@@ -232,6 +232,11 @@
         lsGet('club_coach_meta') || '{}');
     } catch (e) { return {}; }
   }
+  /* Login meta says 'head_coach', the session token says 'coach' for the
+     same person. Comparing them raw made tick()/fetchSessionMeta() see a
+     role change forever: rebuild -> remount -> fetch -> rebuild, snapping
+     scroll to top every cycle (Nader's video, 2027-01-01). Canonicalise. */
+  function canonRole(r) { return r === 'coach' ? 'head_coach' : (r || 'head_coach'); }
   function isPreview() {
     return PAGE_ROLE === 'coach' && !!sessionStorage.getItem('club_coach_preview_token');
   }
@@ -1472,7 +1477,7 @@
       if (d.name) S.userId = d.name;
       var changed = before !== JSON.stringify(d);
       if (PAGE_ROLE === 'coach') {
-        var role = d.role || S.subrole;
+        var role = canonRole(d.role || S.subrole);
         if (role !== S.subrole) { S.subrole = role; rebuild(); return; }
         if (changed) { applyPermissions(); refreshDynamic(); }
       } else if (PAGE_ROLE === 'kid') {
@@ -1495,7 +1500,7 @@
     if (document.querySelector('[data-en="search"]')) return true;
     var m = coachMeta();
     S.userId = m.name || 'coach';
-    S.subrole = m.role || 'head_coach';
+    S.subrole = canonRole(m.role);
     var search = elFrom(searchHTML());
     var langBox = document.getElementById('langSwitch');
     var anchor = (langBox && langBox.parentNode && langBox.parentNode.parentNode === main)
@@ -1668,10 +1673,11 @@
     S.permsState = 'idle';
   }
   function rebuild() {
-    var tab = S.tab;
+    var tab = S.tab, y = window.scrollY;
     unmount();
     if (tryMount() && tab && tab !== 'home') goTab(tab);
     refreshDynamic();
+    if (y > 0) window.scrollTo(0, y);
   }
   function loggedIn() {
     if (PAGE_ROLE === 'coach') {
@@ -1714,7 +1720,7 @@
     if (!S.mounted) { tryMount(); return; }
     /* role refined after login (assistant vs head, home team) */
     if (PAGE_ROLE === 'coach') {
-      var role = (S.sessionMeta && S.sessionMeta.role) || coachMeta().role || 'head_coach';
+      var role = canonRole((S.sessionMeta && S.sessionMeta.role) || coachMeta().role);
       if (role !== S.subrole) { S.subrole = role; rebuild(); return; }
       applyPermissions();
       var b = { requests: num('badgeTeam'), rsvps: num('badgeKalender'),

@@ -5566,7 +5566,7 @@ module.exports = async (req, res) => {
       if (data.action === 'session-meta') {
         if (!auth) return json(res, 401, { error: 'auth' });
         await loadAssistantPermissions(auth);
-        return json(res, 200, { ok: true, role: auth.role,
+        return json(res, 200, { ok: true, role: auth.role === 'coach' ? 'head_coach' : auth.role,
           name: auth.name || null, team: auth.team || null,
           teams: authTeams(auth), preview: isPreview(auth),
           permissions: auth.role === 'assistant_coach' ? auth.permissions
