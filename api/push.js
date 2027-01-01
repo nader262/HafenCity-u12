@@ -1,14 +1,21 @@
 'use strict';
-/* Web Push for HafenCity U12 coach messages.
+/* Web Push for every HafenCity club team (multi-team, 2027-01-01).
    - Subscriptions are stored encrypted in Supabase coach_store
-     (key push_subscriptions_v1); only this function can decrypt them.
+     (key push_subscriptions_v1), each bound to one team at subscribe
+     time; only this function can decrypt them. Every send filters by
+     that team, so one team's event can never reach another team.
    - VAPID + decryption private keys live only in Vercel env vars.
-   - A push is sent only for a message that already exists in
-     kid_messages, once per message id, with a generic payload
+   - A push is sent only for a message that already exists in the
+     team's kid_messages, once per message id, with a generic payload
      (no message title/body leaves the app).
+   - Notification text carries the team's own name and its actual
+     session time/place (coach calendar / published plans). Only the
+     first team ('u12') keeps its legacy wording, Tue/Thu 18:30 rhythm
+     and places; no other team ever inherits them.
    - Coach RSVP alerts are the one detailed exception, at the coach's
      request: boy + coming/excused + session date/time, only to his
-     enrolled coach devices and paired watch helper. */
+     enrolled coach devices (the paired watch helper is the owner's,
+     so only first-team events enter its feed). */
 const crypto = require('crypto');
 
 const SB = process.env.STORE_SB_BASE || 'https://opomryumeppnrzeoopfc.supabase.co/rest/v1/';
@@ -36,7 +43,6 @@ async function helperState() {
   return st;
 }
 const COACH_ID = '__coach__';
-const PLAYERS = ['Gulien','Navin','Mio','Fritz','Ibrahim','Freddy','Baran','Raysa','Dereck','Charlie','Tim','Luan','Vincent','Trainer (Test)'];
 const PUSH_HOSTS = [
   /(^|\.)fcm\.googleapis\.com$/,
   /(^|\.)push\.apple\.com$/,
@@ -75,6 +81,130 @@ async function teamIsActivePush(team) {
   const registry = (await sbGet('club_teams_v1')) || [];
   const row = (Array.isArray(registry) ? registry : []).find((t) => t.slug === team);
   return !!row && row.active !== false;
+}
+/* ---- Multi-team identity + session data (2027-01-01) ----
+   The first team keeps its legacy unprefixed keys and its exact legacy
+   notification wording. Every other team reads its own prefixed keys
+   (team_<slug>__<key>, same scheme as api/store.js) and its own
+   calendar/plans for time and place; nothing is borrowed from U12. */
+const DEFAULT_TEAM = 'u12';
+function validTeamSlug(team) { return /^[a-z0-9][a-z0-9-]{0,39}$/.test(String(team || '')); }
+function teamKeyPush(key, team) {
+  return (!team || team === DEFAULT_TEAM) ? key : 'team_' + team + '__' + key;
+}
+async function clubTeamRows() {
+  const registry = (await sbGet('club_teams_v1')) || [];
+  const teams = (Array.isArray(registry) ? registry : []).filter((t) => t && validTeamSlug(t.slug));
+  if (!teams.some((t) => t.slug === DEFAULT_TEAM)) {
+    teams.unshift({ slug: DEFAULT_TEAM, name: '1./2. D-Jugend (U12)', age_group: 'U12', active: true });
+  }
+  return teams;
+}
+async function teamRowPush(team) {
+  const slug = validTeamSlug(team) ? team : DEFAULT_TEAM;
+  const rows = await clubTeamRows();
+  return rows.find((t) => t.slug === slug) || null;
+}
+/* Display label in notification titles. U12 keeps the exact legacy
+   brand; other teams carry their own registered name. */
+function teamLabel(row, team) {
+  if (!team || team === DEFAULT_TEAM) return 'HafenCity U12';
+  const name = String((row && row.name) || team).trim().slice(0, 60);
+  return 'HafenCity ' + name;
+}
+async function headCoachName(team) {
+  if (!team || team === DEFAULT_TEAM) return 'Nader';
+  try {
+    const coaches = (await sbGet('club_coaches_v1')) || {};
+    const hit = Object.entries(coaches).find(([, a]) => a && a.team === team &&
+      a.active !== false && (a.role || 'head_coach') === 'head_coach');
+    return hit ? String(hit[0]).slice(0, 60) : '';
+  } catch (e) { return ''; }
+}
+function trainerLabel(name) {
+  const n = String(name || '').trim().slice(0, 60);
+  if (!n) return 'Dein Trainer';
+  return /^trainer\b/i.test(n) ? n : 'Trainer ' + n;
+}
+async function sbTablePush(path) {
+  const r = await fetch(SB + path, { headers: sbHeaders() });
+  if (!r.ok) throw new Error('db ' + r.status);
+  return r.json();
+}
+let teamColProbe = null;
+async function hasTeamColPush() {
+  if (teamColProbe === null) {
+    try {
+      const r = await fetch(SB + 'training_sessions?select=team_id&limit=1', { headers: sbHeaders() });
+      teamColProbe = r.ok;
+    } catch (e) { teamColProbe = false; }
+  }
+  return teamColProbe;
+}
+function parseSessionTime(time) {
+  const m = String(time || '').match(/(\d{1,2}):(\d{2})/);
+  if (!m) return null;
+  const h = Number(m[1]), min = Number(m[2]);
+  if (h > 23 || min > 59) return null;
+  return { start: String(h).padStart(2, '0') + ':' + m[2], minutes: h * 60 + min };
+}
+/* The team's actual session on a date: coach calendar entry (time +
+   place) wins, then a saved/published plan proves the session exists.
+   Only U12 falls back to its known Tue/Thu 18:30 rhythm. A session
+   without a recorded time/place returns them empty — the text then
+   omits them instead of inventing another team's. */
+async function sessionFor(team, date) {
+  const slug = validTeamSlug(team) ? team : DEFAULT_TEAM;
+  const out = { exists: false, title: 'Training', time: '', place: '', start: null, startMinutes: null };
+  if (!isIsoDate(date)) return out;
+  const [calRaw, plansRaw, tableRows] = await Promise.all([
+    sbGet(teamKeyPush('coach_calendar_sessions', slug)).catch(() => null),
+    sbGet(teamKeyPush('u12_plans', slug)).catch(() => null),
+    (async () => {
+      try {
+        const hasCol = await hasTeamColPush();
+        if (slug !== DEFAULT_TEAM && !hasCol) return [];
+        const tf = slug === DEFAULT_TEAM
+          ? '&or=(team_id.eq.' + DEFAULT_TEAM + ',team_id.is.null)'
+          : '&team_id=eq.' + encodeURIComponent(slug);
+        return await sbTablePush('training_sessions?select=session_date,title,plan&session_date=eq.' +
+          date + tf + '&limit=1') || [];
+      } catch (e) { return []; }
+    })()
+  ]);
+  const plan = (Array.isArray(plansRaw) ? plansRaw : []).find((p) => p && p.date === date);
+  if (plan) {
+    out.exists = true;
+    if (plan.title) out.title = String(plan.title).slice(0, 120);
+    if (plan.time) out.time = String(plan.time).slice(0, 30);
+    if (plan.place) out.place = String(plan.place).slice(0, 120);
+  }
+  const row = (Array.isArray(tableRows) ? tableRows : [])[0];
+  if (row) {
+    out.exists = true;
+    if (row.title) out.title = String(row.title).slice(0, 120);
+    const rp = row.plan && typeof row.plan === 'object' ? row.plan : {};
+    if (!out.time && rp.time) out.time = String(rp.time).slice(0, 30);
+    if (!out.place && rp.place) out.place = String(rp.place).slice(0, 120);
+  }
+  const cal = (Array.isArray(calRaw) ? calRaw : []).find((c) => c && c.date === date);
+  if (cal) {
+    out.exists = true;
+    if (cal.title) out.title = String(cal.title).slice(0, 120);
+    if (cal.time) out.time = String(cal.time).slice(0, 30);
+    if (cal.place) out.place = String(cal.place).slice(0, 120);
+  }
+  if (slug === DEFAULT_TEAM) {
+    const day = new Date(date + 'T12:00:00Z').getUTCDay();
+    if (day === 2 || day === 4) {
+      out.exists = true;
+      if (!out.time) out.time = '18:30–20:00';
+      if (!out.place) out.place = day === 2 ? 'Marckmannstraße 61' : 'Traglufthalle';
+    }
+  }
+  const parsed = parseSessionTime(out.time);
+  if (parsed) { out.start = parsed.start; out.startMinutes = parsed.minutes; }
+  return out;
 }
 /* Coach tokens are revalidated against the account record on every
    use (C4): account exists, active, same team, same session_version,
@@ -254,16 +384,19 @@ function rateLimited(ip, action, max) {
 const sendingNow = new Set();
 
 /* Specific, branded, non-repetitive titles: Chrome's on-device spam
-   protection flags generic identical notifications from unknown origins. */
-const COACH_TITLE = {
-  message: 'HafenCity U12 — رسالة جديدة للمدرب',
-  feedback: 'HafenCity U12 — إجابة بعد التمرين',
-  rsvp: 'HafenCity U12 — رد حضور جديد',
-  game: 'HafenCity U12 — نشاط بلعبة التكتيك',
-  test: 'HafenCity U12 — اختبار إشعارات المدرب',
-  'player-request': 'HafenCity U12 — طلب حساب لاعب جديد'
+   protection flags generic identical notifications from unknown origins.
+   The first team's coach reads Arabic (legacy wording, unchanged);
+   every other team's coach gets the same events in German, titled
+   with his own team's name. */
+const COACH_TITLE_AR = {
+  message: 'رسالة جديدة للمدرب',
+  feedback: 'إجابة بعد التمرين',
+  rsvp: 'رد حضور جديد',
+  game: 'نشاط بلعبة التكتيك',
+  test: 'اختبار إشعارات المدرب',
+  'player-request': 'طلب حساب لاعب جديد'
 };
-const COACH_TEXT = {
+const COACH_TEXT_AR = {
   message: 'أحد لاعبي فريقك بعتلك رسالة. افتح تطبيق المدرب لقراءتها.',
   feedback: 'أحد لاعبي فريقك جاوب على أسئلة ما بعد التمرين.',
   rsvp: 'أحد لاعبي فريقك رد على حضور التمرين الجاي.',
@@ -271,60 +404,109 @@ const COACH_TEXT = {
   test: 'هاد إشعار اختبار طلبتو أنت من تطبيق المدرب، والإشعارات شغالة.',
   'player-request': 'في لاعب عمل بروفايل وبانتظار قبولك. افتح تطبيق المدرب لقبول الطلب أو رفضه.'
 };
+const COACH_TITLE_DE = {
+  message: 'Neue Nachricht an den Trainer',
+  feedback: 'Antwort nach dem Training',
+  rsvp: 'Neue Rückmeldung zum Training',
+  game: 'Aktivität in Spiel klug',
+  test: 'Test der Trainer-Benachrichtigungen',
+  'player-request': 'Neuer Spieler-Account wartet'
+};
+const COACH_TEXT_DE = {
+  message: 'Ein Spieler deines Teams hat dir geschrieben. Öffne die Trainer-App zum Lesen.',
+  feedback: 'Ein Spieler deines Teams hat die Fragen nach dem Training beantwortet.',
+  rsvp: 'Ein Spieler deines Teams hat zum nächsten Training geantwortet.',
+  game: 'Ein Spieler deines Teams hat Spiel klug gespielt.',
+  test: 'Das ist eine Test-Benachrichtigung aus deiner Trainer-App. Benachrichtigungen funktionieren.',
+  'player-request': 'Ein Spieler hat ein Profil erstellt und wartet auf deine Freigabe in der Trainer-App.'
+};
 const COACH_THROTTLE_MS = { message: 2 * 60000, feedback: 10 * 60000, rsvp: 0, game: 6 * 3600000, test: 60000, 'player-request': 0 };
-function coachNotification(type, detail) {
-  if (type === 'rsvp' && detail && PLAYERS.includes(detail.player) &&
+function coachNotification(type, detail, ctx) {
+  const team = (ctx && ctx.team) || DEFAULT_TEAM;
+  const label = (ctx && ctx.label) || teamLabel(null, team);
+  const session = (ctx && ctx.session) || null;
+  const ar = team === DEFAULT_TEAM;
+  if (type === 'rsvp' && detail &&
+      typeof detail.player === 'string' && detail.player.trim() &&
+      detail.player.length <= 60 &&
       ['zusage', 'absage'].includes(detail.status) &&
       /^\d{4}-\d{2}-\d{2}$/.test(String(detail.sessionDate || ''))) {
     const d = new Date(detail.sessionDate + 'T12:00:00Z');
     if (!isNaN(d)) {
-      const weekday = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', timeZone: 'UTC' }).format(d);
       const dd = String(d.getUTCDate()).padStart(2, '0');
       const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
       const coming = detail.status === 'zusage';
+      const when = session && session.time ? ' · ' + session.time : '';
+      const where = session && session.place ? ' · ' + session.place : '';
+      if (ar) {
+        const weekday = new Intl.DateTimeFormat('ar-EG', { weekday: 'long', timeZone: 'UTC' }).format(d);
+        return {
+          title: detail.player + (coming ? ' جاي' : ' معتذر') + ' — ' + weekday + ' ' + dd + '.' + mm,
+          body: 'تمرين ' + weekday + ' ' + dd + '.' + mm + '.' + d.getUTCFullYear() + when + where
+        };
+      }
+      const weekdayDe = new Intl.DateTimeFormat('de-DE', { weekday: 'long', timeZone: 'UTC' }).format(d);
       return {
-        title: detail.player + (coming ? ' جاي' : ' معتذر') + ' — ' + weekday + ' ' + dd + '.' + mm,
-        body: 'تمرين ' + weekday + ' ' + dd + '.' + mm + '.' + d.getUTCFullYear() + ' · 18:30–20:00'
+        title: detail.player + (coming ? ' kommt' : ' ist entschuldigt') +
+          ' — ' + weekdayDe + ' ' + dd + '.' + mm + '.',
+        body: label + ' · Training ' + weekdayDe + ' ' + dd + '.' + mm + '.' +
+          d.getUTCFullYear() + when + where
       };
     }
   }
-  return { title: COACH_TITLE[type] || COACH_TITLE.message,
-    body: COACH_TEXT[type] || COACH_TEXT.message };
+  const titles = ar ? COACH_TITLE_AR : COACH_TITLE_DE;
+  const texts = ar ? COACH_TEXT_AR : COACH_TEXT_DE;
+  return { title: label + ' — ' + (titles[type] || titles.message),
+    body: texts[type] || texts.message };
 }
 async function sendCoachPush(type, eventId, kidHash, detail) {
-  const note = coachNotification(type, detail);
+  const eventTeam = detail && validTeamSlug(detail.team) ? detail.team : DEFAULT_TEAM;
+  if (!(await teamIsActivePush(eventTeam))) {
+    return { sent: 0, failed: 0, devices: 0, skipped: 'team inactive' };
+  }
+  const row = await teamRowPush(eventTeam);
+  const session = type === 'rsvp' && detail && isIsoDate(detail.sessionDate)
+    ? await sessionFor(eventTeam, detail.sessionDate) : null;
+  const note = coachNotification(type, detail,
+    { team: eventTeam, label: teamLabel(row, eventTeam), session });
   const state = (await sbGet('coach_notify_v1')) || {};
   state.last = state.last || {}; state.seen = state.seen || [];
   if (state.seen.includes(eventId)) return { duplicate: true, sent: 0 };
-  const throttleKey = type + ':' + (kidHash || 'all');
+  const throttleKey = eventTeam + ':' + type + ':' + (kidHash || 'all');
   const wait = COACH_THROTTLE_MS[type] || 0;
   if (wait && state.last[throttleKey] && Date.now() - state.last[throttleKey] < wait) {
     return { throttled: true, sent: 0 };
   }
   /* Log to the watch-helper feed first, so the native Android helper
      alerts even when no web-push device exists. The same title/body go
-     to the watch, so name, answer, date and time survive Mi Fitness. */
-  try {
-    const hs = await helperState();
-    hs.events = hs.events.concat([{
-      id: eventId, type: type, at: Date.now(),
-      title: note.title,
-      body: note.body
-    }]).slice(-50);
-    await sbSet(HELPER_KEY, hs);
-  } catch (e) { /* web push below must not depend on the helper feed */ }
+     to the watch, so name, answer, date and time survive Mi Fitness.
+     The helper is the owner's own watch: only first-team events enter
+     it, never another team's coach events. */
+  if (eventTeam === DEFAULT_TEAM) {
+    try {
+      const hs = await helperState();
+      hs.events = hs.events.concat([{
+        id: eventId, type: type, at: Date.now(),
+        title: note.title,
+        body: note.body
+      }]).slice(-50);
+      await sbSet(HELPER_KEY, hs);
+    } catch (e) { /* web push below must not depend on the helper feed */ }
+  }
   const list = (await sbGet(SUBS_KEY)) || [];
-  const eventTeam = (detail && detail.team) || 'u12';
   const targets = (Array.isArray(list) ? list : []).filter((r) =>
-    r && r.player === COACH_ID && (r.team || 'u12') === eventTeam);
+    r && r.player === COACH_ID && (r.team || DEFAULT_TEAM) === eventTeam);
+  const firstTeam = eventTeam === DEFAULT_TEAM;
   const payload = JSON.stringify({
     title: note.title, body: note.body,
-    url: '/trainer-2e871dd2/',
+    url: firstTeam ? '/trainer-2e871dd2/' : '/trainer-team.html',
     /* Unique tag per event: a same-tag update can be treated as silent
        by phone/watch mirroring even with renotify. */
     tag: 'coach-' + type + '-' + sha256hex(eventId).slice(0, 10),
-    icon: '/coach-avatar.jpg', image: '/coach-avatar.jpg',
-    lang: 'ar', dir: 'rtl', actionLabel: 'فتح المدرب'
+    icon: firstTeam ? '/coach-avatar.jpg' : '/icon-192.png',
+    image: firstTeam ? '/coach-avatar.jpg' : undefined,
+    lang: firstTeam ? 'ar' : 'de', dir: firstTeam ? 'rtl' : 'ltr',
+    actionLabel: firstTeam ? 'فتح المدرب' : 'Trainer-App öffnen'
   });
   const topic = b64u(crypto.createHash('sha256').update(eventId).digest().subarray(0, 16));
   let ok = 0, failed = 0; const dead = new Set();
@@ -338,7 +520,7 @@ async function sendCoachPush(type, eventId, kidHash, detail) {
     } catch (e) { failed++; }
   }
   if (dead.size) await sbSet(SUBS_KEY, list.filter((r) => !dead.has(r.id)));
-  state.seen = state.seen.concat([eventId]).slice(-200);
+  state.seen = state.seen.concat([eventId]).slice(-1000);
   state.last[throttleKey] = Date.now();
   await sbSet('coach_notify_v1', state);
   return { sent: ok, failed, devices: targets.length };
@@ -354,38 +536,49 @@ const CANCELLED_KEY = 'u12_cancelled_sessions';
 const WINTER_CANCELLED = new Set(['2026-12-22','2026-12-24','2026-12-29','2026-12-31']);
 function isIsoDate(s) { return /^\d{4}-\d{2}-\d{2}$/.test(String(s || '')) && !isNaN(Date.parse(s)); }
 async function cancelledDates(team) {
-  const key = (!team || team === 'u12') ? CANCELLED_KEY
-    : 'team_' + team + '__' + CANCELLED_KEY;
-  const v = (await sbGet(key)) || [];
-  const set = new Set(WINTER_CANCELLED);
+  const slug = validTeamSlug(team) ? team : DEFAULT_TEAM;
+  const v = (await sbGet(teamKeyPush(CANCELLED_KEY, slug))) || [];
+  /* The fixed winter closure was the first team's hall closure only. */
+  const set = new Set(slug === DEFAULT_TEAM ? WINTER_CANCELLED : []);
   (Array.isArray(v) ? v : []).forEach((e) => {
     const d = typeof e === 'string' ? e : (e && e.date);
     if (isIsoDate(d)) set.add(d);
   });
   return set;
 }
-function kidNotification(type, detail) {
+function kidNotification(type, detail, ctx) {
+  const team = (ctx && ctx.team) || DEFAULT_TEAM;
+  const label = (ctx && ctx.label) || teamLabel(null, team);
+  const session = (ctx && ctx.session) || null;
+  const coach = (ctx && ctx.coach) || '';
   const d = detail && isIsoDate(detail.date) ? new Date(detail.date + 'T12:00:00Z') : null;
   const weekdayDe = d ? new Intl.DateTimeFormat('de-DE', { weekday: 'long', timeZone: 'UTC' }).format(d) : '';
   const ddmm = d ? String(d.getUTCDate()).padStart(2, '0') + '.' + String(d.getUTCMonth() + 1).padStart(2, '0') + '.' : '';
   if (type === 'reminder' && d) {
-    const place = d.getUTCDay() === 2 ? 'Marckmannstraße 61' : 'Traglufthalle';
-    return { title: 'HafenCity U12 — Heute Training um 18:30',
-      body: 'Heute (' + weekdayDe + ', ' + ddmm + ') Training 18:30–20:00, ' + place + '. Bitte Zu- oder Absage in der Team-App!',
+    const start = session && session.start ? ' um ' + session.start : '';
+    const when = session && session.time ? ' ' + session.time : '';
+    const where = session && session.place ? ', ' + session.place : '';
+    return { title: label + ' — Heute Training' + start,
+      body: 'Heute (' + weekdayDe + ', ' + ddmm + ') Training' + when + where +
+        '. Bitte Zu- oder Absage in der Team-App!',
       url: '/?anmeldung=1' };
   }
   if (type === 'cancel' && d) {
-    return { title: 'HafenCity U12 — Training fällt aus',
-      body: 'Das Training am ' + weekdayDe + ', ' + ddmm + ' um 18:30 fällt aus. Trainer Nader meldet sich mit dem nächsten Termin.',
+    const start = session && session.start ? ' um ' + session.start : '';
+    const where = session && session.place ? ' (' + session.place + ')' : '';
+    return { title: label + ' — Training fällt aus',
+      body: 'Das Training am ' + weekdayDe + ', ' + ddmm + start + where +
+        ' fällt aus. ' + trainerLabel(coach) +
+        ' meldet sich mit dem nächsten Termin.',
       url: '/' };
   }
   if (type === 'challenge' && detail) {
-    const from = detail.from === 'coach' ? 'Trainer Nader' :
-      ((PLAYERS.includes(detail.from) || detail.from_login) &&
-       typeof detail.from === 'string' && detail.from.length <= 40 ? detail.from : null);
+    const from = detail.from === 'coach' ? trainerLabel(coach) :
+      (typeof detail.from === 'string' && detail.from.trim() &&
+       detail.from.length <= 40 ? detail.from : null);
     if (!from) return null;
     const round = Number(detail.round);
-    return { title: 'HafenCity U12 — Neue Herausforderung in Spiel klug!',
+    return { title: label + ' — Neue Herausforderung in Spiel klug!',
       body: 'Neue Herausforderung von ' + from +
         (Number.isInteger(round) && round >= 1 && round <= 200 ? ' (Runde ' + round + ')' : '') +
         '. Schaffst du mehr? Öffne Spiel klug!',
@@ -394,17 +587,26 @@ function kidNotification(type, detail) {
   return null;
 }
 async function sendKidPush(type, eventId, detail) {
-  const note = kidNotification(type, detail);
+  const eventTeam = detail && validTeamSlug(detail.team) ? detail.team : DEFAULT_TEAM;
+  if (!(await teamIsActivePush(eventTeam))) {
+    return { sent: 0, failed: 0, devices: 0, skipped: 'team inactive' };
+  }
+  const row = await teamRowPush(eventTeam);
+  const session = detail && isIsoDate(detail.date)
+    ? await sessionFor(eventTeam, detail.date) : null;
+  let coach = (detail && detail.coach) || await headCoachName(eventTeam);
+  if (eventTeam === DEFAULT_TEAM && (!coach || coach === 'Trainer')) coach = 'Nader';
+  const note = kidNotification(type, detail,
+    { team: eventTeam, label: teamLabel(row, eventTeam), session, coach });
   if (!note) return { sent: 0, failed: 0, devices: 0, invalid: true };
   const state = (await sbGet(KID_NOTIFY_KEY)) || {};
   state.seen = Array.isArray(state.seen) ? state.seen : [];
   if (state.seen.includes(eventId)) return { duplicate: true, sent: 0 };
   const exclude = new Set([detail && detail.from, detail && detail.from_login].filter(Boolean));
   const list = (await sbGet(SUBS_KEY)) || [];
-  const eventTeam = (detail && detail.team) || 'u12';
   const targets = (Array.isArray(list) ? list : []).filter((r) =>
     r && r.player !== COACH_ID && !exclude.has(r.player) &&
-    (r.team || 'u12') === eventTeam);
+    (r.team || DEFAULT_TEAM) === eventTeam);
   const payload = JSON.stringify({
     title: note.title, body: note.body, url: note.url,
     tag: 'kid-' + type + '-' + sha256hex(eventId).slice(0, 10),
@@ -422,7 +624,7 @@ async function sendKidPush(type, eventId, detail) {
     } catch (e) { failed++; }
   }
   if (dead.size) await sbSet(SUBS_KEY, list.filter((r) => !dead.has(r.id)));
-  state.seen = state.seen.concat([eventId]).slice(-300);
+  state.seen = state.seen.concat([eventId]).slice(-1000);
   await sbSet(KID_NOTIFY_KEY, state);
   return { sent: ok, failed, devices: targets.length };
 }
@@ -449,18 +651,49 @@ module.exports = async (req, res) => {
       });
     }
     if (req.method === 'GET' && url.searchParams.get('action') === 'training-reminder') {
-      /* Fired by the coach's scheduler Tue/Thu ~17:30 Berlin. The window
-         + per-date dedupe make stray or repeated calls harmless: no
-         reminder outside 17:20–18:15 Berlin on a training day, and
-         never for a cancelled session. */
+      /* Fired by the scheduler (legacy: Tue/Thu ~17:30 Berlin for U12).
+         Every active team is checked against its own session today:
+         a reminder goes out 70–15 minutes before that team's recorded
+         start (U12: 18:30, so the legacy 17:20–18:15 window), never
+         for a cancelled session, once per team and date. A session
+         known only from a plan (no recorded start) is reminded in the
+         legacy late-afternoon window. ?team=<slug> scopes the check
+         to one team; the scheduler may call more often than Tue/Thu
+         so teams training on other days/times are covered too. */
       const now = berlinNow();
-      if (!['Tue', 'Thu'].includes(now.weekday)) return json(res, 200, { ok: true, skipped: 'no training day' });
-      if (now.minutes < 17 * 60 + 20 || now.minutes > 18 * 60 + 15) {
-        return json(res, 200, { ok: true, skipped: 'outside reminder window' });
+      const onlyTeam = url.searchParams.get('team');
+      if (onlyTeam && !validTeamSlug(onlyTeam)) return json(res, 400, { error: 'bad team' });
+      /* Only teams with an enrolled kid device can receive anything;
+         checking the rest would just burn database reads. */
+      const subs = (await sbGet(SUBS_KEY)) || [];
+      const teamsWithKids = new Set((Array.isArray(subs) ? subs : [])
+        .filter((r) => r && r.player !== COACH_ID)
+        .map((r) => r.team || DEFAULT_TEAM));
+      const rows = (await clubTeamRows()).filter((t) =>
+        t.active !== false && (!onlyTeam || t.slug === onlyTeam) &&
+        (onlyTeam || t.slug === DEFAULT_TEAM || teamsWithKids.has(t.slug)));
+      const results = [];
+      for (const row of rows) {
+        const team = row.slug;
+        if ((await cancelledDates(team)).has(now.date)) {
+          results.push({ team, skipped: 'session cancelled' }); continue;
+        }
+        const session = await sessionFor(team, now.date);
+        if (!session.exists) { results.push({ team, skipped: 'no session today' }); continue; }
+        const inWindow = session.startMinutes !== null
+          ? now.minutes >= session.startMinutes - 70 && now.minutes <= session.startMinutes - 15
+          : now.minutes >= 17 * 60 + 20 && now.minutes <= 18 * 60 + 15;
+        if (!inWindow) { results.push({ team, skipped: 'outside reminder window' }); continue; }
+        const eventId = team === DEFAULT_TEAM
+          ? 'reminder-' + now.date : 'reminder-' + team + '-' + now.date;
+        const r = await sendKidPush('reminder', eventId, { date: now.date, team });
+        results.push(Object.assign({ team }, r));
       }
-      if ((await cancelledDates()).has(now.date)) return json(res, 200, { ok: true, skipped: 'session cancelled' });
-      const r = await sendKidPush('reminder', 'reminder-' + now.date, { date: now.date });
-      return json(res, 200, Object.assign({ ok: true, date: now.date }, r));
+      const first = results.find((r) => r.team === DEFAULT_TEAM) || {};
+      return json(res, 200, Object.assign(
+        { ok: true, date: now.date, teams: results },
+        onlyTeam && results[0] ? results[0] : {},
+        !onlyTeam && first.sent !== undefined ? { sent: first.sent } : {}));
     }
     if (req.method !== 'POST') return json(res, 405, { error: 'method' });
     let body = '';
@@ -502,7 +735,7 @@ module.exports = async (req, res) => {
         platform: ['ios', 'android', 'other'].indexOf(rec.platform) >= 0 ? rec.platform : 'other',
         created_at: new Date().toISOString()
       });
-      await sbSet(SUBS_KEY, clean.slice(-200));
+      await sbSet(SUBS_KEY, clean.slice(-1000));
       return json(res, 200, { ok: true, devices: clean.filter((r) => r.player === rec.player).length });
     }
 
@@ -523,39 +756,67 @@ module.exports = async (req, res) => {
       if (rateLimited(ip, 'send', 10)) return json(res, 429, { error: 'rate' });
       const messageId = String(data.messageId || '');
       if (!/^msg-[A-Za-z0-9-]{6,60}$/.test(messageId)) return json(res, 400, { error: 'bad id' });
-      /* Authenticated coach or server HMAC proof only (H4): knowing a
-         message id is never enough to trigger a push. */
+      /* The team is never taken on trust from the request alone: a
+         coach session binds it to the coach's own team, and the
+         server proof is HMAC-bound to team + message. The legacy
+         unbound proof stays valid for the first team only. */
+      const reqTeam = data.team === undefined || data.team === null || data.team === ''
+        ? null : String(data.team);
+      if (reqTeam !== null && !validTeamSlug(reqTeam)) return json(res, 400, { error: 'bad team' });
       const secSend = storeSecret();
-      const expectSend = secSend ? crypto.createHmac('sha256', secSend)
+      const proofFor = (team) => secSend ? crypto.createHmac('sha256', secSend)
+        .update('push-send:' + team + ':' + messageId).digest('hex') : '';
+      const legacyProof = secSend ? crypto.createHmac('sha256', secSend)
         .update('push-send:' + messageId).digest('hex') : '';
       const givenSend = String(data.proof || '');
-      const proofOk = !!expectSend && givenSend.length === expectSend.length &&
-        crypto.timingSafeEqual(Buffer.from(givenSend), Buffer.from(expectSend));
-      if (!proofOk && !(await verifyCoachAuth(data.coachToken))) {
-        return json(res, 403, { error: 'coach session required' });
+      const proofMatches = (expect) => !!expect && givenSend.length === expect.length &&
+        crypto.timingSafeEqual(Buffer.from(givenSend), Buffer.from(expect));
+      let team = null;
+      if (reqTeam && proofMatches(proofFor(reqTeam))) team = reqTeam;
+      else if ((!reqTeam || reqTeam === DEFAULT_TEAM) && proofMatches(legacyProof)) team = DEFAULT_TEAM;
+      else {
+        const coach = await verifyCoachAuth(data.coachToken);
+        if (!coach) return json(res, 403, { error: 'coach session required' });
+        team = coach.team || DEFAULT_TEAM;
+        if (reqTeam && reqTeam !== team) return json(res, 403, { error: 'team forbidden' });
       }
-      if (sendingNow.has(messageId)) return json(res, 200, { ok: true, duplicate: true });
-      const messages = (await sbGet('kid_messages')) || [];
+      if (!(await teamIsActivePush(team))) {
+        return json(res, 200, { ok: true, sent: 0, devices: 0, skipped: 'team inactive' });
+      }
+      const sentKey = team === DEFAULT_TEAM ? messageId : team + ':' + messageId;
+      if (sendingNow.has(sentKey)) return json(res, 200, { ok: true, duplicate: true });
+      const messages = (await sbGet(teamKeyPush('kid_messages', team))) || [];
       const msg = (Array.isArray(messages) ? messages : []).find((m) => m && m.id === messageId);
       if (!msg) return json(res, 404, { error: 'message not found' });
       const sent = (await sbGet(SENT_KEY)) || {};
-      if (sent[messageId]) return json(res, 200, { ok: true, duplicate: true, sent: sent[messageId].sent || 0 });
-      sendingNow.add(messageId);
+      if (sent[sentKey]) return json(res, 200, { ok: true, duplicate: true, sent: sent[sentKey].sent || 0 });
+      sendingNow.add(sentKey);
       try {
         const list = (await sbGet(SUBS_KEY)) || [];
         let targetNames = [msg.target];
         if (msg.target && msg.target !== 'all') {
           try {
             const reg = (await sbGet('club_players_v1')) || {};
-            const hit = (reg.players || []).find((x) => x && x.team === 'u12' &&
-              (x.login === msg.target || x.id === msg.target));
+            const hit = (reg.players || []).find((x) => x && x.team === team &&
+              (x.login === msg.target || x.id === msg.target || x.name === msg.target));
             if (hit) targetNames = [hit.login, hit.id, hit.name];
           } catch (e) { /* fall back to exact target match */ }
         }
+        /* Recipients: this team's enrolled kid devices only — a
+           broadcast ('all') means all of THIS team, never the club. */
         const targets = (Array.isArray(list) ? list : []).filter((r) =>
-          r && (msg.target === 'all' || targetNames.indexOf(r.player) >= 0));
+          r && r.player !== COACH_ID && (r.team || DEFAULT_TEAM) === team &&
+          (msg.target === 'all' || targetNames.indexOf(r.player) >= 0));
+        const row = await teamRowPush(team);
+        let fromName = String(msg.from || '').trim().slice(0, 60) ||
+          await headCoachName(team);
+        /* The owner's session name is the bare word 'Trainer'; his
+           boys know him as Trainer Nader (legacy title). */
+        if (team === DEFAULT_TEAM && (!fromName || fromName === 'Trainer')) {
+          fromName = 'Nader';
+        }
         const payload = JSON.stringify({
-          title: 'HafenCity U12 — Nachricht von Trainer Nader',
+          title: teamLabel(row, team) + ' — Nachricht von ' + trainerLabel(fromName),
           body: 'Dein Trainer hat dir geschrieben. Öffne die Team-App und tippe auf Nachrichten.',
           url: '/?nachrichten=1', tag: messageId, lang: 'de', dir: 'ltr', actionLabel: 'Team-App öffnen'
         });
@@ -572,12 +833,12 @@ module.exports = async (req, res) => {
           } catch (e) { failed++; }
         }
         if (dead.size) await sbSet(SUBS_KEY, list.filter((r) => !dead.has(r.id)));
-        sent[messageId] = { at: new Date().toISOString(), sent: ok, failed, devices: targets.length };
+        sent[sentKey] = { at: new Date().toISOString(), sent: ok, failed, devices: targets.length };
         const keys = Object.keys(sent).sort();
-        while (keys.length > 100) delete sent[keys.shift()];
+        while (keys.length > 500) delete sent[keys.shift()];
         await sbSet(SENT_KEY, sent);
         return json(res, 200, { ok: true, sent: ok, failed, devices: targets.length, removed: dead.size });
-      } finally { sendingNow.delete(messageId); }
+      } finally { sendingNow.delete(sentKey); }
     }
     if (data.action === 'coach-test') {
       const coach = await verifyCoachAuth(data.coachToken);
@@ -632,12 +893,11 @@ module.exports = async (req, res) => {
       /* Cancellation is bound to the coach's own team (C4): the team
          comes from the revalidated session, never from the request. */
       const team = coach.team || 'u12';
-      if (team === 'u12') {
+      if (team === DEFAULT_TEAM) {
         const day = new Date(date + 'T12:00:00Z').getUTCDay();
         if (day !== 2 && day !== 4) return json(res, 400, { error: 'not a training day' });
       }
-      const cancelKey = team === 'u12' ? CANCELLED_KEY
-        : 'team_' + team + '__' + CANCELLED_KEY;
+      const cancelKey = teamKeyPush(CANCELLED_KEY, team);
       const existing = (await sbGet(cancelKey)) || [];
       const list = (Array.isArray(existing) ? existing : [])
         .filter((e) => isIsoDate(typeof e === 'string' ? e : (e && e.date)));
@@ -645,7 +905,8 @@ module.exports = async (req, res) => {
         list.push({ date, at: new Date().toISOString() });
         await sbSet(cancelKey, list.slice(-60));
       }
-      const r = await sendKidPush('cancel', team === 'u12' ? 'cancel-' + date : 'cancel-' + team + '-' + date, { date, team });
+      const r = await sendKidPush('cancel', team === DEFAULT_TEAM ? 'cancel-' + date : 'cancel-' + team + '-' + date,
+        { date, team, coach: coach.name || '' });
       return json(res, 200, Object.assign({ ok: true, date }, r));
     }
     if (data.action === 'helper-pair-create') {
