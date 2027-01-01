@@ -2833,10 +2833,22 @@ module.exports = async (req, res) => {
     }
     if (data.action === 'coach2') {
       if (rateLimited(ip, 'coach2', 20)) return json(res, 429, { error: 'rate' });
-      const name = String(data.name || '').trim();
+      let name = String(data.name || '').trim();
       const hash = String(data.pinHash || '');
       const coaches = (await sbGet('club_coaches_v1')) || {};
-      const acc = coaches[name];
+      let acc = coaches[name];
+      if (!acc) {
+        /* Name is not a secret, the PIN is: accept any letter case and,
+           when it resolves to exactly one account whose PIN matches, a
+           unique first name (e.g. "Test" for "Test Trainer Muse"). */
+        const norm = (s) => String(s).trim().toLowerCase().replace(/\s+/g, ' ');
+        const q = norm(name);
+        const exact = Object.entries(coaches).filter(([n]) => norm(n) === q);
+        const pool = exact.length ? exact
+          : Object.entries(coaches).filter(([n, a]) =>
+              norm(n).startsWith(q + ' ') && a.pin_hash === hash && a.active !== false);
+        if (pool.length === 1) { name = pool[0][0]; acc = pool[0][1]; }
+      }
       if (!acc || acc.pin_hash !== hash || acc.active === false) return json(res, 401, { error: 'wrong pin' });
       const registry = (await sbGet('club_teams_v1')) || [];
       const teamRow = registry.find((t) => t.slug === acc.team);
@@ -2851,10 +2863,19 @@ module.exports = async (req, res) => {
 
     if (data.action === 'admin2') {
       if (rateLimited(ip, 'admin2', 20)) return json(res, 429, { error: 'rate' });
-      const name = String(data.name || '').trim();
+      let name = String(data.name || '').trim();
       const hash = String(data.pinHash || '');
       const admins = (await sbGet('club_admins_v1')) || {};
-      const acc = admins[name];
+      let acc = admins[name];
+      if (!acc) {
+        const norm = (s) => String(s).trim().toLowerCase().replace(/\s+/g, ' ');
+        const q = norm(name);
+        const exact = Object.entries(admins).filter(([n]) => norm(n) === q);
+        const pool = exact.length ? exact
+          : Object.entries(admins).filter(([n, a]) =>
+              norm(n).startsWith(q + ' ') && a.pin_hash === hash && a.active !== false);
+        if (pool.length === 1) { name = pool[0][0]; acc = pool[0][1]; }
+      }
       if (!acc || acc.pin_hash !== hash || acc.active === false) return json(res, 401, { error: 'wrong pin' });
       return json(res, 200, { ok: true, name, role: 'club_admin',
         token: sign({ role: 'club_admin', name, team: null, teams: [], roles: ['club_admin'], sv: accountSv(acc),
