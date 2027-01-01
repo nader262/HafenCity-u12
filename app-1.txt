@@ -1686,9 +1686,36 @@ function sortKidMessages(list){
   return String(b.created_at||'').localeCompare(String(a.created_at||''));
  });
 }
+function myMessageIds(name){
+ /* Coach messages are targeted by the unique login name (kiki.u12),
+    not the display name, so same-name boys never merge. The server
+    already filters by session; this client filter must accept every
+    identity of the logged-in boy: display name, saved login, and the
+    login/player_id inside his session token. */
+ var ids=[name];
+ if(name&&name===me){
+  try{
+   var sv=savedLogin();
+   if(sv&&sv.name===name&&sv.login)ids.push(sv.login);
+   if(playerLogins[name])ids.push(playerLogins[name]);
+   var t=storeToken();
+   if(t){
+    var p=t.split('.')[0].replace(/-/g,'+').replace(/_/g,'/');
+    while(p.length%4)p+='=';
+    var payload=JSON.parse(atob(p));
+    if(payload&&payload.name===name){
+     if(payload.login)ids.push(payload.login);
+     if(payload.player_id)ids.push(payload.player_id);
+    }
+   }
+  }catch(e){}
+ }
+ return ids;
+}
 function visibleKidMessages(list,name){
+ var ids=myMessageIds(name);
  return sortKidMessages(list).filter(function(m){
-  return m&&(m.target==='all'||m.target===name);
+  return m&&(m.target==='all'||ids.indexOf(m.target)>=0);
  });
 }
 function unreadKidMessages(list,name,readIds){
