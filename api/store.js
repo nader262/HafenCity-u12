@@ -3357,6 +3357,77 @@ async function backupRestore(auth, data) {
   await audit(auth, 'backup-restore', data.date + ':' + written);
   return { ok: true, date: data.date, written, safety: safetyDate };
 }
+/* External nightly backup export (2027-01-01): Muse's device holds an
+   Ed25519 private key and signs timestamp+nonce; only the public key
+   lives here. Nonces are one-time (hashed, pruned after 10 minutes),
+   timestamps must be fresh, and the export covers every club table,
+   not just coach_store, so a copy outside Supabase can rebuild the
+   club if the database itself is lost. recipe_* and prior snapshots
+   stay excluded. */
+const BACKUP_EXPORT_PUBLIC_KEY = '-----BEGIN PUBLIC KEY-----\n' +
+  'MCowBQYDK2VwAyEApFOaEcBRsXnvjJJGN+skkGininj2Qm3/Zj8A7SRtSyg=\n' +
+  '-----END PUBLIC KEY-----';
+async function sbAllTableRows(table, order) {
+  const out = [];
+  for (let offset = 0; offset < 50000; offset += 1000) {
+    const rows = await sbTable(table + '?select=*&order=' + order +
+      '&limit=1000&offset=' + offset);
+    if (!Array.isArray(rows)) throw new Error('db table shape ' + table);
+    out.push(...rows);
+    if (rows.length < 1000) break;
+  }
+  return out;
+}
+async function backupExport(data) {
+  const timestamp = Number(data.timestamp);
+  const nonce = String(data.nonce || '');
+  const signature = String(data.signature || '');
+  if (!Number.isFinite(timestamp) || Math.abs(Date.now() - timestamp) > 5 * 60000 ||
+      !/^[A-Za-z0-9_-]{16,80}$/.test(nonce) ||
+      !/^[A-Za-z0-9_-]{40,120}$/.test(signature)) throw forbid('bad export proof');
+  let ok = false;
+  try {
+    ok = crypto.verify(null,
+      Buffer.from('backup-export-v1\n' + timestamp + '\n' + nonce),
+      BACKUP_EXPORT_PUBLIC_KEY, Buffer.from(signature, 'base64url'));
+  } catch (e) { ok = false; }
+  if (!ok) throw forbid('bad export proof');
+  const nonceHash = crypto.createHash('sha256').update(nonce).digest('hex');
+  const seenRaw = (await sbGet('club_backup_export_nonces_v1')) || { nonces: [] };
+  const seen = (Array.isArray(seenRaw.nonces) ? seenRaw.nonces : [])
+    .filter((n) => n && Date.now() - Number(n.at || 0) < 10 * 60000);
+  if (seen.some((n) => n.hash === nonceHash)) throw forbid('export nonce reused');
+  seen.push({ hash: nonceHash, at: Date.now() });
+  await sbSet('club_backup_export_nonces_v1', { nonces: seen.slice(-50) });
+  const [coachStore, rsvps, sessions, drills, teams, members] = await Promise.all([
+    sbAllRawRows(),
+    sbAllTableRows('rsvps', 'created_at.asc,session_date.asc,player_name.asc'),
+    sbAllTableRows('training_sessions', 'session_date.asc,team_id.asc'),
+    sbAllTableRows('video_drills', 'id.asc'),
+    sbAllTableRows('teams', 'created_at.asc,id.asc'),
+    sbAllTableRows('team_members', 'created_at.asc,team_id.asc,person_name.asc,role.asc'),
+  ]);
+  const raw = { coach_store: coachStore, rsvps, training_sessions: sessions,
+    video_drills: drills, teams, team_members: members };
+  const tables = {};
+  let rowsCount = 0;
+  for (const name of Object.keys(raw).sort()) {
+    const rows = raw[name];
+    rowsCount += rows.length;
+    tables[name] = { rows_count: rows.length,
+      sha256: crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex'),
+      rows };
+  }
+  const canonical = JSON.stringify(Object.keys(tables).sort()
+    .map((n) => [n, tables[n].sha256, tables[n].rows_count]));
+  const snapshot = { format: 'hafencity-club-backup-v1',
+    date: berlinTodayIso(), created_at: new Date().toISOString(),
+    rows_count: rowsCount,
+    sha256: crypto.createHash('sha256').update(canonical).digest('hex'),
+    tables };
+  await audit(null, 'backup-export', snapshot.date + ':' + rowsCount);
+  return { ok: true, snapshot };
+}
 function sanitizeMatch(m, players) {
   const ids = new Set(players.map((p) => p.id));
   const pick = (arr, cap) => [...new Set((Array.isArray(arr) ? arr : [])
@@ -4992,6 +5063,10 @@ module.exports = async (req, res) => {
     }
     if (data.action === 'weekly-report')
       return json(res, 200, Object.assign({ ok: true }, await weeklyReport(auth)));
+    if (data.action === 'backup-export') {
+      if (rateLimited(ip, 'backup-export', 10)) return json(res, 429, { error: 'rate' });
+      return json(res, 200, await backupExport(data));
+    }
     if (data.action === 'backup-status')
       return json(res, 200, Object.assign({ ok: true }, await backupStatus(auth)));
     if (data.action === 'backup-restore-test')
