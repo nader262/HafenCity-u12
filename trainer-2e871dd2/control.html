@@ -99,6 +99,22 @@ label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
 <a href="club.html">إدارة النادي</a>
 <a href="../usernames.html">أسماء دخول اللاعبين</a>
 </div>
+<h2 data-i18n="links.title">روابط النادي</h2>
+<div class="card" id="clubLinks">
+<div class="muted" data-i18n="links.hint"></div>
+<div class="name" style="margin-top:12px" data-i18n="links.kids">الأولاد والأهالي</div>
+<div class="link" data-link="kids"></div>
+<button class="ghost" data-copy-link="kids" data-i18n="links.copyKids">نسخ رابط الأولاد</button>
+<div class="name" style="margin-top:16px" data-i18n="links.coaches">المدربون</div>
+<div class="link" data-link="coaches"></div>
+<button class="ghost" data-copy-link="coaches" data-i18n="links.copyCoaches">نسخ رابط المدربين</button>
+<div class="name" style="margin-top:16px" data-i18n="links.admin">إدارة النادي</div>
+<div class="link" data-link="admin"></div>
+<button class="ghost" data-copy-link="admin" data-i18n="links.copyAdmin">نسخ رابط الإدارة</button>
+<div class="name" style="margin-top:16px" data-i18n="links.mine">رابطي الخاص</div>
+<div class="muted" data-i18n="links.mineMasked"></div>
+<div style="margin-top:16px"><span id="langSwitch"></span></div>
+</div>
 <div class="grid" id="stats"></div>
 <div id="healthNotes"></div>
 
@@ -143,7 +159,7 @@ label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
 <button class="ghost" id="refreshBtn">تحديث</button>
 </section>
 
-</div><script>
+</div><script src="../i18n/i18n.js?v=20270101-links1"></script><script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function show(id){document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));scrollTo(0,0)}
@@ -384,7 +400,7 @@ $('adminInviteBtn').onclick=async()=>{
   try{
     const d=await api('owner-admin-invite-create');
     lastAdminInviteId=d.invite.id;
-    $('adminInviteLink').textContent=location.origin+'/trainer-2e871dd2/club.html?invite='+encodeURIComponent(d.token);
+    $('adminInviteLink').textContent=location.origin+'/club-admin.html?invite='+encodeURIComponent(d.token);
     $('adminInviteBox').style.display='block';
   }catch(e){err('mainErr','تعذّر إنشاء الدعوة: '+e.message)}
   $('adminInviteBtn').disabled=false;
@@ -457,4 +473,20 @@ $('loginBtn').onclick=async()=>{
   $('loginBtn').disabled=false;
 };
 if(token())load();else show('login');
+/* Club links card: shareable links only; the personal link is masked
+   (never rendered, never copied). Language switch covers this card. */
+(function(){
+  const links={kids:location.origin+'/',coaches:location.origin+'/trainer-team.html',
+    admin:location.origin+'/club-admin.html'};
+  document.querySelectorAll('[data-link]').forEach(e=>{e.textContent=links[e.dataset.link]});
+  document.querySelectorAll('[data-copy-link]').forEach(b=>b.onclick=async()=>{
+    try{await navigator.clipboard.writeText(links[b.dataset.copyLink]);
+      const old=b.textContent;b.textContent=HC_I18N.t('common.copied');
+      setTimeout(()=>{b.textContent=HC_I18N.t('links.copy'+b.dataset.copyLink[0].toUpperCase()+b.dataset.copyLink.slice(1))},1600);}
+    catch(e){err('mainErr',HC_I18N.t('common.copyFailed'))}
+  });
+  HC_I18N.init({defaultLang:'ar',user:'owner',
+    onSave:code=>token()?api('lang-pref',{lang:code}):Promise.resolve()})
+    .then(()=>HC_I18N.switcher($('langSwitch')));
+})();
 </script></body></html>

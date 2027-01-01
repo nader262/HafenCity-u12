@@ -369,7 +369,7 @@ $('createInviteBtn').onclick=async()=>{
   try{
     const d=await api('team-invite-create',{team:inviteTeam,role:$('inviteRole').value});
     lastInviteId=d.invite.id;
-    $('inviteLink').textContent=location.origin+location.pathname+'?invite='+encodeURIComponent(d.token);
+    $('inviteLink').textContent=location.origin+'/club-admin.html?invite='+encodeURIComponent(d.token);
     $('inviteLinkBox').style.display='block';
   }catch(e){err('inviteErr','تعذّر إنشاء الدعوة: '+e.message)}
   $('createInviteBtn').disabled=false;

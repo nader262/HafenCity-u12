@@ -68,10 +68,10 @@ var ICONS={
  admin:'<svg viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v16M2 21h20M9 7h2M9 11h2M9 15h2"/></svg>'};
 function renderBar(scope){
   var tabs=[
-    {href:scope==='all'?'trainer-2e871dd2/':'trainer-team.html',icon:ICONS.home,label:'فريقي',on:false},
+    {href:'trainer-team.html',icon:ICONS.home,label:'فريقي',on:false},
     {href:'usernames.html',icon:ICONS.players,label:'اللاعبون',on:true},
-    {href:scope==='all'?'trainer-2e871dd2/':'trainer-team.html',icon:ICONS.msg,label:'الرسائل',on:false}];
-  if(scope==='all')tabs.push({href:'trainer-2e871dd2/club.html',icon:ICONS.admin,label:'الإدارة',on:false});
+    {href:'trainer-team.html',icon:ICONS.msg,label:'الرسائل',on:false}];
+  if(scope==='all')tabs.push({href:'club-admin.html',icon:ICONS.admin,label:'الإدارة',on:false});
   $('bar').innerHTML=tabs.map(function(t){
     return '<a href="'+t.href+'"'+(t.on?' class="on" aria-current="page"':'')+'>'+t.icon+'<span>'+t.label+'</span></a>'}).join('');
 }

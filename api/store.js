@@ -26,10 +26,10 @@ const PUBLIC_KEYS = new Set(['team_roster','episode_visible','custom_next','u12_
 const ENCRYPTED_KEYS = new Set(['kid_accounts','kid_messages','kid_direct_messages','kid_feedback',
   'spiel_klug_parents','spiel_klug_trades','trainer_inbox_read','trainer_server_pin_v1','u12_profiles','analyzer_jobs',
   'custom_drills','drill_link_requests','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests',
-  'coach_calendar_sessions','coach_inbox_read']);
+  'coach_calendar_sessions','coach_inbox_read','player_evaluations_v1']);
 const COACH_ONLY = new Set(['trainer_inbox_read','trainer_server_pin_v1','push_subscriptions_v1','push_sent_v1',
   'drill_link_requests','custom_drills','u12_profiles','u12_tasks','u12_kasse','u12_lineup_current','u12_lineups',
-  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests','u12_cancelled_sessions','kid_notify_v1','coach_calendar_sessions','coach_inbox_read']);
+  'u12_plans','u12_sessions','u12_session_draft','analyzer_jobs','u12_events','coach_helper_v1','coach_notify_v1','prompt_photo_requests','u12_cancelled_sessions','kid_notify_v1','coach_calendar_sessions','coach_inbox_read','player_evaluations_v1']);
 const SHARED_GAME = new Set(['spiel_klug_challenges','spiel_klug_trades','spiel_klug_star',
   'spiel_klug_secret','spiel_klug_race','spiel_klug_parents','spiel_klug_tournament',
   'spiel_klug_weekly','spiel_klug_training','spiel_klug_coach']);
@@ -327,6 +327,9 @@ function filterForKid(key, value, name, auth) {
 }
 function canRead(key, auth, parentId) {
   if (key.startsWith('recipe_') || key.startsWith('club_')) return false;
+  /* Player evaluations are served only through player-development
+     (team-checked, assistant excluded), never via generic get. */
+  if (key === 'player_evaluations_v1') return false;
   if (PERSONAL_COACH_KEYS.has(key)) return isNader(auth);
   if (PUBLIC_KEYS.has(key) || key === 'kid_accounts') return true;
   if (key === 'spiel_klug_parents' && parentId) return true;
@@ -623,7 +626,7 @@ function kidToken(player) {
 async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
   for (const row of rowsIn) {
     const key = String(row.key || '');
-    if (!/^[a-z0-9_]+$/i.test(key) || key.startsWith('recipe_') || key.startsWith('club_')) {
+    if (!/^[a-z0-9_]+$/i.test(key) || key.startsWith('recipe_') || key.startsWith('club_') || key === 'player_evaluations_v1') {
       const e = new Error('forbidden'); e.code = 403; throw e;
     }
     if (JSON.stringify(row.value).length > 900000) { const e = new Error('too big'); e.code = 413; throw e; }
@@ -2107,6 +2110,244 @@ async function issueRecoveryCode() {
   return code;
 }
 
+/* ---- Separate links + charts (2027-01-01): RSVP donut, player
+   development, training tracking, per-user language preference.
+   Fail-closed like the rest: a coach/assistant only ever resolves his
+   own team (another team = 403), club admin + owner read every team,
+   player development excludes the assistant, and only the head coach
+   of the player's own team writes an evaluation. Every number comes
+   from real RSVPs / game scores / recorded sessions; missing data is
+   returned as null/empty, never invented. ---- */
+function latestRsvpMap(rows, players) {
+  const byKey = rsvpPlayerMap(players);
+  const latest = new Map();
+  (rows || []).forEach((r) => {
+    const p = byKey.get(r.player_name);
+    if (p) latest.set(r.session_date + '|' + p.id, r);
+  });
+  return latest;
+}
+async function markedDrillFor(team) {
+  const cn = await sbGet(teamKey('custom_next', team));
+  if (cn && cn.drill && cn.drill.title)
+    return { title: String(cn.drill.title).slice(0, 200), date: cn.session_date || null, source: 'custom' };
+  if (team === DEFAULT_TEAM) {
+    try {
+      const rows = await sbTable('video_drills?select=title,next_session_date&is_next=eq.true&limit=1');
+      if (rows && rows.length)
+        return { title: String(rows[0].title || '').slice(0, 200),
+          date: rows[0].next_session_date || null, source: 'library' };
+    } catch (e) { /* no marked drill is a valid answer */ }
+  }
+  return null;
+}
+async function coachInsights(auth, team, monthIn) {
+  requireTeamReader(auth, team);
+  const today = berlinTodayIso();
+  const players = await approvedPlayers(team);
+  const board = await rsvpBoard(team);
+  const next = board.find((s) => s.date >= today && !s.cancelled) || null;
+  const donutNext = next ? { date: next.date, time: next.time || '', place: next.place || '',
+    title: next.title || 'Training', counts: next.counts,
+    coming: next.coming, absent: next.absent, open: next.open } : null;
+  /* Last 30 days donut: recorded sessions only (plan/calendar/published
+     plan, plus the U12 Tue/Thu rhythm teamSessions already bounds to
+     ±45/60 days), cancelled excluded, latest reply per player wins. */
+  const from30 = addDaysIso(today, -30), to30 = addDaysIso(today, -1);
+  const sessions30 = (await teamSessions(team, from30, to30)).filter((s) => !s.cancelled);
+  const rows30 = await teamRsvpRows(team, from30, to30);
+  if (rows30 === null) throw forbid('rsvps not enabled for team');
+  const latest30 = latestRsvpMap(rows30, players);
+  const agg = { coming: 0, absent: 0, open: 0 };
+  const names30 = { coming: new Map(), absent: new Map(), open: new Map() };
+  sessions30.forEach((s) => {
+    players.forEach((p) => {
+      const r = latest30.get(s.date + '|' + p.id);
+      const k = !r ? 'open' : (r.status === 'zusage' ? 'coming' : 'absent');
+      agg[k]++;
+      names30[k].set(p.name, (names30[k].get(p.name) || 0) + 1);
+    });
+  });
+  const nameList = (m) => [...m.entries()].map(([name, n]) => ({ name, n }))
+    .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+  const donut30 = { from: from30, to: to30, sessions: sessions30.length,
+    counts: agg, coming: nameList(names30.coming),
+    absent: nameList(names30.absent), open: nameList(names30.open) };
+  /* Training tracking for one month: done / upcoming / cancelled from
+     recorded sessions, each with its real reply counts and the marked
+     drill when its date matches. */
+  const month = /^\d{4}-\d{2}$/.test(String(monthIn || '')) ? monthIn : today.slice(0, 7);
+  const mFrom = month + '-01';
+  const mTo = addDaysIso(addDaysIso(month + '-28', 10).slice(0, 8) + '01', -1);
+  const mSessions = await teamSessions(team, mFrom, mTo);
+  const mRows = await teamRsvpRows(team, mFrom, mTo);
+  if (mRows === null) throw forbid('rsvps not enabled for team');
+  const mLatest = latestRsvpMap(mRows, players);
+  const marked = await markedDrillFor(team);
+  const trackingSessions = mSessions.map((s) => {
+    let coming = 0, absent = 0;
+    players.forEach((p) => {
+      const r = mLatest.get(s.date + '|' + p.id);
+      if (r && r.status === 'zusage') coming++;
+      else if (r) absent++;
+    });
+    return { date: s.date, title: s.title || 'Training', time: s.time || '',
+      place: s.place || '', source: s.source || '', cancelled: !!s.cancelled,
+      cancel_reason: s.cancel_reason || '',
+      state: s.cancelled ? 'cancelled' : (s.date < today ? 'done' : 'upcoming'),
+      counts: { coming, absent, open: players.length - coming - absent },
+      marked_drill: marked && marked.date === s.date ? marked.title : null };
+  });
+  const tracking = { month,
+    counts: { done: trackingSessions.filter((s) => s.state === 'done').length,
+      upcoming: trackingSessions.filter((s) => s.state === 'upcoming').length,
+      cancelled: trackingSessions.filter((s) => s.state === 'cancelled').length },
+    sessions: trackingSessions, marked_drill: marked };
+  return { team, today, players: players.map((p) => ({ id: p.id, name: p.name, login: p.login })),
+    donut_next: donutNext, donut_30: donut30, tracking,
+    can_write: !!(auth && auth.role === 'coach' && !isPreview(auth) && authTeams(auth).includes(team)),
+    can_evaluate: !!(auth && auth.role === 'coach' && !isPreview(auth) && authTeams(auth).includes(team)) };
+}
+async function playerDevelopment(auth, team, playerId) {
+  requireTeamReader(auth, team);
+  if (auth.role === 'assistant_coach') throw forbid('coach only');
+  const players = await approvedPlayers(team);
+  const player = players.find((p) => p.id === String(playerId || '') || p.login === String(playerId || ''));
+  if (!player) { const e = new Error('player not found'); e.code = 404; throw e; }
+  const today = berlinTodayIso();
+  const from = addDaysIso(today, -180);
+  const sessions = (await teamSessions(team, from, today)).filter((s) => !s.cancelled);
+  const rows = await teamRsvpRows(team, from, addDaysIso(today, 60));
+  if (rows === null) throw forbid('rsvps not enabled for team');
+  const latest = latestRsvpMap(rows, players);
+  const seen = new Set(sessions.map((s) => s.date));
+  (rows || []).forEach((r) => {
+    if (r.session_date <= today && !seen.has(r.session_date)) {
+      sessions.push({ date: r.session_date, title: 'Training', source: 'rsvp' });
+      seen.add(r.session_date);
+    }
+  });
+  sessions.sort((a, b) => a.date.localeCompare(b.date));
+  const series = sessions.map((s) => {
+    const r = latest.get(s.date + '|' + player.id);
+    return { date: s.date, title: s.title || 'Training',
+      status: r ? r.status : null, note: r ? String(r.note || '').slice(0, 200) : '' };
+  });
+  const replied = series.filter((x) => x.status);
+  const coming = replied.filter((x) => x.status === 'zusage').length;
+  const myRows = (rows || []).filter((r) => {
+    const p = rsvpPlayerMap(players).get(r.player_name);
+    return p && p.id === player.id;
+  }).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));
+  const last = myRows.length ? myRows[myRows.length - 1] : null;
+  /* Spiel klug: his real score row only (matched by login key, falling
+     back to a unique display name). No row = no game data, said plainly. */
+  let game = null;
+  try {
+    const scoreRows = await sbLike(teamKey('spiel_klug_score_', team));
+    const byLoginKey = 'spiel_klug_score_' + slug(player.login);
+    const byNameKey = 'spiel_klug_score_' + slug(player.name);
+    const uniqueName = !players.some((p) => p.id !== player.id && p.name === player.name);
+    const row = (scoreRows || []).find((r) => baseKey(r.key) === byLoginKey) ||
+      (uniqueName ? (scoreRows || []).find((r) => baseKey(r.key) === byNameKey &&
+        r.value && r.value.name === player.name) : null);
+    if (row && row.value && typeof row.value === 'object') {
+      const v = row.value;
+      const cum = topicStats();
+      GAME_TOPICS.forEach((t) => {
+        cum[t].correct = Number((v.topicCorrect || {})[t]) || 0;
+        cum[t].wrong = Number((v.topicWrong || {})[t]) || 0;
+      });
+      const topics = finishStats(cum);
+      const played = topics.filter((x) => x.total >= 5);
+      game = { total: Number(v.total) || 0,
+        answered: Object.keys(v.answers || {}).length,
+        last_at: typeof v.lastAt === 'string' ? v.lastAt : null,
+        topics, low_data: !played.length,
+        weakest: played.length ? played.slice().sort((a, b) => a.rate - b.rate)[0] : null,
+        strongest: played.length ? played.slice().sort((a, b) => b.rate - a.rate)[0] : null };
+    }
+  } catch (e) { game = null; }
+  const evalRaw = await sbGet(teamKey('player_evaluations_v1', team));
+  const entries = (evalRaw && Array.isArray(evalRaw.entries) ? evalRaw.entries : [])
+    .filter((e) => e && e.player_id === player.id)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)) ||
+      String(a.at || '').localeCompare(String(b.at || '')));
+  return { team, player: { id: player.id, name: player.name, login: player.login },
+    attendance: { series, sessions: series.length, replied: replied.length,
+      coming, absent: replied.length - coming,
+      rate: replied.length ? Math.round(coming / replied.length * 100) : null,
+      low_data: replied.length < 3,
+      last_reply: last ? { at: last.created_at || null, status: last.status,
+        session_date: last.session_date } : null },
+    game, evaluations: entries,
+    can_evaluate: !!(auth && auth.role === 'coach' && !isPreview(auth) && authTeams(auth).includes(team)) };
+}
+async function playerEvaluationAdd(data, auth, team) {
+  requireHeadCoach(auth, team);
+  const players = await approvedPlayers(team);
+  const player = players.find((p) => p.id === String(data.player_id || '') ||
+    p.login === String(data.player_id || ''));
+  if (!player) { const e = new Error('player not found'); e.code = 404; throw e; }
+  const today = berlinTodayIso();
+  const date = isIsoDate(data.date) ? data.date : today;
+  if (date > addDaysIso(today, 1) || date < addDaysIso(today, -365))
+    throw forbid('bad date');
+  const scoresIn = (data.scores && typeof data.scores === 'object') ? data.scores : {};
+  const scores = {};
+  Object.entries(scoresIn).slice(0, 8).forEach(([k, v]) => {
+    const key = String(k).toLowerCase();
+    const n = Math.round(Number(v));
+    if (/^[a-z][a-z0-9_]{1,29}$/.test(key) && isFinite(n) && n >= 1 && n <= 5) scores[key] = n;
+  });
+  if (!Object.keys(scores).length) throw forbid('bad scores');
+  const key = teamKey('player_evaluations_v1', team);
+  const raw = await sbGet(key);
+  const entries = raw && Array.isArray(raw.entries) ? raw.entries.slice() : [];
+  const entry = { id: 'ev' + Date.now().toString(36) + crypto.randomBytes(3).toString('hex'),
+    player_id: player.id, date, scores,
+    note: String(data.note || '').trim().slice(0, 500),
+    by: String(auth.name || 'coach').slice(0, 80), at: new Date().toISOString() };
+  entries.push(entry);
+  await sbSet(key, { entries: entries.slice(-2000) });
+  await audit(auth, 'player-evaluation-add', team + ':' + player.name + ':' + date);
+  return { ok: true, entry };
+}
+/* Per-user language preference, stored on the account record itself so
+   it follows the user across devices. Format-checked only: a future
+   language needs no server change. Free text is never translated. */
+function validLang(v) {
+  const s = String(v || '').trim();
+  return /^[a-z]{2,3}(-[A-Za-z]{2})?$/.test(s) ? s : null;
+}
+async function setLangPref(auth, lang) {
+  if (!auth) throw forbid('auth');
+  if (isNader(auth)) {
+    const rec = (await sbGet('trainer_server_pin_v1')) || {};
+    rec.lang = lang; await sbSet('trainer_server_pin_v1', rec); return;
+  }
+  if (auth.role === 'club_admin') {
+    const admins = (await sbGet('club_admins_v1')) || {};
+    if (!admins[auth.name]) throw forbid('forbidden');
+    admins[auth.name].lang = lang; await sbSet('club_admins_v1', admins); return;
+  }
+  if (auth.role === 'coach' || auth.role === 'assistant_coach') {
+    const coaches = (await sbGet('club_coaches_v1')) || {};
+    if (!coaches[auth.name]) throw forbid('forbidden');
+    coaches[auth.name].lang = lang; await sbSet('club_coaches_v1', coaches); return;
+  }
+  if (auth.role === 'kid') {
+    const accKey = teamKey('kid_accounts', auth.team || DEFAULT_TEAM);
+    const accounts = (await sbGet(accKey)) || {};
+    const k = Object.keys(accounts).find((n) => accounts[n] &&
+      (accounts[n].player_id === auth.player_id || accounts[n].login === auth.login || n === auth.name));
+    if (!k) throw forbid('forbidden');
+    accounts[k].lang = lang; await sbSet(accKey, accounts); return;
+  }
+  throw forbid('forbidden');
+}
+
+
 module.exports = async (req, res) => {
   try {
     if (!SB_KEY || !secret()) return json(res, 503, { error: 'store not configured' });
@@ -2121,7 +2362,8 @@ module.exports = async (req, res) => {
     if (auth && auth.role === 'pending') auth = null;
     auth = await revalidateAuth(auth);
     if (isPreview(auth) && !['get','coach-rsvps','coach-drills','coach-game-dashboard','team-players','player-requests',
-        'coach-calendar','coach-rsvp-board','coach-messages','coach-badges'].includes(data.action)) {
+        'coach-calendar','coach-rsvp-board','coach-messages','coach-badges',
+        'coach-insights','player-development'].includes(data.action)) {
       return json(res, 403, { error: 'preview read-only' });
     }
 
@@ -2174,8 +2416,10 @@ module.exports = async (req, res) => {
         login: player.login, team: player.team, teams: [player.team],
         rsvp_name: dup ? player.name + ' (' + player.login + ')' : player.name,
         exp: Date.now() + 180 * 24 * 3600 * 1000 };
+      const kidAcc = accountEntryFor(player, accounts);
       return json(res, 200, { ok: true, name: player.name, login: player.login,
-        player_id: player.id, team: player.team, token: sign(tokenPayload) });
+        player_id: player.id, team: player.team, lang: (kidAcc && kidAcc.lang) || null,
+        token: sign(tokenPayload) });
     }
     if (data.action === 'player-logins') {
       /* Public U12 name picker enrichment: display name + login name +
@@ -2420,7 +2664,7 @@ module.exports = async (req, res) => {
         }
       } catch (e) { /* registry must never block coach login */ }
       const pinRec = await sbGet('trainer_server_pin_v1');
-      return json(res, 200, { ok: true,
+      return json(res, 200, { ok: true, lang: (pinRec && pinRec.lang) || null,
         token: sign({ role: 'coach', name: 'Trainer', team: DEFAULT_TEAM, teams: [DEFAULT_TEAM], roles: ['head_coach','club_admin','owner'], sv: accountSv(pinRec), exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
     }
     if (data.action === 'coach-change') {
@@ -2566,7 +2810,7 @@ module.exports = async (req, res) => {
         invite.used_at = new Date().toISOString(); invite.used_by = name;
         await sbSet('club_invites_v1', invites);
         await audit({ name, role: 'club_admin' }, 'admin-account-created', name);
-        return json(res, 200, { ok: true, name, role: 'club_admin',
+        return json(res, 200, { ok: true, name, role: 'club_admin', lang: acc.lang || null,
           token: sign({ role: 'club_admin', name, team: null, teams: [], roles: ['club_admin'], sv: 0,
             exp: Date.now() + 180 * 24 * 3600 * 1000 }) });
       }
@@ -2598,6 +2842,7 @@ module.exports = async (req, res) => {
       const teamRow = registry.find((t) => t.slug === acc.team);
       if (teamRow && teamRow.active === false) return json(res, 403, { error: 'forbidden' });
       return json(res, 200, { ok: true, name, team: acc.team, role: acc.role,
+        lang: acc.lang || null,
         team_name: teamRow ? teamRow.name : acc.team,
         token: sign({ role: acc.role === 'assistant_coach' ? 'assistant_coach' : 'coach',
           name, team: acc.team, teams: [acc.team], roles: [acc.role], sv: accountSv(acc),
@@ -3018,6 +3263,23 @@ module.exports = async (req, res) => {
         player_requests_pending: pendingPlayers.length,
         signup_requests: signups.filter((r) => isNew(r.created_at)).length,
         signup_requests_pending: signups.length });
+    }
+    if (data.action === 'coach-insights' || data.action === 'player-development' ||
+        data.action === 'player-evaluation-add' || data.action === 'lang-pref') {
+      if (data.action === 'lang-pref') {
+        const lang = validLang(data.lang);
+        if (!lang) return json(res, 400, { error: 'bad lang' });
+        await setLangPref(auth, lang);
+        return json(res, 200, { ok: true, lang });
+      }
+      const team = resolveTeam(auth, data.team);
+      if (data.action === 'coach-insights')
+        return json(res, 200, Object.assign({ ok: true },
+          await coachInsights(auth, team, data.month)));
+      if (data.action === 'player-development')
+        return json(res, 200, Object.assign({ ok: true },
+          await playerDevelopment(auth, team, data.player_id)));
+      return json(res, 200, await playerEvaluationAdd(data, auth, team));
     }
     if (String(data.action||'').startsWith('club-') || data.action === 'team-create' || data.action === 'team-set-active' || data.action === 'coach-set-active') {
       if (!isClubAdmin(auth)) return json(res, 403, { error: 'forbidden' });

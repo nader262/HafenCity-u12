@@ -1,0 +1,407 @@
+<!doctype html><html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>Clubleitung — HafenCity</title>
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<meta name="theme-color" content="#0B1220">
+<style>
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;color:#E2E8F0;min-height:100vh;
+background:radial-gradient(1000px 500px at 80% -10%,#164E63,transparent),#0B1220}
+.wrap{max-width:430px;margin-inline:auto;padding:28px 18px 50px}
+.tag{display:inline-flex;align-items:center;gap:6px;background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);
+color:#7DD3FC;padding:5px 12px;border-radius:99px;font-size:12px;backdrop-filter:blur(14px)}
+.tag svg{width:18px;height:18px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+h1{font-size:clamp(28px,5vw,44px);margin:12px 0 6px}
+.sub{color:#94A3B8;opacity:.7;margin:0 0 22px;line-height:1.7}
+.card{background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);border-radius:22px;
+padding:20px;margin:12px 0;backdrop-filter:blur(14px);box-shadow:0 18px 45px rgba(0,0,0,0.35);
+animation:rise 400ms ease-out both;transition:transform 200ms ease,box-shadow 200ms ease}
+.card:hover{transform:translateY(-2px);box-shadow:0 22px 50px rgba(0,0,0,0.45)}
+@keyframes rise{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.row{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.name{font-weight:800;font-size:17px}
+.muted{color:#94A3B8;font-size:13px;margin-top:4px;line-height:1.6}
+.pill{background:rgba(52,211,153,0.14);border:1px solid rgba(52,211,153,0.4);color:#34D399;padding:4px 10px;border-radius:99px;font-size:12px;white-space:nowrap}
+.pill.off{background:rgba(244,114,182,0.12);border-color:rgba(244,114,182,0.4);color:#F472B6}
+.pill.warn{background:rgba(251,191,36,0.12);border-color:rgba(251,191,36,0.4);color:#FBBF24}
+button{border:0;border-radius:12px;padding:12px 14px;min-height:44px;font-weight:800;font-size:15px;
+background:#38BDF8;color:#0B1220;width:100%;margin-top:12px;cursor:pointer;font-family:inherit}
+button.ghost{background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);color:#7DD3FC;backdrop-filter:blur(14px)}
+button.danger{background:rgba(244,114,182,0.12);border:1px solid rgba(244,114,182,0.4);color:#F472B6}
+button:disabled{opacity:.5}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible{outline:2px solid #38BDF8;outline-offset:2px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.grid button{margin-top:0}
+input,select,textarea{width:100%;padding:13px;min-height:44px;border-radius:12px;
+border:1px solid rgba(125,211,252,0.22);background:rgba(255,255,255,0.055);color:#E2E8F0;
+margin-top:10px;font-size:16px;font-family:inherit}
+input:focus,select:focus,textarea:focus{border-color:#38BDF8;outline:none}
+h2{font-size:19px;margin:24px 0 14px}
+label{font-size:13px;color:#94A3B8;display:block;margin-top:12px}
+.err{background:rgba(244,114,182,0.12);border:1px solid rgba(244,114,182,0.4);color:#F472B6;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0;display:none}
+.ok{background:rgba(52,211,153,0.12);border:1px solid rgba(52,211,153,0.4);color:#34D399;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0;display:none}
+.screen{display:none}.screen.on{display:block}
+.link{background:rgba(255,255,255,0.055);border:1px dashed rgba(125,211,252,0.4);border-radius:12px;padding:12px;direction:ltr;text-align:left;color:#7DD3FC;word-break:break-all;font-size:13px;margin-top:12px}
+.note{background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.4);color:#FBBF24;border-radius:22px;padding:14px;line-height:1.7;margin:12px 0}
+.kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:10px;margin-bottom:12px}
+.kpi{background:rgba(255,255,255,0.055);border:1px solid rgba(125,211,252,0.22);border-radius:18px;padding:14px;text-align:center}
+.kpi b{font-size:28px;color:#7DD3FC;display:block}.kpi span{font-size:12px;color:#94A3B8}
+.bar{height:14px;border-radius:99px;background:rgba(148,163,184,0.18);overflow:hidden;margin:6px 0 12px}
+.bar i{display:block;height:100%;border-radius:99px;background:#38BDF8}
+.hbadge{display:inline-flex;min-width:22px;height:22px;padding:0 6px;border-radius:99px;background:#F472B6;
+color:#0B1220;font-size:12px;font-weight:800;align-items:center;justify-content:center;vertical-align:middle;margin-inline-start:6px}
+[hidden]{display:none!important}
+.topbar{display:flex;justify-content:space-between;align-items:center;gap:10px}
+</style></head><body><div class="wrap">
+<div class="topbar"><span class="tag"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l7 3v5c0 5-3.5 8-7 10-3.5-2-7-5-7-10V6z"/></svg><span data-i18n="admin.title">Clubleitung</span></span><span id="langSwitch"></span></div>
+
+<section class="screen" id="login">
+<h1 data-i18n="admin.loginTitle">Login Clubleitung</h1>
+<p class="sub" data-i18n="admin.loginHint">Mit deinem Namen und deiner PIN einloggen.</p>
+<div class="err" id="loginErr"></div>
+<div class="card">
+<label data-i18n="common.name">Name</label>
+<input id="loginName" autocomplete="username">
+<label data-i18n="common.pin">PIN</label>
+<input id="loginPin" type="password" inputmode="numeric" autocomplete="current-password" placeholder="••••">
+<button id="loginBtn" data-i18n="common.login">Einloggen</button>
+</div>
+</section>
+
+<section class="screen" id="admin">
+<h1 data-i18n="admin.title">Clubleitung</h1>
+<p class="sub" data-i18n="admin.subtitle">Teams, Trainer und Einladungen.</p>
+<div class="err" id="adminErr"></div>
+<div class="ok" id="adminOk"></div>
+<div id="teams"></div>
+
+<h2><span data-i18n="admin.stats">Club-Statistik</span><span class="hbadge" id="statsBadge" hidden>0</span></h2>
+<div id="clubStats"><div class="card"><div class="muted" data-i18n="common.loading">Lädt …</div></div></div>
+
+<h2 data-i18n="tracking.title">Trainings-Verlauf</h2>
+<div class="card">
+<label data-i18n="admin.insightsTeam">Team</label>
+<select id="insightsTeam"></select>
+</div>
+<div id="insights"></div>
+
+<h2 data-i18n="admin.usernames">Benutzernamen der Spieler</h2>
+<div class="card">
+<div class="name" data-i18n="admin.usernames">Benutzernamen der Spieler</div>
+<div class="muted" data-i18n="admin.usernamesHint"></div>
+<button onclick="location.href='usernames.html'" data-i18n="admin.openUsernames">Benutzernamen öffnen</button>
+</div>
+
+<h2><span data-i18n="admin.signupRequests">Anmeldungen zur Freigabe</span><span class="hbadge" id="signupBadge" hidden>0</span></h2>
+<div id="signupRequests"></div>
+<div class="card">
+<div class="name" data-i18n="admin.signupLink">Anmeldelink für Trainer (WhatsApp)</div>
+<div class="muted" data-i18n="admin.signupLinkHint"></div>
+<div class="link" id="signupLink"></div>
+<button class="ghost" id="copySignupBtn" data-i18n="admin.copySignupLink">Anmeldelink kopieren</button>
+</div>
+
+<h2 data-i18n="admin.createTeam">Team erstellen</h2>
+<div class="card">
+<label data-i18n="admin.teamName">Teamname</label><input id="newTeamName" data-i18n-placeholder="admin.teamNamePh">
+<label data-i18n="admin.ageGroup">Altersklasse</label><input id="newTeamAge" data-i18n-placeholder="admin.ageGroupPh">
+<label data-i18n="admin.teamSlug">Team-Code</label><input id="newTeamSlug" dir="ltr" style="text-align:left" placeholder="u11">
+<div class="muted" data-i18n="admin.teamSlugHint"></div>
+<button id="createTeamBtn" data-i18n="admin.createTeam">Team erstellen</button>
+</div>
+
+<h2 data-i18n="common.coaches">Trainer</h2>
+<div id="coaches"></div>
+
+<h2 data-i18n="admin.invites">Offene Einladungen</h2>
+<div id="invites"></div>
+<button class="ghost" id="refreshBtn" data-i18n="common.refresh">Aktualisieren</button>
+<button class="ghost" id="logoutBtn" data-i18n="common.logout">Abmelden</button>
+</section>
+
+<section class="screen" id="invite">
+<h1 data-i18n="admin.inviteTitle">Trainer einladen</h1>
+<p class="sub" data-i18n="admin.inviteHint"></p>
+<div class="err" id="inviteErr"></div>
+<div class="card">
+<div class="name" id="inviteTeamName"></div>
+<label data-i18n="admin.role">Rolle</label>
+<select id="inviteRole"><option value="head_coach" data-i18n="admin.roleHead">Trainer</option><option value="assistant_coach" data-i18n="admin.roleAssistant">Assistenztrainer</option></select>
+<button id="createInviteBtn" data-i18n="admin.createInvite">Einladungslink erstellen</button>
+<div id="inviteLinkBox" style="display:none">
+<div class="link" id="inviteLink"></div>
+<button class="ghost" id="copyInviteBtn" data-i18n="admin.copyInvite">Link kopieren</button>
+<button class="danger" id="revokeInviteBtn" data-i18n="admin.revokeInvite">Einladung sofort widerrufen</button>
+</div>
+</div>
+<div class="note" data-i18n="admin.inviteNote"></div>
+<button class="ghost" id="inviteBackBtn" data-i18n="common.back">Zurück</button>
+</section>
+
+<section class="screen" id="accept">
+<h1 data-i18n="admin.acceptTitle">Willkommen im Club</h1>
+<p class="sub" data-i18n="admin.acceptHint"></p>
+<div class="err" id="acceptErr"></div>
+<div class="ok" id="acceptOk"></div>
+<div class="card" id="acceptCard">
+<label data-i18n="common.name">Name</label><input id="acceptName" autocomplete="name" data-i18n-placeholder="admin.acceptName">
+<label data-i18n="admin.acceptPin">Neue PIN</label><input id="acceptPin" type="password" inputmode="numeric" autocomplete="new-password" placeholder="••••">
+<label data-i18n="admin.acceptPin2">PIN wiederholen</label><input id="acceptPin2" type="password" inputmode="numeric" autocomplete="new-password" placeholder="••••">
+<button id="acceptBtn" data-i18n="admin.acceptBtn">Konto erstellen und einloggen</button>
+</div>
+<div class="note" data-i18n="admin.acceptNote"></div>
+</section>
+
+</div>
+<script src="i18n/i18n.js?v=20270101-links1"></script>
+<script src="club-insights.js?v=20270101-links1"></script>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const t=(k,v)=>HC_I18N.t(k,v);
+function show(id){document.querySelectorAll('.screen').forEach(e=>e.classList.toggle('on',e.id===id));scrollTo(0,0)}
+function err(id,msg){const e=$(id);e.textContent=msg||'';e.style.display=msg?'block':'none'}
+function ok(id,msg){const e=$(id);e.textContent=msg||'';e.style.display=msg?'block':'none'}
+async function sha256(text){const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map(b=>b.toString(16).padStart(2,'0')).join('')}
+const pinHash=pin=>sha256('u12team:'+pin);
+/* Standalone club-management entry: only a club-admin account (or an
+   already saved admin/owner session on this device) opens it. No coach
+   PIN path here, and nothing on this page points to any personal link. */
+function token(){return localStorage.getItem('club_admin_token')||
+  localStorage.getItem('u12_coach_store_token')||''}
+async function api(action,extra){
+  const r=await fetch('/api/store',{method:'POST',headers:{'Content-Type':'application/json',
+    ...(token()?{Authorization:'Bearer '+token()}:{})},
+    body:JSON.stringify(Object.assign({action},extra||{}))});
+  let d={};try{d=await r.json()}catch(e){}
+  if(!r.ok){const e=new Error(d.error||('HTTP '+r.status));e.status=r.status;throw e}
+  return d;
+}
+let state=null,inviteTeam=null,lastInviteId=null,insights=null,insightsTeamSlug=null;
+
+async function loadAdmin(){
+  err('adminErr','');ok('adminOk','');
+  try{
+    state=await api('club-admin-state');
+  }catch(e){
+    if(e.status===403||e.status===401){show('login');return}
+    show('admin');err('adminErr',t('admin.loadFailed',{msg:e.message}));return;
+  }
+  show('admin');render();loadStats();loadClubBadges();
+}
+function teamName(slug){const x=(state.teams||[]).find(x=>x.slug===slug);return x?x.name:slug}
+function render(){
+  const coaches=state.coaches||[];
+  $('teams').innerHTML=(state.teams||[]).map(x=>{
+    const cs=coaches.filter(c=>c.team===x.slug&&c.active!==false);
+    const coachLine=x.slug==='u12'?t('admin.coachLine',{names:'Nader Alsrraj'})
+      :(cs.length?t('admin.coachLine',{names:cs.map(c=>c.name).join(', ')}):t('admin.noCoachYet'));
+    return `<div class="card"><div class="row"><div><div class="name">${esc(x.name)}</div>
+      <div class="muted">${esc(coachLine)}${x.age_group?' · '+esc(x.age_group):''}</div></div>
+      <span class="pill${x.active===false?' off':''}">${esc(t(x.active===false?'admin.suspended':'admin.active'))}</span></div>
+      <button data-invite="${esc(x.slug)}">${esc(t('admin.inviteCoach'))}</button>
+      ${x.slug!=='u12'?`<button class="${x.active===false?'ghost':'danger'}" data-team-toggle="${esc(x.slug)}" data-active="${x.active===false?'1':'0'}">${esc(t(x.active===false?'admin.activate':'admin.suspend'))}</button>`:''}
+      </div>`;
+  }).join('')+(state.table_teams||[]).filter(x=>x.is_test).map(x=>
+    `<div class="card"><div class="row"><div><div class="name">${esc(x.name)}</div>
+     <div class="muted">${esc(t('admin.testTeam'))}</div></div><span class="pill off">Test</span></div></div>`).join('');
+  $('coaches').innerHTML=
+    `<div class="card"><div class="row"><div><div class="name">Nader Alsrraj</div>
+     <div class="muted">${esc(t('admin.roleHead'))} · ${esc(teamName('u12'))}</div></div><span class="pill">${esc(t('admin.active'))}</span></div></div>`
+    +(coaches.length?coaches.map(c=>
+    `<div class="card"><div class="row"><div><div class="name">${esc(c.name)}</div>
+     <div class="muted">${esc(t(c.role==='assistant_coach'?'admin.roleAssistant':'admin.roleHead'))} · ${esc(teamName(c.team))}</div></div>
+     <span class="pill${c.active===false?' off':''}">${esc(t(c.active===false?'admin.suspended':'admin.active'))}</span></div>
+     <button class="${c.active===false?'ghost':'danger'}" data-coach-toggle="${esc(c.name)}" data-active="${c.active===false?'1':'0'}">${esc(t(c.active===false?'admin.activate':'admin.suspend'))}</button></div>`).join('')
+    :`<div class="card"><div class="muted">${esc(t('admin.noOtherCoaches'))}</div></div>`);
+  const open=(state.invites||[]).filter(i=>!i.used_at&&!i.revoked&&Date.parse(i.expires_at)>Date.now());
+  $('invites').innerHTML=open.length?open.map(i=>
+    `<div class="card"><div class="row"><div><div class="name">${esc(teamName(i.team))}</div>
+     <div class="muted">${esc(t(i.role==='assistant_coach'?'admin.roleAssistant':'admin.roleHead'))} · ${esc(t('admin.inviteExpires',{date:HC_I18N.fmtDate(i.expires_at)}))}</div></div>
+     <span class="pill">${esc(t('admin.active'))}</span></div>
+     <button class="danger" data-invite-revoke="${esc(i.id)}">${esc(t('admin.revokeInvite'))}</button></div>`).join('')
+    :`<div class="card"><div class="muted">${esc(t('admin.noInvites'))}</div></div>`;
+  const reqs=state.signup_requests||[];
+  $('signupRequests').innerHTML=reqs.length?reqs.map(r=>
+    `<div class="card"><div class="row"><div><div class="name">${esc(r.coach_name)}</div>
+     <div class="muted">${esc(t('common.team'))}: ${esc(r.team_name)} · ${esc(r.age_group)} · ${esc(HC_I18N.fmtDate(r.created_at))}</div></div>
+     <span class="pill off">${esc(t('admin.pending'))}</span></div>
+     <div class="grid" style="margin-top:12px">
+     <button data-signup-approve="${esc(r.id)}">${esc(t('admin.approve'))}</button>
+     <button class="danger" data-signup-reject="${esc(r.id)}">${esc(t('admin.reject'))}</button></div></div>`).join('')
+    :`<div class="card"><div class="muted">${esc(t('admin.noSignupRequests'))}</div></div>`;
+  $('signupLink').textContent=location.origin+'/trainer-signup.html';
+  /* Insights team picker */
+  const sel=$('insightsTeam');
+  const teams=(state.teams||[]).filter(x=>x.active!==false);
+  if(!insightsTeamSlug||!teams.some(x=>x.slug===insightsTeamSlug))
+    insightsTeamSlug=teams.length?teams[0].slug:null;
+  sel.innerHTML=teams.map(x=>`<option value="${esc(x.slug)}"${x.slug===insightsTeamSlug?' selected':''}>${esc(x.name)}</option>`).join('');
+  if(!insights)insights=HC_INSIGHTS.mount($('insights'),{api,team:()=>insightsTeamSlug});
+  insights.load();
+  document.querySelectorAll('[data-signup-approve]').forEach(b=>b.onclick=async()=>{
+    b.disabled=true;
+    try{const d=await api('club-signup-approve',{id:b.dataset.signupApprove});
+      await loadAdmin();ok('adminOk',t('admin.approvedMsg',{team:d.team.name,coach:d.coach}));}
+    catch(e){err('adminErr',t('common.error',{msg:e.message}));b.disabled=false}
+  });
+  document.querySelectorAll('[data-signup-reject]').forEach(b=>b.onclick=async()=>{
+    b.disabled=true;
+    try{await api('club-signup-reject',{id:b.dataset.signupReject});await loadAdmin()}
+    catch(e){err('adminErr',t('common.error',{msg:e.message}));b.disabled=false}
+  });
+  document.querySelectorAll('[data-invite]').forEach(b=>b.onclick=()=>{
+    inviteTeam=b.dataset.invite;lastInviteId=null;
+    $('inviteTeamName').textContent=teamName(inviteTeam);
+    $('inviteLinkBox').style.display='none';err('inviteErr','');show('invite');
+  });
+  document.querySelectorAll('[data-team-toggle]').forEach(b=>b.onclick=async()=>{
+    b.disabled=true;
+    try{await api('team-set-active',{team:b.dataset.teamToggle,active:b.dataset.active==='1'});await loadAdmin()}
+    catch(e){err('adminErr',t('common.error',{msg:e.message}));b.disabled=false}
+  });
+  document.querySelectorAll('[data-coach-toggle]').forEach(b=>b.onclick=async()=>{
+    b.disabled=true;
+    try{await api('coach-set-active',{name:b.dataset.coachToggle,active:b.dataset.active==='1'});await loadAdmin()}
+    catch(e){err('adminErr',t('common.error',{msg:e.message}));b.disabled=false}
+  });
+  document.querySelectorAll('[data-invite-revoke]').forEach(b=>b.onclick=async()=>{
+    b.disabled=true;
+    try{await api('team-invite-revoke',{id:b.dataset.inviteRevoke});await loadAdmin()}
+    catch(e){err('adminErr',t('common.error',{msg:e.message}));b.disabled=false}
+  });
+}
+$('insightsTeam').onchange=()=>{insightsTeamSlug=$('insightsTeam').value;
+  if(insights)insights.setTeam();};
+
+function setClubBadge(id,n){const e=$(id);if(!e)return;e.textContent=n>99?'99+':n;e.hidden=!(n>0);}
+async function loadClubBadges(){
+  try{const d=await api('club-badges');
+    setClubBadge('signupBadge',d.signup_requests||0);
+    setClubBadge('statsBadge',d.player_requests||0);
+  }catch(e){/* best-effort */}
+}
+async function loadStats(){
+  const box=$('clubStats');
+  try{
+    const d=await api('club-stats');const st=d.stats||{};const tot=st.totals||{};
+    const bars=(st.teams||[]).map(x=>{
+      const att=x.attendance30;
+      return '<div class="row"><span>'+esc(x.name)+
+        ' <span class="muted">'+HC_I18N.fmtNum(x.players)+' '+esc(t('common.players'))+' · '+
+        HC_I18N.fmtNum(x.coaches)+' '+esc(t('common.coaches'))+'</span></span><b>'+
+        (att==null?'—':esc(HC_I18N.fmtPercent(att)))+'</b></div>'+
+        (att==null
+          ?'<div class="muted">'+esc(t('admin.noSessions30'))+'</div>'
+          :'<div class="bar"><i style="width:'+att+'%"></i></div>'+
+           '<div class="muted">'+esc(t('admin.sessionsReplies30',{
+             sessions:HC_I18N.fmtNum(x.sessions30),replies:HC_I18N.fmtNum(x.responses30)}))+'</div>')+
+        (x.pending?'<div class="muted">'+esc(t('admin.pendingPlayers'))+': '+HC_I18N.fmtNum(x.pending)+'</div>':'');
+    }).join('');
+    box.innerHTML='<div class="kpis">'+
+      '<div class="kpi"><b>'+HC_I18N.fmtNum(tot.teams||0)+'</b><span>'+esc(t('common.teams'))+'</span></div>'+
+      '<div class="kpi"><b>'+HC_I18N.fmtNum(tot.players||0)+'</b><span>'+esc(t('common.players'))+'</span></div>'+
+      '<div class="kpi"><b>'+HC_I18N.fmtNum(tot.coaches||0)+'</b><span>'+esc(t('common.coaches'))+'</span></div></div>'+
+      '<div class="card"><div class="name">'+esc(t('admin.attendance30'))+'</div>'+bars+'</div>'+
+      '<div class="card"><div class="name">'+esc(t('dev.game'))+'</div>'+
+      '<div class="row"><span>'+esc(t('admin.gameWeek'))+'</span><b>'+HC_I18N.fmtNum((st.game||{}).week_answers||0)+'</b></div>'+
+      '<div class="row"><span>'+esc(t('admin.gameTotal'))+'</span><b>'+HC_I18N.fmtNum((st.game||{}).answered||0)+'</b></div>'+
+      '<div class="row"><span>'+esc(t('admin.weakestTopic'))+'</span><b>'+
+        ((st.game||{}).weakest?esc(st.game.weakest.label)+' · '+esc(HC_I18N.fmtPercent(st.game.weakest.rate)):'—')+'</b></div>'+
+      '<div class="row"><span>'+esc(t('admin.pendingPlayers'))+'</span><b>'+HC_I18N.fmtNum(tot.pending_players||0)+'</b></div>'+
+      '<div class="row"><span>'+esc(t('admin.pendingSignups'))+'</span><b>'+HC_I18N.fmtNum(tot.pending_signups||0)+'</b></div></div>';
+  }catch(e){
+    box.innerHTML='<div class="card"><div class="muted">'+esc(t('admin.statsUnavailable'))+'</div></div>';
+  }
+}
+
+$('refreshBtn').onclick=loadAdmin;
+$('logoutBtn').onclick=()=>{localStorage.removeItem('club_admin_token');show('login')};
+$('copySignupBtn').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('signupLink').textContent);$('copySignupBtn').textContent=t('common.copied')}
+  catch(e){err('adminErr',t('common.copyFailed'))}
+};
+$('createTeamBtn').onclick=async()=>{
+  const name=$('newTeamName').value.trim(),age=$('newTeamAge').value.trim();
+  let slug=$('newTeamSlug').value.trim().toLowerCase();
+  if(!slug)slug=(age||name).toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-+|-+$/g,'');
+  if(!name){err('adminErr',t('admin.teamNameFirst'));return}
+  if(!/^[a-z0-9][a-z0-9-]{1,39}$/.test(slug)){err('adminErr',t('admin.teamSlugBad'));return}
+  $('createTeamBtn').disabled=true;
+  try{
+    await api('team-create',{name,age_group:age,slug});
+    $('newTeamName').value='';$('newTeamAge').value='';$('newTeamSlug').value='';
+    await loadAdmin();ok('adminOk',t('admin.teamCreated',{name}));
+  }catch(e){err('adminErr',t('common.error',{msg:e.message}))}
+  $('createTeamBtn').disabled=false;
+};
+$('inviteBackBtn').onclick=loadAdmin;
+$('createInviteBtn').onclick=async()=>{
+  $('createInviteBtn').disabled=true;err('inviteErr','');
+  try{
+    const d=await api('team-invite-create',{team:inviteTeam,role:$('inviteRole').value});
+    lastInviteId=d.invite.id;
+    $('inviteLink').textContent=location.origin+'/club-admin.html?invite='+encodeURIComponent(d.token);
+    $('inviteLinkBox').style.display='block';
+  }catch(e){err('inviteErr',t('common.error',{msg:e.message}))}
+  $('createInviteBtn').disabled=false;
+};
+$('copyInviteBtn').onclick=async()=>{
+  try{await navigator.clipboard.writeText($('inviteLink').textContent);$('copyInviteBtn').textContent=t('common.copied')}
+  catch(e){err('inviteErr',t('common.copyFailed'))}
+};
+$('revokeInviteBtn').onclick=async()=>{
+  if(!lastInviteId)return;
+  try{await api('team-invite-revoke',{id:lastInviteId});$('inviteLinkBox').style.display='none';lastInviteId=null}
+  catch(e){err('inviteErr',t('common.error',{msg:e.message}))}
+};
+$('loginBtn').onclick=async()=>{
+  const pin=$('loginPin').value.trim(),name=$('loginName').value.trim();
+  if(!name||!pin){err('loginErr',t('admin.loginWrong'));return}
+  $('loginBtn').disabled=true;err('loginErr','');
+  try{
+    const d=await api('admin2',{name,pinHash:await pinHash(pin)});
+    localStorage.setItem('club_admin_token',d.token);
+    await HC_I18N.setUser(name,d.lang);
+    await loadAdmin();
+  }catch(e){err('loginErr',/wrong/.test(e.message)?t('admin.loginWrong'):t('common.error',{msg:e.message}))}
+  $('loginBtn').disabled=false;
+};
+$('acceptBtn').onclick=async()=>{
+  const name=$('acceptName').value.trim(),pin=$('acceptPin').value,pin2=$('acceptPin2').value;
+  err('acceptErr','');
+  if(!name){err('acceptErr',t('admin.nameFirst'));return}
+  if(pin.length<4){err('acceptErr',t('admin.pinTooShort'));return}
+  if(pin!==pin2){err('acceptErr',t('admin.pinMismatch'));return}
+  $('acceptBtn').disabled=true;
+  try{
+    const inviteToken=new URLSearchParams(location.search).get('invite')||'';
+    const d=await api('team-invite-redeem',{token:inviteToken,name,pinHash:await pinHash(pin)});
+    $('acceptCard').style.display='none';
+    if(d.role==='club_admin'){
+      localStorage.setItem('club_admin_token',d.token);
+      ok('acceptOk',t('admin.acceptDoneAdmin',{name}));
+    }else{
+      localStorage.setItem('club_coach_token',d.token);
+      localStorage.setItem('club_coach_meta',JSON.stringify({name:d.name,team:d.team,team_name:d.team_name,role:d.role}));
+      ok('acceptOk',t('admin.acceptDoneCoach',{name,team:d.team_name||d.team,
+        url:location.origin+'/trainer-team.html'}));
+    }
+  }catch(e){
+    err('acceptErr',e.message==='invite invalid'?t('admin.inviteInvalid')
+      :e.message==='exists'?t('admin.accountExists'):t('common.error',{msg:e.message}));
+    $('acceptBtn').disabled=false;
+  }
+};
+document.addEventListener('hc-lang',()=>{if(state&&$('admin').classList.contains('on')){render();loadStats();}});
+(async()=>{
+  await HC_I18N.init({defaultLang:'de',
+    onSave:code=>token()?api('lang-pref',{lang:code}):Promise.resolve()});
+  HC_I18N.switcher($('langSwitch'));
+  if(new URLSearchParams(location.search).get('invite'))show('accept');
+  else if(token())loadAdmin();
+  else show('login');
+})();
+</script></body></html>
