@@ -428,9 +428,23 @@ function filterForKid(key, value, name, auth) {
   }
   return value;
 }
+/* Spiel klug is Nader's team's game only (2027-01-01): a kid session
+   from any other team and every parent session are blocked from all
+   spiel_klug_* keys on every path (get via canRead, set, like prefix).
+   U12 kids, the U12 coach and coach-game-dashboard are untouched.
+   Anonymous callers keep the pre-existing narrow surface (PUBLIC_KEYS
+   and the legacy parentId entry on the default team); resolveTeam
+   already keeps them out of every other team. */
+function isGameKey(key) { return baseKey(key).startsWith('spiel_klug_'); }
+function gameKeyBlocked(auth) {
+  if (!auth) return false;
+  if (auth.role === 'parent') return true;
+  return auth.role === 'kid' && (auth.team || DEFAULT_TEAM) !== DEFAULT_TEAM;
+}
 function canRead(rawKey, auth, parentId) {
   if (auth && auth.role === 'parent') return false; /* parent: dedicated actions only */
   const key = baseKey(rawKey);
+  if (isGameKey(key) && gameKeyBlocked(auth)) return false;
   if (key.startsWith('recipe_') || key.startsWith('club_')) return false;
   if (isOwnerOnlyKey(key)) return isNader(auth);
   if (key === 'kid_accounts') {
@@ -849,6 +863,9 @@ async function handleSet(rowsIn, auth, parentId, team, adminEdit) {
   for (const rowIn of rowsIn) {
     const rawKey = String(rowIn.key || '');
     const key = baseKey(rawKey);
+    if (isGameKey(key) && gameKeyBlocked(auth)) {
+      const e = new Error('game forbidden'); e.code = 403; throw e;
+    }
     const row = { key, value: cleanClientValue(rowIn.value) };
     if (!/^[a-z0-9_]+$/i.test(rawKey) || key.startsWith('recipe_') || key.startsWith('club_') ||
         key === 'player_evaluations_v1' || key === 'kid_accounts' ||
@@ -3280,6 +3297,92 @@ module.exports = async (req, res) => {
         outcome.team + ':' + outcome.player_name);
       return json(res, 200, outcome);
     }
+    if (data.action === 'player-home') {
+      /* Spielerbereich (>U10, 2027-01-01): the player sees exactly
+         himself — his profile, his attendance, his coach's latest
+         evaluation, and his team's upcoming trainings + visible
+         matches/tournaments. Player and team come from the signed
+         kid session only; nothing in the request can widen them
+         (same logic as parent-home, for the player himself).
+         Spiel klug is visible to Nader's team only. */
+      if (!auth || auth.role !== 'kid') return json(res, 403, { error: 'kid only' });
+      const team = auth.team || DEFAULT_TEAM;
+      const today = berlinTodayIso();
+      const players = await approvedPlayers(team);
+      const player = players.find((p) => p.id === auth.player_id ||
+        (auth.login && p.login === auth.login));
+      if (!player) return json(res, 403, { error: 'forbidden' });
+      const teams = await clubTeams();
+      const teamRow = teams.find((t) => t.slug === team);
+      const [rosterRaw, pastSessions, futureSessions, rows, evalRaw, eventsRaw, coachesRaw] =
+        await Promise.all([
+          sbGet(teamKey('team_roster', team)),
+          teamSessions(team, addDaysIso(today, -180), today),
+          teamSessions(team, today, addDaysIso(today, 90)),
+          teamRsvpRows(team, addDaysIso(today, -180), addDaysIso(today, 90)),
+          sbGet(teamKey('player_evaluations_v1', team)),
+          sbGet(teamKey('u12_events', team)),
+          sbGet('club_coaches_v1')
+        ]);
+      if (rows === null) return json(res, 403, { error: 'forbidden' });
+      const roster = rosterRaw && Array.isArray(rosterRaw.players) ? rosterRaw.players
+        : (Array.isArray(rosterRaw) ? rosterRaw : []);
+      const mine = roster.find((e) => e && (e.id === player.id || e.login === player.login));
+      const latest = latestRsvpMap(rows, players);
+      const past = pastSessions.filter((s) => !s.cancelled);
+      const seenPast = new Set(past.map((s) => s.date));
+      (rows || []).forEach((r) => {
+        if (r.session_date < today && !seenPast.has(r.session_date)) {
+          past.push({ date: r.session_date }); seenPast.add(r.session_date);
+        }
+      });
+      let replied = 0, coming = 0;
+      past.forEach((s) => {
+        const r = latest.get(s.date + '|' + player.id);
+        if (r) { replied++; if (r.status === 'zusage') coming++; }
+      });
+      const evals = (evalRaw && Array.isArray(evalRaw.entries) ? evalRaw.entries : [])
+        .filter((e) => e && e.player_id === player.id)
+        .sort((a, b) => String(a.date).localeCompare(String(b.date)) ||
+          String(a.at || '').localeCompare(String(b.at || '')));
+      const lastEval = evals.length ? evals[evals.length - 1] : null;
+      const myStatus = (date) => {
+        const r = latest.get(date + '|' + player.id);
+        return r ? r.status : null;
+      };
+      const trainings = futureSessions.filter((s) => !s.cancelled).map((s) => ({
+        type: 'training', date: s.date, title: s.title || 'Training',
+        time: s.time || '', place: s.place || '', my_status: myStatus(s.date) }));
+      const matches = publicEvents(eventsRaw)
+        .filter((e) => e.date >= today && e.date <= addDaysIso(today, 180))
+        .map((e) => ({ type: e.type === 'tournament' ? 'turnier' : 'spiel',
+          date: e.date, title: e.title,
+          time: e.time || '', place: e.place || '', my_status: myStatus(e.date) }));
+      const upcoming = trainings.concat(matches)
+        .sort((a, b) => a.date.localeCompare(b.date) ||
+          String(a.time).localeCompare(String(b.time))).slice(0, 20);
+      /* club_coaches_v1: { <name>: { team, role, active, ... } }.
+         His head coach by name; Nader's own account is not in it, so
+         the default team falls back to 'Nader'. */
+      const coaches = coachesRaw || {};
+      const headName = Object.keys(coaches).find((n) => coaches[n] &&
+        coaches[n].team === team && coaches[n].role === 'head_coach' &&
+        coaches[n].active !== false);
+      return json(res, 200, { ok: true,
+        player: { name: player.name, login: player.login, team,
+          team_name: teamRow ? teamRow.name : team,
+          age_group: teamRow ? (teamRow.age_group || '') : (player.age_group || ''),
+          position: mine ? String(mine.position || '').slice(0, 60) : '',
+          coach_name: headName || (team === DEFAULT_TEAM ? 'Nader' : '') },
+        attendance: { sessions: past.length, replied, coming,
+          absent: replied - coming,
+          rate: replied ? Math.round(coming / replied * 100) : null,
+          low_data: replied < 3 },
+        evaluation: lastEval ? { date: lastEval.date,
+          scores: lastEval.scores || {}, note: String(lastEval.note || '').slice(0, 500) } : null,
+        upcoming,
+        game: { visible: team === DEFAULT_TEAM, total: 1000 } });
+    }
     if (data.action === 'coach') {
       if (rateLimited(ip, 'coach', 20)) return json(res, 429, { error: 'rate' });
       const hash = String(data.pinHash || '');
@@ -3367,6 +3470,8 @@ module.exports = async (req, res) => {
     if (data.action === 'like') {
       const prefix = String(data.prefix || '');
       if (!auth) return json(res, 401, { error: 'auth' });
+      if (isGameKey(prefix) && gameKeyBlocked(auth))
+        return json(res, 403, { error: 'game forbidden' });
       const team = resolveTeam(auth, data.team);
       if (isOwnerOnlyKey(prefix) || baseKey(prefix).startsWith('club_')) return json(res, 403, { error: 'forbidden' });
       if (prefix === 'spiel_klug_score_') return json(res, 200, { rows: await sbLike(teamKey(prefix, team)) });

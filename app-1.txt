@@ -738,6 +738,8 @@ function render(dir){
  _lastRenderKey=_key;
  var done=function(){};
  var restoreScroll=function(){window.scrollTo(0,e.scroll||0)};
+ if(me&&me!==TEST_NAME&&!playerHome&&!playerHomeLoading&&!playerHomeError)fetchPlayerHome();
+ applyTeamIdentity();
  if(e.name==='who'){who(done)}
  else if(e.name==='pin'){pinScreen(e.param);restoreScroll();done()}
  else if(e.name==='signup'){signupScreen();restoreScroll();done()}
@@ -811,6 +813,141 @@ function render(dir){
  document.addEventListener('touchcancel',end,{passive:true});
 })();
 
+
+/* ================= Player home (server contract: player-home) =================
+   {ok, player:{name,login,team,team_name,age_group,position,coach_name},
+    attendance:{sessions,replied,coming,absent,rate,low_data},
+    evaluation:{date,scores,note}|null,
+    upcoming:[{type,date,title,time,place,my_status}],
+    game:{visible,total:1000}}
+   Identity (header/coach/next dates/game) comes from this payload.
+   The U12 legacy constants stay only for the U12 team itself; a player
+   of another team never sees Trainer Nader or U12 dates/places. */
+var playerHome=null,playerHomeLoading=false,playerHomeError=false;
+function _isU12Value(v){return /(^|[^a-z0-9])u12([^a-z0-9]|$)/i.test(String(v||''))}
+function homeIsU12(){
+ if(playerHome&&playerHome.player){
+  var pl=playerHome.player;
+  return _isU12Value(pl.age_group)||_isU12Value(pl.team)||_isU12Value(pl.team_name);
+ }
+ var sv=(typeof savedLogin==='function')?savedLogin():null;
+ if(sv&&sv.team)return _isU12Value(sv.team);
+ return true; /* legacy default until the server says otherwise */
+}
+function coachNameOnly(){
+ if(homeIsU12())return 'Nader';
+ var c=playerHome&&playerHome.player?String(playerHome.player.coach_name||'').trim():'';
+ return c.replace(/^Trainer\s+/i,'');
+}
+function coachDisplayName(){var n=coachNameOnly();return n?('Trainer '+n):'Dein Trainer'}
+function coachGenitive(){var n=coachNameOnly();return n?('von Trainer '+n):'von deinem Trainer'}
+function gameVisible(){return !!(playerHome&&playerHome.game&&playerHome.game.visible)}
+function gameTotal(){var t=playerHome&&playerHome.game?Number(playerHome.game.total):0;return t>0?t:1000}
+function teamDisplayName(){
+ var pl=playerHome&&playerHome.player;
+ if(pl&&(pl.team_name||pl.age_group))return pl.team_name||('HafenCity '+pl.age_group);
+ var sv=(typeof savedLogin==='function')?savedLogin():null;
+ if(sv&&sv.team&&!_isU12Value(sv.team))return 'HafenCity '+String(sv.team).toUpperCase();
+ return 'HafenCity U12';
+}
+function upcomingList(){
+ var list=(playerHome&&Array.isArray(playerHome.upcoming))?playerHome.upcoming.slice():[];
+ var today=isoLocal(new Date());
+ return list.filter(function(e){return e&&e.date&&e.date>=today})
+  .sort(function(a,b){return (a.date+(a.time||'')).localeCompare(b.date+(b.time||''))});
+}
+function applyTeamIdentity(){
+ var h1=document.querySelector('header h1'),sub=document.querySelector('header .headsub');
+ var club=document.querySelector('header .club');
+ if(!me||homeIsU12()){
+  if(h1)h1.textContent='HafenCity U12';
+  document.title='HafenCity U12';
+  if(sub)sub.textContent='Training Dienstag & Donnerstag · 18:30–20:00';
+  if(club)club.textContent='Hamburg HafenCity FC · Dein Hafen ⚓';
+  return;
+ }
+ var name=teamDisplayName();
+ if(h1)h1.textContent=name;
+ document.title=name;
+ if(club)club.textContent='Hamburg HafenCity FC · Dein Hafen ⚓';
+ if(sub){
+  var up=upcomingList(),next=null;
+  for(var i=0;i<up.length;i++){if(up[i].type==='training'){next=up[i];break}}
+  if(!next&&up.length)next=up[0];
+  sub.textContent=next?((next.type==='match'?'Nächstes Spiel: ':'Nächstes Training: ')+
+   fmtDate(next.date)+(next.time?' · '+next.time+' Uhr':'')+(next.place?' · '+next.place:''))
+   :(coachNameOnly()?('Dein Trainer: '+coachNameOnly()):'Dein Team');
+ }
+}
+function fetchPlayerHome(){
+ if(!me||me===TEST_NAME||playerHome||playerHomeLoading)return Promise.resolve(playerHome);
+ playerHomeLoading=true;playerHomeError=false;
+ return storeCall({action:'player-home'}).then(function(j){
+  playerHomeLoading=false;
+  if(j&&j.ok&&j.player){
+   playerHome=j;
+   var pl=j.player;
+   if(pl.login)playerLogins[pl.name||me]=pl.login;
+   lsSet('u12kids_saved_login',{name:pl.name||me,login:pl.login||'',team:pl.team||pl.age_group||''});
+   applyTeamIdentity();
+   var curName=cur().name;
+   if(['home','plan','anmeldung','training'].indexOf(curName)>=0&&!_typing())render('back');
+  }else playerHomeError=true;
+  return playerHome;
+ }).catch(function(){
+  playerHomeLoading=false;playerHomeError=true;
+  applyTeamIdentity();
+  if(cur().name==='home')render('back');
+  return null;
+ });
+}
+function retryPlayerHome(){playerHomeError=false;fetchPlayerHome().then(function(){if(cur().name==='home')render('back')})}
+function eventTypeLabel(e){
+ if(e.type==='match')return '⚽ Spiel';
+ if(e.type==='tournament')return '🏆 Turnier';
+ return '🏃 Training';
+}
+function eventTitle(e){
+ if(e.title)return e.title;
+ return e.type==='match'?'Spiel':(e.type==='tournament'?'Turnier':'Training');
+}
+function eventLabel(e){
+ return eventTitle(e)+', '+fmtDate(e.date)+(e.time?' · '+e.time:'')+(e.place?' · '+e.place:'');
+}
+function rsvpStatusText(st){
+ return st==='zusage'?'✅ Du bist dabei!':(st==='absage'?'❌ Du bist nicht dabei.':'');
+}
+function upcomingCardHtml(e,idx,withRsvp){
+ var st=e.my_status||'';
+ if(myRsvps&&myRsvps[e.date])st=myRsvps[e.date];
+ var html='<div class="datecard upcomingcard"><b>'+eventTypeLabel(e)+' · '+esc(eventTitle(e))+'</b>'+
+  '<div class="muted">📅 '+esc(fmtDate(e.date))+(e.time?' · 🕡 '+esc(e.time)+' Uhr':'')+
+  (e.place?' · 📍 '+esc(e.place):'')+'</div>';
+ if(withRsvp){
+  var label=eventLabel(e).replace(/'/g,'');
+  html+='<div class="rsvpbtns">'+
+   '<button class="yes'+(st==='zusage'?' on':'')+'" onclick="sendMyRsvp(\''+e.date+'\',\''+esc(label)+'\',\'zusage\',this)">✅ Ja, ich komme!</button>'+
+   '<button class="no'+(st==='absage'?' on':'')+'" onclick="sendMyRsvp(\''+e.date+'\',\''+esc(label)+'\',\'absage\',this)">❌ Nein</button>'+
+   '</div><div class="saved" id="saved-'+e.date+'-'+idx+'">'+rsvpStatusText(st)+'</div>';
+ }else if(st){
+  html+='<div class="saved">'+rsvpStatusText(st)+'</div>';
+ }else{
+  html+='<div class="muted" style="margin-top:8px">Noch keine Antwort – tippe unten auf <b>Anmeldung</b>.</div>';
+ }
+ return html+'</div>';
+}
+function upcomingSectionHtml(withRsvp){
+ var list=upcomingList();
+ var html='<h3 class="sectiontitle">🗓️ Deine nächsten Termine</h3>';
+ if(!playerHome){
+  return html+'<div class="card"><p>'+(playerHomeError
+   ?'Deine Termine konnten nicht geladen werden. <button class="btn" onclick="retryPlayerHome()">↻ Nochmal</button>'
+   :'Einen Moment, deine Termine laden …')+'</p></div>';
+ }
+ if(!list.length)return html+'<div class="card"><p>Noch keine Termine eingetragen. Dein Trainer trägt sie bald ein. ⚽</p></div>';
+ return html+list.map(function(e,i){return upcomingCardHtml(e,i,withRsvp)}).join('');
+}
+
 /* ================= Accounts (coach_store: kid_accounts) ================= */
 var accountsCache=null;
 function fetchAccounts(){
@@ -829,10 +966,9 @@ function saveAccounts(map){
 var playerLogins={};
 function who(done){
  var show=function(map){
-  app.innerHTML='<img class="coachwho" src="coach.jpg" alt="Trainer Nader"><h2 style="text-align:center">Wer bist du? 👋</h2>'+
+  app.innerHTML='<img class="coachwho" src="coach.jpg" alt="Trainer"><h2 style="text-align:center">Wer bist du? 👋</h2>'+
   '<p class="muted" style="text-align:center">Tippe auf deinen Namen!</p>'+
   savedLoginCardHtml()+pendingCardHtml()+
-  gameCardHtml('661 Aufgaben · Melde dich an und sammle Punkte! ⭐')+
   '<div class="names">'+PLAYERS.map(function(n,i){
    var reg=!!(map&&map[n]);
    var cols=['linear-gradient(145deg,#4fd2ff,#1288C7)','linear-gradient(145deg,#2ee6a8,#0da678)',
@@ -1005,7 +1141,7 @@ function checkPendingStatus(){
  });
 }
 function pickName(name){
- go('pin',{name:name,mode:'login'});
+ go('pin',{name:name,login:playerLogins[name]||'',mode:'login'});
 }
 function pickLogin(){
  var el=document.getElementById('loginname');
@@ -1025,14 +1161,14 @@ function pinScreen(p){
  pinEntry='';
  var title,sub;
  if(p.mode==='login'){title='Hallo, '+p.name+'! 👋';sub='Gib deine PIN ein 🔑'+(p.login?' ('+p.login+')':'')}
- else if(p.mode==='setup'){title='Hallo, '+p.name+'! 🎉';sub='Wähle deine geheime PIN (4 Zahlen)'}
+ else if(p.mode==='setup'){title='Hallo, '+p.name+'! 🎉';sub='Wähle deine geheime PIN (4 Zahlen)'+(p.login?' ('+p.login+')':'')}
  else{title='Nochmal, '+p.name+'!';sub='Gib deine PIN nochmal ein'}
  app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
  '<div id="pinbox" style="text-align:center"><h2>'+esc(title)+'</h2>'+
  '<p class="muted">'+esc(sub)+'</p>'+
  '<div class="pindots" id="pindots"><span></span><span></span><span></span><span></span></div>'+
  '<div id="pinmsg"></div>'+
- (p.mode==='login'?'<p class="muted"><button style="background:none;border:none;color:inherit;text-decoration:underline;font-size:15px;min-height:44px;cursor:pointer" onclick="go(\'pin\',{name:decodeURIComponent(\''+encodeURIComponent(p.name)+'\'),mode:\'setup\'})">Noch keine PIN? Neu anmelden ✨</button></p>':'')+
+ (p.mode==='login'?'<p class="muted"><button style="background:none;border:none;color:inherit;text-decoration:underline;font-size:15px;min-height:44px;cursor:pointer" onclick="go(\'pin\',{name:decodeURIComponent(\''+encodeURIComponent(p.name)+'\'),login:decodeURIComponent(\''+encodeURIComponent(p.login||'')+'\'),mode:\'setup\'})">Noch keine PIN? Neu anmelden ✨</button></p>':'')+
  '<div class="pad">'+
  [1,2,3,4,5,6,7,8,9].map(function(n){return '<button onclick="pinKey(\''+n+'\')">'+n+'</button>'}).join('')+
  '<button class="fn" onclick="pinKey(\'del\')">⌫</button>'+
@@ -1064,23 +1200,23 @@ function pinError(text){
 }
 function pinSubmit(p,pin){
  if(p.mode==='setup'){
-  go('pin',{name:p.name,mode:'confirm',first:pin});
+  go('pin',{name:p.name,login:p.login||'',mode:'confirm',first:pin});
   return;
  }
  if(p.mode==='confirm'){
   if(pin!==p.first){
    pinError('Die PINs sind nicht gleich. Versuch es nochmal!');
-   setTimeout(function(){if(cur().name==='pin')resetPinToSetup(p.name)},900);
+   setTimeout(function(){if(cur().name==='pin')resetPinToSetup(p.name,p.login)},900);
    return;
   }
-  register(p.name,pin);
+  register(p.name,pin,p.login);
   return;
  }
  /* login */
  var payload=p.login?{action:'kid-login',login:p.login,pin:pin}:{action:'login',name:p.name,pin:pin};
  storeCall(payload).then(function(j){
   try{localStorage.setItem('u12_store_token',j.token)}catch(e){}
-  loginOk(j.name||p.name,j.login);
+  loginOk(j.name||p.name,j.login,j.team);
  }).catch(function(e){
   if(e&&e.body&&e.body.pending){
    lsSet('u12kids_saved_login',{name:e.body.name||p.name,login:p.login||'',team:e.body.team||''});
@@ -1088,36 +1224,45 @@ function pinSubmit(p,pin){
   }else pinError('Falsche PIN. Frag deinen Trainer!');
  });
 }
-function resetPinToSetup(name){
+function resetPinToSetup(name,login){
  stack.pop();
- stack.push({name:'pin',param:{name:name,mode:'setup'},scroll:0});
+ stack.push({name:'pin',param:{name:name,login:login||'',mode:'setup'},scroll:0});
  render('back');
 }
-function register(name,pin){
+function register(name,pin,login){
  var msg=document.getElementById('pinmsg');
  if(msg)msg.innerHTML='<div class="card loadwrap"><div class="spinner"></div><div>Anmelden …</div></div>';
- storeCall({action:'register',name:name,pin:pin}).then(function(j){
+ /* Coach-added players (any team) register by username; the legacy
+    name-based register stays only as fallback for U12 names whose
+    login is not known on this device yet. */
+ var payload=login?{action:'kid-register',login:login,pin:pin}
+                  :{action:'register',name:name,pin:pin};
+ storeCall(payload).then(function(j){
   try{localStorage.setItem('u12_store_token',j.token)}catch(e){}
   if(accountsCache)accountsCache[name]={registered:true};
-  loginOk(name,j.login);
+  loginOk(j.name||name,j.login||login,j.team);
  }).catch(function(e){
   if(String(e&&e.message).indexOf('409')>=0){
    if(msg)msg.innerHTML='<div class="err">Dieser Name ist schon angemeldet. Gib deine PIN ein!</div>';
-   setTimeout(function(){stack.pop();stack.pop();stack.push({name:'pin',param:{name:name,mode:'login'},scroll:0});render('back')},1100);
+   setTimeout(function(){stack.pop();stack.pop();stack.push({name:'pin',param:{name:name,login:login||'',mode:'login'},scroll:0});render('back')},1100);
   }else pinError('Keine Verbindung. Bitte Internet prüfen und nochmal versuchen.');
  });
 }
-function loginOk(name,login){
+function loginOk(name,login,team){
  me=name;lsSet('u12kids_session',name);
  var lg=login||playerLogins[name]||(savedLogin()&&savedLogin().name===name?savedLogin().login:'');
- if(lg)lsSet('u12kids_saved_login',{name:name,login:lg,team:(savedLogin()||{}).team||''});
+ var tm=team||(savedLogin()&&savedLogin().name===name?(savedLogin()||{}).team||'':'');
+ if(lg)lsSet('u12kids_saved_login',{name:name,login:lg,team:tm});
  lsDel('u12kids_pending');
  trainingCache=null;planCache=null;myRsvps=null;messagesCache=null;
+ playerHome=null;playerHomeError=false;
  resetTo('home');
+ fetchPlayerHome();
 }
 function logout(){
  me=null;lsDel('u12kids_session');try{localStorage.removeItem('u12_store_token')}catch(e){}
  trainingCache=null;planCache=null;myRsvps=null;messagesCache=null;
+ playerHome=null;playerHomeError=false;applyTeamIdentity();
  resetTo('who');
 }
 
@@ -1134,11 +1279,11 @@ function pushCardHtml(){return '<div id="push-card"></div>'}
 function pushPaint(html){var el=document.getElementById('push-card');if(el)el.innerHTML=html}
 function pushCardInner(state){
  var head='<div class="card fadein"><h3 style="margin-top:0">🔔 Nachrichten auf dein Handy</h3>';
- if(state==='ios-install')return head+'<p>So bekommst du eine Nachricht, wenn Trainer Nader schreibt:</p><p><b>1.</b> Tippe unten auf <b>Teilen</b>.<br><b>2.</b> Tippe auf <b>„Zum Home-Bildschirm“</b>.<br><b>3.</b> Öffne die App vom Home-Bildschirm und tippe hier auf <b>Benachrichtigungen an</b>.</p></div>';
+ if(state==='ios-install')return head+'<p>So bekommst du eine Nachricht, wenn '+esc(coachDisplayName())+' schreibt:</p><p><b>1.</b> Tippe unten auf <b>Teilen</b>.<br><b>2.</b> Tippe auf <b>„Zum Home-Bildschirm“</b>.<br><b>3.</b> Öffne die App vom Home-Bildschirm und tippe hier auf <b>Benachrichtigungen an</b>.</p></div>';
  if(state==='unsupported')return head+'<p>Dein Handy oder Browser kann das leider nicht. Öffne die App einfach öfter und schau bei <b>Nachrichten</b>. ⚽</p></div>';
  if(state==='denied')return head+'<p>Benachrichtigungen sind für diese Seite blockiert. Ein Erwachsener kann sie in den Handy-Einstellungen wieder erlauben.</p></div>';
- if(state==='on')return head+'<p>✅ <b>Benachrichtigungen sind an.</b><br>Du bekommst nur eine kurze Nachricht, wenn Trainer Nader dir schreibt. Kein Standort, keine Werbung.</p>'+(pushStatus||'')+'<button class="bigbtn navy" '+(pushBusy?'disabled':'')+' onclick="disablePush()">🔕 Benachrichtigungen aus</button></div>';
- return head+'<p>Willst du eine kurze Nachricht auf dein Handy bekommen, wenn Trainer Nader schreibt?</p><p class="muted">Nur dafür. Kein Standort und keine Werbung. Du kannst es jederzeit wieder ausmachen.</p>'+(pushStatus||'')+'<button class="bigbtn sky" '+(pushBusy?'disabled':'')+' onclick="enablePush()">🔔 Benachrichtigungen an</button></div>';
+ if(state==='on')return head+'<p>✅ <b>Benachrichtigungen sind an.</b><br>Du bekommst nur eine kurze Nachricht, wenn '+esc(coachDisplayName())+' dir schreibt. Kein Standort, keine Werbung.</p>'+(pushStatus||'')+'<button class="bigbtn navy" '+(pushBusy?'disabled':'')+' onclick="disablePush()">🔕 Benachrichtigungen aus</button></div>';
+ return head+'<p>Willst du eine kurze Nachricht auf dein Handy bekommen, wenn '+esc(coachDisplayName())+' schreibt?</p><p class="muted">Nur dafür. Kein Standort und keine Werbung. Du kannst es jederzeit wieder ausmachen.</p>'+(pushStatus||'')+'<button class="bigbtn sky" '+(pushBusy?'disabled':'')+' onclick="enablePush()">🔔 Benachrichtigungen an</button></div>';
 }
 function loadPushCard(){
  if(!document.getElementById('push-card')||!me)return;
@@ -1200,7 +1345,7 @@ function enablePush(){
    });
   });
  }).then(function(){
-  pushBusy=false;pushStatus='<div class="card" style="text-align:center"><b>✅ Fertig!</b><p>Wenn Trainer Nader schreibt, kommt eine Nachricht auf dein Handy. ⚽</p></div>';
+  pushBusy=false;pushStatus='<div class="card" style="text-align:center"><b>✅ Fertig!</b><p>Wenn '+esc(coachDisplayName())+' schreibt, kommt eine Nachricht auf dein Handy. ⚽</p></div>';
   pushPaint(pushCardInner('on'));
  }).catch(function(e){
   pushBusy=false;
@@ -1247,12 +1392,12 @@ function loadGamePointsHome(){
   if(days.indexOf(iso(d))<0)d.setDate(d.getDate()-1);
   while(days.indexOf(iso(d))>=0){streak++;d.setDate(d.getDate()-1)}
   var wk=wrows&&wrows.length?wrows[0].value:null;
-  var txt='⭐ Deine Punkte: '+total+' · '+answered+'/661 Aufgaben';
+  var txt='⭐ Deine Punkte: '+total+' · '+answered+'/'+gameTotal()+' Aufgaben';
   if(streak>0)txt+=' · 🔥 '+streak+(streak===1?' Tag':' Tage')+' Serie';
   if(wk&&typeof wk.round==='number')txt+=' · 🏆 Wochen-Challenge: Runde '+wk.round;
   txt+=' · Weiter spielen!';
   el.textContent=txt;
- }).catch(function(){el.textContent='661 Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.'});
+ }).catch(function(){el.textContent=gameTotal()+' Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.'});
 }
 
 /* Team der Woche: groesster Fortschritt der letzten 7 Tage
@@ -1317,41 +1462,112 @@ function loadEventsHome(){
   }).join('');
  }).catch(function(){});
 }
+function evaluationScoresHtml(scores){
+ var rows=[];
+ if(Array.isArray(scores)){
+  scores.forEach(function(x){
+   if(x&&typeof x==='object')rows.push([x.label||x.name||x.key||'',x.value!=null?x.value:(x.score!=null?x.score:'')]);
+   else if(x!=null)rows.push(['',x]);
+  });
+ }else if(scores&&typeof scores==='object'){
+  Object.keys(scores).forEach(function(k){rows.push([k,scores[k]])});
+ }
+ rows=rows.filter(function(r){return r[1]!==''&&r[1]!=null});
+ if(!rows.length)return '';
+ return '<div class="scorelist">'+rows.map(function(r){
+  return '<span class="scorechip">'+(r[0]?esc(r[0])+': ':'')+'<b>'+esc(r[1])+'</b></span>';
+ }).join('')+'</div>';
+}
 function profileCardHtml(){
  var sv=savedLogin();
  var lg=(sv&&sv.name===me&&sv.login)?sv.login:(playerLogins[me]||'');
- if(!lg)return '';
- return '<div class="card" style="text-align:center"><h3>👤 Mein Profil</h3>'+
- '<p>'+esc(me)+'<br>Benutzername: <b>'+esc(lg)+'</b></p>'+
- '<p class="muted">Dein Benutzername ist auf diesem Handy gespeichert. '+
- 'Wenn du ihn mal brauchst, steht er hier.</p></div>';
+ if(!playerHome){
+  if(playerHomeError)return '<div class="card profilecard"><h3>👤 Mein Profil</h3>'+
+   '<p><b>'+esc(me)+'</b>'+(lg?'<br>Benutzername: <b>'+esc(lg)+'</b>':'')+'</p>'+
+   '<p class="muted">Dein Profil konnte nicht geladen werden.</p>'+
+   '<button class="btn" onclick="retryPlayerHome()">↻ Nochmal laden</button></div>';
+  return '<div class="card profilecard"><h3>👤 Mein Profil</h3>'+
+   '<p><b>'+esc(me)+'</b>'+(lg?'<br>Benutzername: <b>'+esc(lg)+'</b>':'')+'</p>'+
+   '<p class="muted">Einen Moment, dein Profil lädt …</p></div>';
+ }
+ var pl=playerHome.player||{},at=playerHome.attendance||{},ev=playerHome.evaluation;
+ var rate=(at.rate==null||at.rate==='')?null:Number(at.rate);
+ if(rate!=null&&isFinite(rate))rate=Math.round(rate<=1?rate*100:rate);else rate=null;
+ var row=function(label,value){
+  return '<div class="profilerow"><span>'+esc(label)+'</span><b>'+esc(value)+'</b></div>';
+ };
+ var html='<div class="card profilecard"><h3>👤 Mein Profil</h3>'+
+  row('Name',pl.name||me)+
+  row('Benutzername',pl.login||lg||'—')+
+  row('Team',pl.team_name||pl.age_group||pl.team||'—')+
+  row('Position',pl.position||'—')+
+  row('Trainer',coachNameOnly()||'—');
+ html+='<h4>📋 Anwesenheit</h4>';
+ if(at.sessions!=null||rate!=null){
+  html+=row('Dabei gewesen',(at.coming!=null?at.coming:'—')+' von '+(at.sessions!=null?at.sessions:'—')+' Terminen')+
+   row('Anwesenheit',rate!=null?(rate+' %'):'—')+
+   row('Geantwortet',(at.replied!=null?at.replied:'—')+' mal')+
+   row('Abgesagt',(at.absent!=null?at.absent:'—')+' mal');
+  if(at.low_data)html+='<p class="muted">Noch wenige Termine – die Zahl wird mit der Zeit genauer.</p>';
+ }else html+='<p class="muted">Noch keine Anwesenheit eingetragen.</p>';
+ html+='<h4>⭐ Letzte Bewertung</h4>';
+ if(ev){
+  if(ev.date)html+='<p class="muted">'+esc(fmtDate(ev.date))+'</p>';
+  html+=evaluationScoresHtml(ev.scores);
+  if(ev.note)html+='<p class="evalnote">„'+esc(ev.note)+'“</p>';
+  if(!ev.scores&&!ev.note)html+='<p class="muted">Noch keine Bewertung.</p>';
+ }else html+='<p class="muted">Noch keine Bewertung von deinem Trainer.</p>';
+ return html+'</div>';
 }
 function home(){
- var dates=trainingDates();
- var next=dates.length?dates[0]:null;
+ applyTeamIdentity();
  var todayIso=isoLocal(new Date());
  var when='';
- if(next){
-  var dlabel=next.iso===todayIso?'Heute! 🎉':fmtDate(next.iso);
-  when='<div class="nextcard"><p>📅 Unser nächstes Training:</p>'+
+ var up=upcomingList();
+ if(playerHome&&up.length){
+  var e=up[0];
+  var dlabel=e.date===todayIso?'Heute! 🎉':fmtDate(e.date);
+  when='<div class="nextcard"><p>'+(e.type==='match'?'⚽ Unser nächstes Spiel:':(e.type==='tournament'?'🏆 Unser nächstes Turnier:':'📅 Unser nächstes Training:'))+'</p>'+
    '<p class="when">'+esc(dlabel)+'</p>'+
-   '<p>🕡 18:30–20:00 Uhr · 📍 '+esc(next.place)+'</p>'+
-   (next.frei?'<p><span class="badge">freiwilliges Ferientraining</span></p>':'')+'</div>';
+   '<p>'+esc(eventTitle(e))+(e.time?' · 🕡 '+esc(e.time)+' Uhr':'')+(e.place?' · 📍 '+esc(e.place):'')+'</p>'+
+   (e.my_status?'<p><span class="badge">'+(e.my_status==='zusage'?'✅ Du bist dabei':'❌ Du bist nicht dabei')+'</span></p>':'')+'</div>';
+ }else if(playerHome){
+  when='<div class="nextcard"><p>📅 Deine nächsten Termine:</p>'+
+   '<p class="when">Bald geht es weiter!</p><p>Dein Trainer trägt die Termine noch ein. ⚽</p></div>';
+ }else if(homeIsU12()){
+  var dates=trainingDates();
+  var next=dates.length?dates[0]:null;
+  if(next){
+   var dlabel2=next.iso===todayIso?'Heute! 🎉':fmtDate(next.iso);
+   when='<div class="nextcard"><p>📅 Unser nächstes Training:</p>'+
+    '<p class="when">'+esc(dlabel2)+'</p>'+
+    '<p>🕡 18:30–20:00 Uhr · 📍 '+esc(next.place)+'</p>'+
+    (next.frei?'<p><span class="badge">freiwilliges Ferientraining</span></p>':'')+'</div>';
+  }
+ }else{
+  when='<div class="nextcard"><p>📅 Deine nächsten Termine:</p>'+
+   '<p class="when">'+(playerHomeError?'Nicht geladen':'Einen Moment …')+'</p>'+
+   '<p>'+(playerHomeError?'Bitte Internet prüfen und neu laden.':'Deine Termine laden gerade.')+'</p></div>';
  }
- app.innerHTML='<div class="coachcard"><img src="coach.jpg" alt="Trainer Nader"><div><h2>Hallo, '+esc(me)+'! ⚽</h2><p>Dein Trainer Nader ist da! Bereit fürs Training? 💪</p></div></div>'+
- (me===TEST_NAME?'<div class="testmode">🧪 Test-Modus</div>':'')+when+'<div id="events-home"></div>'+gameCardHtml('<span id="game-points">661 Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.</span>')+
+ var coachImg=homeIsU12()?'<img src="coach.jpg" alt="Trainer Nader">'
+  :'<span class="coachavatar" aria-hidden="true">⚽</span>';
+ var coachLine=homeIsU12()?'Dein Trainer Nader ist da! Bereit fürs Training? 💪'
+  :(coachNameOnly()?('Dein Trainer '+coachNameOnly()+' ist da! Bereit fürs Training? 💪')
+                   :'Bereit fürs Training? 💪');
+ app.innerHTML='<div class="coachcard">'+coachImg+'<div><h2>Hallo, '+esc(me)+'! ⚽</h2><p>'+esc(coachLine)+'</p></div></div>'+
+ (me===TEST_NAME?'<div class="testmode">🧪 Test-Modus</div>':'')+when+
+ (homeIsU12()?'<div id="events-home"></div>':'')+
+ (gameVisible()?gameCardHtml('<span id="game-points">'+gameTotal()+' Aufgaben · Sammle Punkte! ⭐ Dein Trainer sieht sie.</span>'):'')+
  '<button class="bigbtn trainingbig" onclick="go(\'training\')">🏃 Training ansehen</button><div class="kidtiles">'+
  '<button class="kidtile" onclick="go(\'training\')"><span class="tileicon">🏃</span><span class="tilelabel">Unser Training</span><small>Die Übung von deinem Trainer</small></button>'+
  '<button class="kidtile" onclick="go(\'anmeldung\')"><span class="tileicon">✅</span><span class="tilelabel">Anmeldung</span><small>Bist du beim Training dabei?</small></button>'+
- '<button class="kidtile" onclick="go(\'plan\')"><span class="tileicon">🗓️</span><span class="tilelabel">Mein Plan</span><small>Was machen wir beim Training?</small></button>'+
+ '<button class="kidtile" onclick="go(\'plan\')"><span class="tileicon">🗓️</span><span class="tilelabel">Mein Plan</span><small>'+(homeIsU12()?'Was machen wir beim Training?':'Deine Termine & Spiele')+'</small></button>'+
  '<button class="kidtile" onclick="go(\'messages\')"><span class="tileicon">✉️</span><span class="tilelabel">Nachrichten</span><small>Nachrichten von deinem Trainer</small></button>'+
  '</div><div id="msg-home"></div><div id="fb-home"></div><div id="team-week-home"></div>'+pushCardHtml()+
   profileCardHtml()+
-  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.30</p>';
- loadGamePointsHome();
- loadEventsHome();
- loadTeamWeekHome();
- loadFeedbackHome();
+  '<button class="logout" onclick="logout()">Abmelden</button><p class="muted webversion">Web-Version 2.31</p>';
+ if(gameVisible()){loadGamePointsHome();loadTeamWeekHome()}
+ if(homeIsU12()){loadEventsHome();loadFeedbackHome()}
  loadMessagesHome();
  loadPushCard();
 }
@@ -1359,6 +1575,12 @@ function home(){
 /* ================= Unser Training (coach's marked drill) ================= */
 var trainingCache=null,episodeVisible=true;
 function training(done,restoreScroll){
+ if(!homeIsU12()){
+  app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+   '<h2>Unser Training 🏃</h2>'+upcomingSectionHtml(false)+
+   '<div class="card"><p>Die Übung fürs nächste Training kommt von '+esc(coachDisplayName())+'. Schau bald wieder rein! ⚽</p></div>';
+  if(restoreScroll)restoreScroll();if(done)done();return;
+ }
  var show=function(data){
   var rows=data&&data.rows?data.rows:[];
   var custom=data?data.custom:null;
@@ -1435,6 +1657,18 @@ function training(done,restoreScroll){
 /* ================= Anmeldung (own RSVPs only) ================= */
 var myRsvps=null; /* {iso: 'zusage'|'absage'} latest per date */
 function anmeldung(done,restoreScroll){
+ if(!homeIsU12()){
+  var showOwn=function(){
+   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+    '<h2>Anmeldung ✅</h2><p class="muted">Hallo '+esc(me)+'! Bist du dabei? Tippe auf ✅ Ja oder ❌ Nein.</p>'+
+    upcomingSectionHtml(true);
+   if(restoreScroll)restoreScroll();if(done)done();
+  };
+  if(playerHome){showOwn();return}
+  loading('Einen Moment …');if(done)done();
+  fetchPlayerHome().then(function(){if(cur().name==='anmeldung')showOwn()});
+  return;
+ }
  var show=function(){
   var dates=trainingDates();
   var html='<button class="back" onclick="appBack()">‹ Zurück</button>'+
@@ -1473,12 +1707,16 @@ function anmeldung(done,restoreScroll){
  });
 }
 function sendMyRsvp(iso,label,status,btn){
- var box=document.getElementById('saved-'+iso);
+ var cardEl=btn&&btn.closest?btn.closest('.datecard'):null;
+ var box=(cardEl&&cardEl.querySelector('.saved'))||document.getElementById('saved-'+iso);
  if(box)box.textContent='⏳ Wird gespeichert …';
  api('rsvps',{method:'POST',headers:{'Prefer':'return=minimal'},
   body:JSON.stringify([{player_name:me,session_date:iso,session_label:label,status:status,note:null}])})
  .then(function(){
+  if(!myRsvps)myRsvps={};
   myRsvps[iso]=status;
+  if(playerHome&&Array.isArray(playerHome.upcoming))
+   playerHome.upcoming.forEach(function(e){if(e.date===iso)e.my_status=status});
   var card=btn.parentNode;
   var btns=card.querySelectorAll('button');
   btns[0].className='yes'+(status==='zusage'?' on':'');
@@ -1493,9 +1731,17 @@ function sendMyRsvp(iso,label,status,btn){
 /* ================= Mein Plan ================= */
 var planCache=null;
 function plan(done,restoreScroll){
+ if(!homeIsU12()){
+  app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+   '<div class="card fadein"><h2>Mein Plan 🗓️</h2>'+
+   '<p class="muted">'+esc(teamDisplayName())+(coachNameOnly()?' · Trainer '+esc(coachNameOnly()):'')+'</p></div>'+
+   upcomingSectionHtml(false)+themeCardHtml();
+  if(restoreScroll)restoreScroll();if(done)done();return;
+ }
  var show=function(rows){
+  var upcomingHtml=playerHome?upcomingSectionHtml(false):'';
   if(!rows.length){
-   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+upcomingHtml+
    '<div class="card"><h2>Mein Plan 🗓️</h2><p>Dein Trainer macht den Plan noch. Schau bald wieder rein! ⚽</p></div>'+themeCardHtml();
   }else{
    var s=rows[0],p=s.plan||{};
@@ -1503,7 +1749,7 @@ function plan(done,restoreScroll){
     if(typeof b==='string')return '<li>'+esc(b)+'</li>';
     return '<li><b>'+esc(b.title||b.name||'')+'</b>'+(b.minutes?' ('+esc(b.minutes)+' Min.)':'')+
      (b.description||b.text?' – '+esc(b.description||b.text):'')+'</li>'}).join('');
-   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
+   app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+upcomingHtml+
    '<div class="card fadein"><h2>Mein Plan 🗓️</h2>'+
    '<p class="muted">📅 '+esc(fmtDate(s.session_date))+' · 🕡 18:30–20:00 Uhr</p>'+
    '<p><b>'+esc(s.title||'')+'</b></p>'+
@@ -1819,7 +2065,7 @@ function sendDirectMessage(){
  });
 }
 function directComposeHtml(){
- return '<div class="card fadein composecard"><h3 style="margin-top:0">💌 Nachricht an Trainer Nader</h3>'+
+ return '<div class="card fadein composecard"><h3 style="margin-top:0">💌 Nachricht an '+esc(coachDisplayName())+'</h3>'+
  '<p class="muted">Du kannst deinem Trainer jederzeit schreiben.</p>'+
  '<textarea class="fbtext compose-text" id="direct-text" rows="3" maxlength="500" placeholder="Hallo Trainer, …" oninput="directDraft=this.value;directDraftSave()">'+esc(directDraft)+'</textarea>'+
  (directStatus||'')+
@@ -1831,7 +2077,7 @@ function renderMessages(list,notice){
  '<div style="display:flex;align-items:center;justify-content:space-between;gap:10px">'+
  '<h2 style="margin:0">✉️ Nachrichten</h2>'+
  '<button class="back" style="margin:0" onclick="refreshMessages()">↻ Aktualisieren</button></div>'+
- '<div class="msgcoach"><img src="coach.jpg" alt="Trainer Nader"><div><b>Trainer Nader</b><small>Nachrichten von deinem Trainer ⚽</small></div></div>';
+ '<div class="msgcoach">'+(homeIsU12()?'<img src="coach.jpg" alt="Trainer Nader">':'<span class="coachavatar" aria-hidden="true">⚽</span>')+'<div><b>'+esc(coachDisplayName())+'</b><small>Nachrichten von deinem Trainer ⚽</small></div></div>';
  html+=pushCardHtml();
  html+=directComposeHtml();
  if(notice)html+='<div class="err">'+esc(notice)+'</div>';
@@ -1877,7 +2123,7 @@ function messageDetail(id,done,restoreScroll){
    var wasUnread=!isMessageRead(m.id);
    markMessageRead(m.id);
    app.innerHTML='<button class="back" onclick="appBack()">‹ Zurück</button>'+
-   '<div class="hero fadein"><p class="hero-date"><img class="coachmini" src="coach.jpg" alt="Trainer Nader">✉️ Von deinem Trainer Nader · '+esc(msgDateTime(m.created_at))+'</p>'+
+   '<div class="hero fadein"><p class="hero-date">'+(homeIsU12()?'<img class="coachmini" src="coach.jpg" alt="Trainer Nader">':'')+'✉️ '+esc(coachGenitive())+' · '+esc(msgDateTime(m.created_at))+'</p>'+
    '<h2>'+esc(m.title)+'</h2></div>'+
    '<div class="card fadein"><p class="msgbody">'+esc(m.body)+'</p></div>'+
    '<button class="bigbtn" onclick="appBack()">✉️ Alle Nachrichten</button>';

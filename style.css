@@ -1028,3 +1028,18 @@ html[data-theme=hafen] .bottomnav button.on{background:linear-gradient(135deg,#3
   .bottomnav button,html[data-theme=hafen] .bottomnav button{font-size:10px;padding:6px 0 5px;letter-spacing:-.2px;min-width:0}
   .bottomnav button span{font-size:20px}
 }
+
+/* player-home: full profile + upcoming terms (kids 2.31) */
+.profilecard{text-align:left}
+.profilecard h3{margin-top:0}
+.profilecard h4{margin:18px 0 8px}
+.profilerow{display:flex;justify-content:space-between;gap:14px;padding:9px 0;border-bottom:1px solid rgba(127,160,190,.25)}
+.profilerow span{opacity:.75;font-weight:700}
+.profilerow b{text-align:right;overflow-wrap:anywhere}
+.scorelist{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+.scorechip{border:1.5px solid rgba(41,171,226,.45);border-radius:999px;padding:6px 12px;font-weight:700}
+.evalnote{font-style:italic;line-height:1.5}
+.sectiontitle{margin:20px 2px 4px}
+.upcomingcard .muted{margin-top:5px}
+.coachavatar{display:flex;align-items:center;justify-content:center;width:86px;height:86px;border-radius:18px;flex:0 0 auto;font-size:44px;background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.35)}
+.msgcoach .coachavatar{width:54px;height:54px;font-size:28px;border-radius:14px}
