@@ -144,21 +144,28 @@ async function revalidateAuth(auth) {
   if (auth.role === 'kid') {
     /* Player sessions die on delete/deactivate/move/PIN change (sv
        bump) and when his team is disabled (H2). */
-    const reg = await loadPlayerRegistry();
+    const [reg, teamsNow] = await Promise.all([loadPlayerRegistry(), clubTeams()]);
     const player = reg.players.find((x) =>
       (auth.player_id && x.id === auth.player_id) ||
       (!auth.player_id && auth.login && x.login === auth.login));
     if (!player || player.active === false || isPending(player)) return null;
     if (player.team !== (auth.team || DEFAULT_TEAM)) return null;
     if ((Number(player.session_version) || 0) !== (Number(auth.sv) || 0)) return null;
-    if (!(await teamIsActive(player.team))) return null;
+    if (player.team && player.team !== DEFAULT_TEAM) {
+      const row = teamsNow.find((t) => t.slug === player.team);
+      if (!row || row.active === false) return null;
+    }
     return auth;
   }
   if ((auth.role === 'coach' || auth.role === 'assistant_coach') && auth.name && auth.name !== 'Trainer') {
-    const coaches = (await sbGet('club_coaches_v1')) || {};
+    const [coachesRaw, teamsNow] = await Promise.all([sbGet('club_coaches_v1'), clubTeams()]);
+    const coaches = coachesRaw || {};
     const acc = coaches[auth.name];
     if (!acc || acc.active === false) return null;
-    if (!(await teamIsActive(acc.team))) return null;
+    if (acc.team && acc.team !== DEFAULT_TEAM) {
+      const row = teamsNow.find((t) => t.slug === acc.team);
+      if (!row || row.active === false) return null;
+    }
     if (isPreview(auth)) {
       /* Owner preview stays bound to the coach's current team/role. */
       if (acc.team !== auth.team || acc.role !== (auth.roles || [])[0]) return null;
@@ -298,6 +305,17 @@ async function sbLike(prefix) {
     { headers: sbHeaders() });
   if (!r.ok) throw new Error('db ' + r.status);
   return (await r.json()).map((row) => ({ key: row.key, value: decryptValue(row.value), updated_at: row.updated_at }));
+}
+/* Bounded-parallel map (order preserved): club-wide reads fan out to
+   Supabase instead of one sequential round-trip per team. */
+async function mapLimit(items, limit, fn) {
+  const out = new Array(items.length);
+  let next = 0;
+  async function worker() {
+    while (next < items.length) { const i = next++; out[i] = await fn(items[i], i); }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }
 function slug(name) { return String(name).toLowerCase().replace(/[^a-z0-9]+/g, '_'); }
 function pinHash(name, pin) {
@@ -1950,24 +1968,32 @@ async function teamSessions(team, fromIso, toIso) {
     Object.assign(cur, Object.fromEntries(Object.entries(patch).filter(([, v]) => v)));
     byDate.set(date, cur);
   };
-  const plans = (await sbGet(teamKey('u12_plans', team))) || [];
+  /* Independent sources fetched in parallel; merge order below is
+     unchanged (plan < calendar < published plan < U12 rhythm). */
+  const [plansRaw, calRaw, tableRows, cancelled] = await Promise.all([
+    sbGet(teamKey('u12_plans', team)),
+    sbGet(teamKey('coach_calendar_sessions', team)),
+    (async () => {
+      try {
+        const hasCol = await hasTeamCol('training_sessions');
+        if (team !== DEFAULT_TEAM && !hasCol) return [];
+        return await sbTable('training_sessions?select=session_date,title&session_date=gte.' +
+          fromIso + '&session_date=lte.' + toIso + teamFilter(team, hasCol) +
+          '&order=session_date.asc&limit=200') || [];
+      } catch (e) { return []; /* plans + calendar entries still answer */ }
+    })(),
+    cancelledSetFor(team)
+  ]);
+  const plans = plansRaw || [];
   (Array.isArray(plans) ? plans : []).forEach((pl) => pl && put(pl.date,
     { title: String(pl.title || 'Training').slice(0, 120), source: 'plan' }));
-  const cal = (await sbGet(teamKey('coach_calendar_sessions', team))) || [];
+  const cal = calRaw || [];
   (Array.isArray(cal) ? cal : []).forEach((c) => c && put(c.date,
     { id: c.id || null, title: String(c.title || 'Training').slice(0, 120),
       time: String(c.time || '').slice(0, 30), place: String(c.place || '').slice(0, 120),
       source: 'calendar' }));
-  try {
-    const hasCol = await hasTeamCol('training_sessions');
-    if (team === DEFAULT_TEAM || hasCol) {
-      const rows = await sbTable('training_sessions?select=session_date,title&session_date=gte.' +
-        fromIso + '&session_date=lte.' + toIso + teamFilter(team, hasCol) +
-        '&order=session_date.asc&limit=200');
-      (rows || []).forEach((r) => put(r.session_date,
-        { title: String(r.title || 'Training').slice(0, 120), source: 'plan' }));
-    }
-  } catch (e) { /* plans + calendar entries still answer */ }
+  (tableRows || []).forEach((r) => put(r.session_date,
+    { title: String(r.title || 'Training').slice(0, 120), source: 'plan' }));
   if (team === DEFAULT_TEAM) {
     /* Known U12 rhythm Tue/Thu 18:30 (kids app); generated only near
        today so no invented history appears in old months. */
@@ -1978,7 +2004,6 @@ async function teamSessions(team, fromIso, toIso) {
         place: day === 2 ? 'Marckmannstraße 61' : 'Traglufthalle', source: 'regular' });
     }
   }
-  const cancelled = await cancelledSetFor(team);
   return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date))
     .map((s) => Object.assign(s, { cancelled: cancelled.has(s.date),
       cancel_reason: cancelled.get(s.date) || '' }));
@@ -1998,13 +2023,15 @@ function rsvpPlayerMap(players) {
   });
   return map;
 }
-async function rsvpBoard(team) {
+async function rsvpBoard(team, pre) {
   const today = berlinTodayIso();
   const from = addDaysIso(today, -14), to = addDaysIso(today, 60);
-  const players = await approvedPlayers(team);
-  const rows = await teamRsvpRows(team, from, to);
+  const [players, rows, sessionsIn] = pre
+    ? [pre.players, pre.rows, pre.sessions]
+    : await Promise.all([approvedPlayers(team), teamRsvpRows(team, from, to),
+        teamSessions(team, from, to)]);
   if (rows === null) throw forbid('rsvps not enabled for team');
-  const sessions = await teamSessions(team, from, to);
+  const sessions = sessionsIn.slice();
   const seenDates = new Set(sessions.map((s) => s.date));
   (rows || []).forEach((r) => {
     if (!seenDates.has(r.session_date)) {
@@ -2133,42 +2160,55 @@ async function coachBadges(auth, team) {
   return { team, messages: inbox.unread_total, requests: requestsNew,
     requests_pending: pending.length, rsvps: rsvpsNew };
 }
+/* Short in-instance cache for club stats: admin-only (checked before
+   the cache is read), identical for every club admin, no per-team or
+   per-user data, 8s TTL + in-flight sharing. generated_at stays the
+   real generation time, so staleness is never hidden. */
+let clubStatsCache = null; /* { at, value } */
+let clubStatsInflight = null;
 async function clubStats(auth) {
   if (!isClubAdmin(auth) || isPreview(auth)) throw forbid('forbidden');
-  await ensureU12Players();
-  const teams = await clubTeams();
-  const reg = await loadPlayerRegistry();
-  const coachesRaw = (await sbGet('club_coaches_v1')) || {};
-  const today = berlinTodayIso();
-  const from30 = addDaysIso(today, -30);
-  const weekAgo = Date.now() - 7 * 86400000;
-  const teamRows = [];
-  let gameWeek = 0, gameAnswered = 0;
-  const topicCum = topicStats();
-  for (const t of teams) {
-    const players = reg.players.filter((x) => x.team === t.slug && x.active !== false &&
-      !isPending(x) && x.name !== 'Trainer (Test)');
-    const pending = reg.players.filter((x) => x.team === t.slug && isPending(x)).length;
-    let attendance = null, sessions30 = 0, responses30 = 0;
-    try {
-      const rows = await teamRsvpRows(t.slug, from30, today);
+  if (clubStatsCache && Date.now() - clubStatsCache.at < 8000) return clubStatsCache.value;
+  if (clubStatsInflight) return clubStatsInflight;
+  clubStatsInflight = (async () => {
+    const [reg, teams, coachesRawIn, signupsRaw] = await Promise.all([
+      ensureU12Players(), clubTeams(), sbGet('club_coaches_v1'),
+      sbGet('club_signup_requests_v1')]);
+    const coachesRaw = coachesRawIn || {};
+    const today = berlinTodayIso();
+    const from30 = addDaysIso(today, -30);
+    const weekAgo = Date.now() - 7 * 86400000;
+    const playersByTeam = new Map(), pendingByTeam = new Map(), coachesByTeam = new Map();
+    (reg.players || []).forEach((x) => {
+      if (isPending(x)) pendingByTeam.set(x.team, (pendingByTeam.get(x.team) || 0) + 1);
+      else if (x.active !== false && x.name !== 'Trainer (Test)') {
+        if (!playersByTeam.has(x.team)) playersByTeam.set(x.team, []);
+        playersByTeam.get(x.team).push(x);
+      }
+    });
+    Object.values(coachesRaw).forEach((c) => {
+      if (c && c.active !== false) coachesByTeam.set(c.team, (coachesByTeam.get(c.team) || 0) + 1);
+    });
+    /* Per-team RSVP + game reads in bounded parallel (was: 2 sequential
+       round-trips x every team). Same queries, same per-team scoping,
+       results merged back in team order. */
+    const perTeam = await mapLimit(teams, 10, async (t) => {
+      const players = playersByTeam.get(t.slug) || [];
+      const [rows, scoreRows] = await Promise.all([
+        teamRsvpRows(t.slug, from30, today).catch(() => null),
+        sbLike(teamKey('spiel_klug_score_', t.slug)).catch(() => null)
+      ]);
+      let attendance = null, sessions30 = 0, responses30 = 0;
       if (rows !== null) {
-        const byKey = rsvpPlayerMap(players);
-        const latest = new Map();
-        (rows || []).forEach((r) => {
-          const p = byKey.get(r.player_name);
-          if (p) latest.set(r.session_date + '|' + p.id, r);
-        });
+        const latest = latestRsvpMap(rows, players);
         const vals = [...latest.values()];
         responses30 = vals.length;
         sessions30 = new Set(vals.map((r) => r.session_date)).size;
         if (responses30) attendance = Math.round(
           vals.filter((r) => r.status === 'zusage').length / responses30 * 100);
       }
-    } catch (e) { attendance = null; }
-    let teamWeekAnswers = 0, teamAnswered = 0;
-    try {
-      const scoreRows = await sbLike(teamKey('spiel_klug_score_', t.slug));
+      let teamWeekAnswers = 0, teamAnswered = 0;
+      const topicCum = topicStats();
       (scoreRows || []).forEach((row) => {
         const v = row && row.value;
         if (!v || typeof v !== 'object' || v.name === 'Trainer (Test)') return;
@@ -2181,28 +2221,40 @@ async function clubStats(auth) {
           topicCum[topic].wrong += Number((v.topicWrong || {})[topic]) || 0;
         });
       });
-    } catch (e) { /* game numbers stay real-or-zero from other teams */ }
-    gameWeek += teamWeekAnswers; gameAnswered += teamAnswered;
-    teamRows.push({ slug: t.slug, name: t.name, age_group: t.age_group || '',
-      active: t.active !== false, players: players.length, pending,
-      coaches: Object.values(coachesRaw).filter((c) => c.team === t.slug && c.active !== false).length +
-        (t.slug === DEFAULT_TEAM ? 1 : 0),
-      attendance30: attendance, sessions30, responses30,
-      game_week_answers: teamWeekAnswers, game_answered: teamAnswered });
-  }
-  const topics = finishStats(topicCum).filter((x) => x.total >= 5);
-  const weakest = topics.length ? topics.slice().sort((a, b) => a.rate - b.rate)[0] : null;
-  const signups = ((await sbGet('club_signup_requests_v1')) || [])
-    .filter((r) => r.status === 'pending').length;
-  return { generated_at: new Date().toISOString(),
-    totals: { teams: teams.filter((t) => t.active !== false).length,
-      players: teamRows.reduce((n, t) => n + t.players, 0),
-      coaches: Object.values(coachesRaw).filter((c) => c.active !== false).length + 1,
-      pending_players: teamRows.reduce((n, t) => n + t.pending, 0),
-      pending_signups: signups },
-    teams: teamRows,
-    game: { week_answers: gameWeek, answered: gameAnswered,
-      weakest: weakest ? { topic: weakest.topic, label: weakest.label, rate: weakest.rate } : null } };
+      return { topicCum, row: { slug: t.slug, name: t.name, age_group: t.age_group || '',
+        active: t.active !== false, players: players.length,
+        pending: pendingByTeam.get(t.slug) || 0,
+        coaches: (coachesByTeam.get(t.slug) || 0) + (t.slug === DEFAULT_TEAM ? 1 : 0),
+        attendance30: attendance, sessions30, responses30,
+        game_week_answers: teamWeekAnswers, game_answered: teamAnswered } };
+    });
+    const topicCum = topicStats();
+    let gameWeek = 0, gameAnswered = 0;
+    const teamRows = perTeam.map(({ topicCum: tc, row }) => {
+      GAME_TOPICS.forEach((topic) => {
+        topicCum[topic].correct += tc[topic].correct;
+        topicCum[topic].wrong += tc[topic].wrong;
+      });
+      gameWeek += row.game_week_answers; gameAnswered += row.game_answered;
+      return row;
+    });
+    const topics = finishStats(topicCum).filter((x) => x.total >= 5);
+    const weakest = topics.length ? topics.slice().sort((a, b) => a.rate - b.rate)[0] : null;
+    const signups = (signupsRaw || []).filter((r) => r.status === 'pending').length;
+    const value = { generated_at: new Date().toISOString(),
+      totals: { teams: teams.filter((t) => t.active !== false).length,
+        players: teamRows.reduce((n, t) => n + t.players, 0),
+        coaches: Object.values(coachesRaw).filter((c) => c.active !== false).length + 1,
+        pending_players: teamRows.reduce((n, t) => n + t.pending, 0),
+        pending_signups: signups },
+      teams: teamRows,
+      game: { week_answers: gameWeek, answered: gameAnswered,
+        weakest: weakest ? { topic: weakest.topic, label: weakest.label, rate: weakest.rate } : null } };
+    clubStatsCache = { at: Date.now(), value };
+    return value;
+  })();
+  try { return await clubStatsInflight; }
+  finally { clubStatsInflight = null; }
 }
 
 /* ---- Owner recovery code (forgotten PIN) ----
@@ -2263,28 +2315,53 @@ async function markedDrillFor(team) {
 async function coachInsights(auth, team, monthIn) {
   requireTeamReader(auth, team);
   const today = berlinTodayIso();
-  const players = await approvedPlayers(team);
-  const board = await rsvpBoard(team);
-  const next = board.find((s) => s.date >= today && !s.cancelled) || null;
+  const from30 = addDaysIso(today, -30), to30 = addDaysIso(today, -1);
+  const boardFrom = addDaysIso(today, -14), boardTo = addDaysIso(today, 60);
+  const month = /^\d{4}-\d{2}$/.test(String(monthIn || '')) ? monthIn : today.slice(0, 7);
+  const mFrom = month + '-01';
+  const mTo = addDaysIso(addDaysIso(month + '-28', 10).slice(0, 8) + '01', -1);
+  /* One parallel fan-out instead of ~20 sequential round-trips (the
+     registry, sessions and RSVPs were each re-fetched per section).
+     Same team-scoped queries and ranges; sessions are fetched once
+     over the union range when it is narrow (the usual current-month
+     view) and sliced per section, otherwise per range in parallel,
+     so the training_sessions row limit keeps its old meaning. */
+  const wideFrom = [from30, boardFrom, mFrom].sort()[0];
+  const wideTo = [to30, boardTo, mTo].sort()[2];
+  const narrow = (Date.parse(wideTo) - Date.parse(wideFrom)) / 86400000 <= 180;
+  const [players, wideSessions, boardRows, rows30, mRows, marked] = await Promise.all([
+    approvedPlayers(team),
+    narrow ? teamSessions(team, wideFrom, wideTo) : Promise.resolve(null),
+    teamRsvpRows(team, boardFrom, boardTo),
+    teamRsvpRows(team, from30, to30),
+    teamRsvpRows(team, mFrom, mTo),
+    markedDrillFor(team)
+  ]);
+  const sliceSessions = async (from, to) => narrow
+    ? wideSessions.filter((x) => x.date >= from && x.date <= to)
+    : teamSessions(team, from, to);
+  const [boardSessions, sessions30All, mSessions] = await Promise.all([
+    sliceSessions(boardFrom, boardTo), sliceSessions(from30, to30),
+    sliceSessions(mFrom, mTo)]);
+  const board = await rsvpBoard(team, { players, rows: boardRows, sessions: boardSessions });
+  const next = board.find((x) => x.date >= today && !x.cancelled) || null;
   const donutNext = next ? { date: next.date, time: next.time || '', place: next.place || '',
     title: next.title || 'Training', counts: next.counts,
     coming: next.coming, absent: next.absent, open: next.open } : null;
   /* Last 30 days donut: recorded sessions only (plan/calendar/published
      plan, plus the U12 Tue/Thu rhythm teamSessions already bounds to
      ±45/60 days), cancelled excluded, latest reply per player wins. */
-  const from30 = addDaysIso(today, -30), to30 = addDaysIso(today, -1);
-  const sessions30 = (await teamSessions(team, from30, to30)).filter((s) => !s.cancelled);
-  const rows30 = await teamRsvpRows(team, from30, to30);
+  const sessions30 = sessions30All.filter((x) => !x.cancelled);
   if (rows30 === null) throw forbid('rsvps not enabled for team');
   const latest30 = latestRsvpMap(rows30, players);
   const agg = { coming: 0, absent: 0, open: 0 };
   const names30 = { coming: new Map(), absent: new Map(), open: new Map() };
-  sessions30.forEach((s) => {
-    players.forEach((p) => {
-      const r = latest30.get(s.date + '|' + p.id);
+  sessions30.forEach((sess) => {
+    players.forEach((pl) => {
+      const r = latest30.get(sess.date + '|' + pl.id);
       const k = !r ? 'open' : (r.status === 'zusage' ? 'coming' : 'absent');
       agg[k]++;
-      names30[k].set(p.name, (names30[k].get(p.name) || 0) + 1);
+      names30[k].set(pl.name, (names30[k].get(pl.name) || 0) + 1);
     });
   });
   const nameList = (m) => [...m.entries()].map(([name, n]) => ({ name, n }))
@@ -2295,38 +2372,33 @@ async function coachInsights(auth, team, monthIn) {
   /* Training tracking for one month: done / upcoming / cancelled from
      recorded sessions, each with its real reply counts and the marked
      drill when its date matches. */
-  const month = /^\d{4}-\d{2}$/.test(String(monthIn || '')) ? monthIn : today.slice(0, 7);
-  const mFrom = month + '-01';
-  const mTo = addDaysIso(addDaysIso(month + '-28', 10).slice(0, 8) + '01', -1);
-  const mSessions = await teamSessions(team, mFrom, mTo);
-  const mRows = await teamRsvpRows(team, mFrom, mTo);
   if (mRows === null) throw forbid('rsvps not enabled for team');
   const mLatest = latestRsvpMap(mRows, players);
-  const marked = await markedDrillFor(team);
-  const trackingSessions = mSessions.map((s) => {
+  const trackingSessions = mSessions.map((sess) => {
     let coming = 0, absent = 0;
-    players.forEach((p) => {
-      const r = mLatest.get(s.date + '|' + p.id);
+    players.forEach((pl) => {
+      const r = mLatest.get(sess.date + '|' + pl.id);
       if (r && r.status === 'zusage') coming++;
       else if (r) absent++;
     });
-    return { date: s.date, title: s.title || 'Training', time: s.time || '',
-      place: s.place || '', source: s.source || '', cancelled: !!s.cancelled,
-      cancel_reason: s.cancel_reason || '',
-      state: s.cancelled ? 'cancelled' : (s.date < today ? 'done' : 'upcoming'),
+    return { date: sess.date, title: sess.title || 'Training', time: sess.time || '',
+      place: sess.place || '', source: sess.source || '', cancelled: !!sess.cancelled,
+      cancel_reason: sess.cancel_reason || '',
+      state: sess.cancelled ? 'cancelled' : (sess.date < today ? 'done' : 'upcoming'),
       counts: { coming, absent, open: players.length - coming - absent },
-      marked_drill: marked && marked.date === s.date ? marked.title : null };
+      marked_drill: marked && marked.date === sess.date ? marked.title : null };
   });
   const tracking = { month,
-    counts: { done: trackingSessions.filter((s) => s.state === 'done').length,
-      upcoming: trackingSessions.filter((s) => s.state === 'upcoming').length,
-      cancelled: trackingSessions.filter((s) => s.state === 'cancelled').length },
+    counts: { done: trackingSessions.filter((x) => x.state === 'done').length,
+      upcoming: trackingSessions.filter((x) => x.state === 'upcoming').length,
+      cancelled: trackingSessions.filter((x) => x.state === 'cancelled').length },
     sessions: trackingSessions, marked_drill: marked };
-  return { team, today, players: players.map((p) => ({ id: p.id, name: p.name, login: p.login })),
+  return { team, today, players: players.map((pl) => ({ id: pl.id, name: pl.name, login: pl.login })),
     donut_next: donutNext, donut_30: donut30, tracking,
     can_write: !!(auth && auth.role === 'coach' && !isPreview(auth) && authTeams(auth).includes(team)),
     can_evaluate: !!(auth && auth.role === 'coach' && !isPreview(auth) && authTeams(auth).includes(team)) };
 }
+
 async function playerDevelopment(auth, team, playerId) {
   requireTeamReader(auth, team);
   if (auth.role === 'assistant_coach') throw forbid('coach only');
